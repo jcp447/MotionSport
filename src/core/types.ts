@@ -1,0 +1,58 @@
+export type SportId =
+  | "tennis"
+  | "bowling"
+  | "golf"
+  | "boxing"
+  | "baseball"
+  | "pingpong"
+  | "badminton"
+  | "volleyball";
+export type Lang = "es" | "en";
+export type LocalText = { es: string; en: string };
+export type Difficulty = "easy" | "normal" | "hard";
+export type Mode = "quick" | "training" | "tournament";
+export interface Player {
+  id: string;
+  name: string;
+  color: string;
+}
+export interface GameConfig {
+  sport: SportId;
+  players: Player[];
+  difficulty: Difficulty;
+  mode: Mode;
+  doubles: boolean;
+}
+export interface Action {
+  kind: string;
+  power: number;
+  aim: number;
+  spin: number;
+}
+export interface Entity {
+  id: string;
+  kind: "ball" | "player" | "pin" | "shuttle" | "target" | "flag";
+  x: number;
+  y: number;
+  z: number;
+  yaw?: number;
+  tilt?: number;
+  color?: string;
+  action?: string;
+}
+export interface GameFrame {
+  entities: Entity[];
+  scores: { label: string; value: string }[];
+  status: LocalText;
+  hint: LocalText;
+  activePlayer: number;
+  finished: boolean;
+  winner?: number;
+  event?: { id: number; kind: "hit" | "score" | "win" | "miss" };
+}
+export interface GameEngine {
+  step(dt: number): void;
+  act(playerIndex: number, action: Action): void;
+  frame(): GameFrame;
+  dispose?(): void;
+}

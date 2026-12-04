@@ -1,0 +1,73 @@
+# MotionSport
+
+MotionSport es un club deportivo 3D para jugar en casa. Usa una tablet como consola y hasta cuatro teléfonos Android o iOS como mandos por movimiento. También puedes jugar en la consola con controles táctiles. La aplicación está disponible en español e inglés.
+
+[Abre MotionSport](https://jcp447.github.io/MotionSport/) · [Distribución PWA (.zip)](https://jcp447.github.io/MotionSport/downloads/MotionSport-PWA.zip) · [Pruebas y publicación](https://github.com/jcp447/MotionSport/actions)
+
+## Instalar y empezar
+
+1. **Android**. Abre MotionSport en Chrome. En el menú ⋮ toca «Instalar aplicación» o «Añadir a pantalla de inicio».
+2. **iPhone o iPad**. Abre MotionSport en Safari. Usa «Compartir» → «Añadir a pantalla de inicio».
+3. En cada dispositivo abre la aplicación con Internet una vez. En la pantalla principal, espera «Lista sin conexión» al pie. El Service Worker guarda los ocho deportes, las fuentes, los sonidos generados por código y los recursos de vinculación. Si los datos se eliminan por falta de espacio, vuelve a abrir la aplicación con Internet.
+4. Si juegas en la tablet, elige un deporte, deja activo el control en pantalla y pulsa «Comenzar partida».
+5. Para usar teléfonos, conéctalos a la misma Wi-Fi que la tablet. En la tablet pulsa «Vincular mando». Escanea el QR con el teléfono. Si hay varios fragmentos, usa la cámara dentro de «Usar como mando» y espera a que se lean todos.
+6. La pantalla del teléfono muestra un QR de respuesta. En la tablet pulsa «Leer respuesta del móvil» y escanéalo. En ambas direcciones también puedes copiar el código completo y pegarlo en el campo del otro dispositivo. Repite por cada mando.
+7. En el teléfono permite el acceso a sensores, mantén el dispositivo quieto en tu postura de juego y espera «Calibrado». También puedes elegir «Solo táctil». Ajusta la mano dominante, sensibilidad y acción del gesto desde «Diagnóstico y sensibilidad» y «Ajustes de golpe».
+8. La tablet muestra el marcador y el turno. Deja espacio libre, sujeta el teléfono con firmeza y realiza gestos cortos. Si el juego se pausa, puedes gestionar mandos y recuperar el mismo puesto.
+
+## Qué se puede jugar
+
+| Deporte | Jugadores humanos | Reglas de esta edición |
+|---|---:|---|
+| Tenis | 1–4 | Individuales o dobles con IA, saque, derecha, revés y volea. Un set con desempate en 6–6. El personaje se acerca a la pelota. |
+| Bolos | 1–4 | Diez cuadros, pleno, semipleno y tiradas extra. Física Rapier, canal y efecto. |
+| Golf | 1–4 | Hoyos cortos, palos, terreno, viento y puntuación por golpes. |
+| Boxeo | 1–2 | Directo, gancho, uppercut, esquiva, bloqueo, resistencia y vida. |
+| Béisbol | 1–2 | Entradas cortas, conteo de bolas y strikes, bases, carreras y eliminaciones. |
+| Ping-pong | 1–2 | Saque con doble bote, alternancia de servicio, efectos y puntos con ventaja de dos. |
+| Bádminton | 1–4 | Individuales o dobles, saque diagonal, dejada, despeje, remate y arrastre del volante. |
+| Voleibol | 1–4 | Dos posiciones por equipo, recepción, colocación, remate, bloqueo y límite de tres toques. |
+
+La Copa encadena tres deportes compatibles con el número de jugadores. Cada victoria suma un punto a la clasificación. Entrenamiento acorta o simplifica las pruebas. Ajustes permite configurar nombre, color y calidad gráfica. Tres victorias del jugador local desbloquean dos colores. Estadísticas conserva los resultados en el navegador. La repetición muestra los últimos segundos de la partida. Los equipos y los puestos se fijan al comenzar cada prueba.
+
+## Arquitectura
+
+- `src/core` define los contratos, el catálogo bilingüe, la carga diferida de los deportes, la síntesis de efectos mediante Web Audio y la persistencia local en IndexedDB.
+- `src/games` contiene motores independientes. Rapier simula las colisiones de bolos. Los deportes de pelota aplican integración balística, rebotes y colisiones adaptadas a sus reglas. Bádminton modela el arrastre del volante.
+- `src/render` dibuja los escenarios y personajes procedurales con Three.js. Ajusta la resolución si baja el rendimiento y usa Canvas 2D cuando WebGL falla. `art/generate.py` reproduce la ilustración original del catálogo en Blender.
+- `src/net` intercambia ofertas y respuestas SDP comprimidas con sus candidatos ICE locales. Cada invitación usa una clave aleatoria de un solo uso y caduca. WebRTC cifra los datos y la tablet decide si aplica una acción. El canal fiable lleva los golpes confirmados, los cambios de estado y los perfiles. El canal rápido lleva sondeos de calidad y admite paquetes de movimiento descartables. Los mensajes se validan y su tamaño y frecuencia tienen límites.
+- `src/controller` lee DeviceMotion y DeviceOrientation, compensa la postura en reposo, filtra ruido y convierte los gestos en potencia, dirección y efecto. Los datos brutos permanecen en el teléfono.
+- `src/ui` y `src/App.tsx` enlazan consola, sala, marcador, configuración, ayuda y estadísticas. `scripts/offline.mjs` crea el Service Worker con precarga íntegra y control de integridad. `.github/workflows/pages.yml` verifica y publica el conjunto.
+
+## Desarrollo y despliegue
+
+Node.js 24 LTS y npm. Desde el entorno cloud o una máquina de desarrollo:
+
+```bash
+npm ci
+npm run dev
+npm run check
+npm test
+npm run build
+npx playwright install --with-deps chromium firefox webkit
+npm run test:e2e
+npm run package
+```
+
+La ruta siempre es `/MotionSport/`. El ZIP verificado se genera en `release/MotionSport-PWA.zip`. Para alojarlo por tu cuenta, sirve el contenido del ZIP bajo esa ruta, por HTTPS o en localhost para probar. El motor y el Service Worker requieren un contexto de navegador. Abrir `index.html` como archivo local no permite usar todas las funciones. GitHub Pages debe tener «GitHub Actions» como origen. Los cambios en `main` pasan por TypeScript, Vitest y Playwright antes de publicar. Actions adjunta el informe HTML, el resultado JSON de Playwright y el ZIP. Para añadir un deporte, registra su fábrica en `src/core/loadGame.ts`, añade controles al catálogo y al mando, y prueba sus reglas y partida en navegador.
+
+## Red local, privacidad y coste
+
+Durante la partida la comunicación es directa entre dispositivos y el juego usa contenido local. La distribución pública usa GitHub Pages y el workflow usa el plan gratuito del repositorio público. La aplicación carece de cuentas, anuncios, telemetría y servicios de pago. Los alias elegidos y los historiales se guardan en los dispositivos que los usan. El intercambio de vinculación contiene la información de red que WebRTC necesita para conectar. Conserva los códigos dentro de la sala.
+
+- **La invitación caduca o se queda conectando**. Abre una invitación nueva. Confirma la misma Wi-Fi en todos los dispositivos, mantén la app activa y revisa los permisos de red local cuando el sistema los solicite.
+- **Wi-Fi de invitados o aislamiento de clientes**. Esas redes pueden impedir conexiones directas. Cambia a una red donde los dispositivos puedan comunicarse. No hay relé TURN.
+- **Pantalla bloqueada, pestaña suspendida o pérdida de señal**. La conexión puede recuperarse al volver. Si se cierra, usa «Reconectar» junto al jugador e intercambia otra oferta y respuesta.
+- **Sensores silenciosos o cámara sin permiso**. Activa los permisos en Safari o Chrome y vuelve a abrir la app. Usa el modo táctil y el intercambio por texto si el navegador bloquea los permisos.
+- **Lecturas y rendimiento**. El mando detecta impulsos y giros relativos. No determina una posición absoluta. RTT mide un viaje de ida y vuelta por WebRTC e incluye el procesamiento del navegador. La pérdida se estima a partir de sondeos. El panel de consola muestra FPS medidos durante el juego.
+
+## Validación y trabajo pendiente
+
+Consulta [TESTING.md](TESTING.md) para resultados y el alcance de las pruebas. Queda validar cámaras físicas, calidad de gestos, permisos PWA en Safari y Chrome móviles, rendimiento y batería en tablets de gama media, compatibilidad iOS↔Android en Wi-Fi real y latencia de gesto a pantalla. Los deportes usan formatos de partida abreviados. Quedan por desarrollar calendarios de torneo persistentes, reglas federativas adicionales, doble mando por boxeador, música de fondo, sonido ambiental y selección automática de jugadas destacadas.
+
+Los recursos propios y el código se distribuyen bajo [MIT](LICENSE). Las bibliotecas y fuentes conservan sus [avisos de licencia](public/THIRD_PARTY_NOTICES.md).

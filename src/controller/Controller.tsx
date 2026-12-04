@@ -1,0 +1,189 @@
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Activity, ArrowLeft, ArrowUpRight, BatteryLow, Check, ChevronDown, CircleHelp, Crosshair, Gamepad2, Hand, Link2, Radio, RefreshCcw, ScanLine, SlidersHorizontal, Smartphone, UserRound, Wifi, Zap } from 'lucide-react'
+import type { Action, Lang, SportId } from '../core/types'
+import { ControllerLink } from '../net/client'
+import { ClientPairing } from '../net/Pairing'
+import { actionName, isSport, sportActions, sportNames } from './actions'
+import type { Hand as PlayingHand } from './sensors'
+import { useGestures } from './useGestures'
+import './controller.css'
+
+const palette = [
+  ['#c5ed62', 'Lima', 'Lime'], ['#ff875a', 'Mandarina', 'Tangerine'], ['#7bd8e3', 'Aqua', 'Aqua'],
+  ['#af9beb', 'Lavanda', 'Lavender'], ['#f4b4c7', 'Rosa', 'Pink'], ['#9ec3ff', 'Azul', 'Blue']
+]
+type Preferences = { name: string; color: string; hand: PlayingHand; sensitivity: number; vibration: boolean }
+function loadPreferences(): Preferences {
+  const defaults: Preferences = { name: '', color: palette[0][0], hand: 'right', sensitivity: 1, vibration: true }
+  try {
+    const p = JSON.parse(localStorage.getItem('motionsport:controller') || '{}') as Partial<Preferences>
+    return {
+      name: typeof p.name === 'string' ? p.name.slice(0, 24) : '',
+      color: palette.some(c => c[0] === p.color) ? p.color! : defaults.color,
+      hand: p.hand === 'left' ? 'left' : 'right',
+      sensitivity: typeof p.sensitivity === 'number' && p.sensitivity >= .6 && p.sensitivity <= 1.6 ? p.sensitivity : 1,
+      vibration: p.vibration !== false
+    }
+  } catch { return defaults }
+}
+
+interface BatteryState extends EventTarget { charging: boolean; level: number }
+function useLowBattery() {
+  const [low, setLow] = useState(false)
+  useEffect(() => {
+    const nav = navigator as Navigator & { getBattery?: () => Promise<BatteryState> }
+    let live = true
+    let battery: BatteryState | undefined
+    const update = () => { if (battery) setLow(!battery.charging && battery.level <= .15) }
+    nav.getBattery?.().then(b => {
+      if (!live) return
+      battery = b
+      update()
+      b.addEventListener('levelchange', update)
+      b.addEventListener('chargingchange', update)
+    }).catch(() => {})
+    return () => { live = false; battery?.removeEventListener('levelchange', update); battery?.removeEventListener('chargingchange', update) }
+  }, [])
+  return low
+}
+
+function Panel({ icon, title, children, expanded = false }: { icon: ReactNode; title: string; children: ReactNode; expanded?: boolean }) {
+  const [open, setOpen] = useState(expanded)
+  return <section className="ctrl-panel">
+    <button className="ctrl-panelhead" type="button" onClick={() => setOpen(v => !v)} aria-expanded={open}>
+      <span>{icon}{title}</span><ChevronDown size={18} className={open ? 'ctrl-up' : ''} />
+    </button>
+    {open && <div className="ctrl-panelbody">{children}</div>}
+  </section>
+}
+
+function Range({ label, value, min, max, step = .05, show, change }: { label: string; value: number; min: number; max: number; step?: number; show: string; change: (n: number) => void }) {
+  return <label className="ctrl-range"><span>{label}<output>{show}</output></span>
+    <input type="range" min={min} max={max} step={step} value={value} onChange={e => change(Number(e.target.value))} />
+  </label>
+}
+
+export default function Controller({ lang, onExit }: { lang: Lang; onExit: () => void }) {
+  const es = lang === 'es'
+  const t = (spanish: string, english: string) => es ? spanish : english
+  const [link] = useState(() => new ControllerLink())
+  const state = useSyncExternalStore(link.subscribe, link.getSnapshot)
+  const [pairing, setPairing] = useState(() => window.location.hash.startsWith('#join='))
+  const [prefs, setPrefs] = useState(loadPreferences)
+  const [practiceSport, setPracticeSport] = useState<SportId>('tennis')
+  const [override, setOverride] = useState<string>('')
+  const [power, setPower] = useState(.72)
+  const [aim, setAim] = useState(0)
+  const [spin, setSpin] = useState(0)
+  const [last, setLast] = useState<{ action: Action; time: number; sent: boolean } | null>(null)
+  const [touchReady, setTouchReady] = useState(false)
+  const [notice, setNotice] = useState('')
+  const lastTouch = useRef(0)
+  const lowBattery = useLowBattery()
+  const connected = state.state === 'connected'
+  const inGame = connected && isSport(state.sport)
+  const sport = isSport(state.sport) ? state.sport : practiceSport
+  const effectiveOverride = sportActions[sport].includes(override) ? override : null
+  const playerName = prefs.name.trim() || t('Jugador', 'Player')
+  const update = <K extends keyof Preferences>(key: K, value: Preferences[K]) => setPrefs(p => ({ ...p, [key]: value }))
+
+  useEffect(() => () => link.close(), [link])
+  useEffect(() => {
+    try { localStorage.setItem('motionsport:controller', JSON.stringify(prefs)) } catch { /* Private browsing can disable storage. */ }
+    link.setProfile(playerName, prefs.color)
+  }, [link, playerName, prefs])
+  useEffect(() => { if (connected) setPairing(false) }, [connected])
+  useEffect(() => { setLast(null); setOverride('') }, [sport])
+
+  const perform = (action: Action) => {
+    if (pairing || document.hidden) return
+    const sent = inGame && link.sendAction(action)
+    setLast({ action, time: performance.now(), sent: !!sent })
+    if (prefs.vibration) navigator.vibrate?.(sent ? 22 : 10)
+  }
+  const motion = useGestures(sport, prefs.hand, prefs.sensitivity, effectiveOverride, perform)
+  const touchMode = () => { motion.stop(); setTouchReady(true); setNotice('') }
+  const sensorMode = () => { setTouchReady(false); setNotice(''); void motion.start() }
+  const calibrate = () => { setTouchReady(false); motion.calibrate() }
+  useEffect(() => { link.setCalibrated(touchReady || (motion.telemetry.ready && motion.access === 'listening')) }, [link, touchReady, motion.telemetry.ready, motion.access])
+  const sendTouch = (kind: string) => {
+    const now = performance.now()
+    if (now - lastTouch.current < 120) return
+    lastTouch.current = now
+    if (!motion.active) setTouchReady(true)
+    perform({ kind, power, aim, spin })
+  }
+  const statuses: Record<string, string> = {
+    idle: t('Sin vincular', 'Unpaired'), connected: t('Conectado', 'Connected'), disconnected: t('Señal interrumpida', 'Signal interrupted'),
+    negotiating: t('Negociando', 'Negotiating'), connecting: t('Conectando', 'Connecting'), closed: t('Desconectado', 'Disconnected')
+  }
+  const sportLabel = sportNames[sport][es ? 0 : 1]
+  const metric = motion.telemetry
+  const batteryLabel = t('Batería por debajo del 15 %', 'Battery at 15% or less')
+  const gameStatus = state.status === 'playing' ? t('En juego', 'Playing') : state.status === 'paused' ? t('En pausa', 'Paused') : state.status === 'lobby' ? t('En sala', 'In lobby') : state.status === 'result' ? t('Partida terminada', 'Match complete') : state.status
+  return <main className={'ctrl-screen' + (inGame ? ' ctrl-playing' : '')}>
+    <div className="ctrl-wrap">
+      <header className="ctrl-header">
+        <button type="button" className="ctrl-back" onClick={onExit}><ArrowLeft size={17}/>{t('Volver', 'Back')}</button>
+        <span className="ctrl-wordmark"><Gamepad2 size={19} aria-hidden="true"/>MotionSport</span>
+      </header>
+      <section className="ctrl-intro">
+        <div className={'ctrl-chip' + (connected ? ' is-live' : '')}><i/>{statuses[state.state]}</div>
+        <h1>{t('Tu mando', 'Your controller')}</h1>
+        <p>{t('Conecta tu teléfono a la consola y juega con el movimiento de tu mano.', 'Connect your phone to the console and play with a flick of your wrist.')}</p>
+      </section>
+      <section className="ctrl-connect">
+        <div className="ctrl-connection-title"><span className="ctrl-dark-icon"><Radio size={25}/></span>
+          <div><small>{t('CONEXIÓN LOCAL', 'LOCAL CONNECTION')}</small><h2>{connected ? playerName : t('Vincular consola', 'Pair with console')}</h2></div>
+        </div>
+        <p>{connected ? (gameStatus || t('Espera a que la consola inicie la partida.', 'Waiting for the console to start the game.')) :
+          state.reason === 'kicked' ? t('La consola ha retirado este mando de la sala.', 'The console removed this controller from the room.') :
+          t('En la misma red wifi, escanea la invitación que aparece en la tablet.', 'On the same Wi-Fi, scan the invitation displayed on the tablet.')}</p>
+        {connected ? <div className="ctrl-live-metrics"><span><Wifi size={16}/> {state.rtt === null ? '—' : state.rtt + ' ms'} RTT</span><span>{t('Pérdida', 'Loss')} {state.rtt === null ? '—' : state.loss + '%'}</span></div> :
+          <button type="button" className="ctrl-primary" onClick={() => { setPairing(true); setNotice('') }}><ScanLine size={18}/>{t('Vincular mando', 'Pair controller')}<ArrowUpRight size={17}/></button>}
+      </section>
+      {lowBattery && <p className="ctrl-warning"><BatteryLow size={17}/>{batteryLabel}</p>}
+      <Panel key={inGame ? 'profile-playing' : 'profile-room'} icon={<UserRound/>} title={t('Perfil de jugador', 'Player profile')} expanded={!inGame}>
+        <label className="ctrl-field"><span>{t('Alias', 'Nickname')}</span><input maxLength={24} placeholder={t('Jugador', 'Player')} value={prefs.name} onChange={e => update('name', e.target.value)} autoComplete="off" /></label>
+        <fieldset className="ctrl-colors"><legend>{t('Color', 'Color')}</legend>{palette.map(([hex, esName, enName]) => <button key={hex} type="button" style={{ backgroundColor: hex }} aria-label={t(esName, enName)} title={t(esName, enName)} aria-pressed={prefs.color === hex} onClick={() => update('color', hex)}>{prefs.color === hex && <Check size={17}/>}</button>)}</fieldset>
+      </Panel>
+      <Panel icon={<Crosshair/>} title={t('Movimiento y calibración', 'Motion & calibration')} expanded>
+        <p>{t('Sujeta el teléfono con firmeza, deja espacio a tu alrededor y usa movimientos cortos.', 'Hold the phone securely, clear the space around you and use short movements.')}</p>
+        {motion.active && <div className="ctrl-calibration"><span><i className={metric.ready ? 'ready' : ''}/>{metric.ready ? t('Calibrado', 'Calibrated') : t('Quédate quieto un momento', 'Hold still for a moment')}</span><progress max="1" value={metric.progress}/></div>}
+        {motion.access === 'denied' && <p role="status">{t('Permiso denegado. Revisa los permisos del navegador o usa el control táctil.', 'Permission denied. Check your browser permissions or use touch controls.')}</p>}
+        {motion.access === 'unavailable' && <p role="status">{t('Este navegador necesita sensores compatibles y HTTPS. Puedes jugar con los botones.', 'This browser needs compatible sensors and HTTPS. You can play with the buttons.')}</p>}
+        {motion.access === 'silent' && <p role="status">{t('El navegador no está enviando lecturas. Revisa los permisos o usa el control táctil.', 'The browser is not sending readings. Check permissions or use touch controls.')}</p>}
+        <div className="ctrl-row">
+          {motion.active ? <button className="ctrl-outline" type="button" onClick={calibrate}><RefreshCcw size={15}/>{t('Recalibrar', 'Recalibrate')}</button> :
+            <button type="button" className="ctrl-solid" disabled={motion.access === 'pending'} onClick={sensorMode}><Smartphone size={16}/>{motion.access === 'pending' ? t('Permitiendo…', 'Requesting…') : t('Activar sensores', 'Enable sensors')}</button>}
+          <button type="button" aria-pressed={touchReady} className="ctrl-outline" onClick={touchMode}>{touchReady ? <Check size={15}/> : <Hand size={15}/>} {t('Solo táctil', 'Touch only')}</button>
+        </div>
+      </Panel>
+      <section className="ctrl-controls">
+        <header><span className="ctrl-game-icon"><Gamepad2 size={22}/></span><div><small>{inGame ? t('EN PARTIDA', 'IN GAME') : t('PRUEBA LOCAL', 'LOCAL PRACTICE')}</small><h2>{sportLabel}</h2></div></header>
+        {inGame ? <p>{t('Mira la tablet para seguir tu turno y el marcador.', 'Watch the tablet for your turn and the score.')}</p> : <label className="ctrl-field"><span>{t('Probar controles de', 'Try controls for')}</span><select value={practiceSport} onChange={e => setPracticeSport(e.target.value as SportId)}>{Object.entries(sportNames).map(([id, names]) => <option key={id} value={id}>{names[es ? 0 : 1]}</option>)}</select></label>}
+        <div className="ctrl-actions">{sportActions[sport].map((kind, i) => <button key={kind} className={i === 0 ? 'primary-action' : ''} type="button" onClick={() => sendTouch(kind)}>{i === 0 && <Zap size={18}/>} {actionName(kind, lang)}</button>)}</div>
+        <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), Math.round(last.action.power * 100) + '%', last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
+        <Panel icon={<SlidersHorizontal/>} title={t('Ajustes de golpe', 'Shot controls')}>
+          <Range label={t('Potencia táctil', 'Touch power')} value={power} min={.1} max={1} show={Math.round(power * 100) + '%'} change={setPower}/>
+          <Range label={t('Dirección táctil', 'Touch direction')} value={aim} min={-1} max={1} show={aim.toFixed(2)} change={setAim}/>
+          <Range label={t('Efecto táctil', 'Touch spin')} value={spin} min={-1} max={1} show={spin.toFixed(2)} change={setSpin}/>
+          <label className="ctrl-field"><span>{t('Acción al mover el mando', 'Action on gesture')}</span><select value={effectiveOverride ?? ''} onChange={e => setOverride(e.target.value)}><option value="">{t('Reconocer gesto', 'Recognize gesture')}</option>{sportActions[sport].filter(id => id !== 'club').map(id => <option key={id} value={id}>{actionName(id, lang)}</option>)}</select></label>
+        </Panel>
+      </section>
+      <Panel icon={<Activity/>} title={t('Diagnóstico y sensibilidad', 'Diagnostics & sensitivity')}>
+        <div className="ctrl-data"><div><b>{metric.acceleration.toFixed(1)}</b><span>m/s²</span></div><div><b>{Math.round(metric.rotation)}</b><span>°/s</span></div><div><b>{Math.round(metric.tilt)}°</b><span>{t('Inclinación', 'Tilt')}</span></div><div><b>{Math.round(metric.hz)}</b><span>Hz</span></div></div>
+        <div className="ctrl-trace" role="img" aria-label={t('Intensidad de las últimas lecturas', 'Recent motion intensity')}>
+          {motion.points.length > 0 ? motion.points.map((value, i) => <i key={i} style={{ height: Math.max(2, Math.min(100, value * 4)) + '%' }}/>) : <span>{t('Activa los sensores para ver las lecturas.', 'Enable sensors to see readings.')}</span>}
+        </div>
+        <Range label={t('Sensibilidad', 'Sensitivity')} value={prefs.sensitivity} min={.6} max={1.6} show={prefs.sensitivity.toFixed(2) + '×'} change={n => update('sensitivity', n)}/>
+        <div className="ctrl-handed"><b>{t('Mano', 'Hand')}</b><div>{(['left', 'right'] as const).map(h => <button key={h} type="button" aria-pressed={prefs.hand === h} onClick={() => update('hand', h)}>{h === 'left' ? t('Izquierda', 'Left') : t('Derecha', 'Right')}</button>)}</div></div>
+        {'vibrate' in navigator && <label className="ctrl-check"><input type="checkbox" checked={prefs.vibration} onChange={e => update('vibration', e.target.checked)}/>{t('Vibrar al ejecutar una acción', 'Vibrate on action')}</label>}
+        <p className="ctrl-help"><CircleHelp size={15}/>{t('La dirección es relativa a la postura de calibración. El mando mide impulsos y giros.', 'Direction is relative to the calibration pose. The controller measures acceleration and rotation.')}</p>
+      </Panel>
+      {connected && <button className="ctrl-disconnect" type="button" onClick={() => { link.close(); setNotice(t('Has salido de la sala.', 'You left the room.')) }}><Link2 size={16}/>{t('Desvincular mando', 'Disconnect controller')}</button>}
+      {notice && <p role="status" className="ctrl-help">{notice}</p>}
+    </div>
+    {pairing && <ClientPairing lang={lang} link={link} onClose={() => setPairing(false)}/>}
+  </main>
+}

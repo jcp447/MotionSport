@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>MotionSport RTC integration fixture</title>
+<script type="module">
+import { HostRoom } from '../../src/net/host.ts';
+import { ControllerLink } from '../../src/net/client.ts';
+const host = new HostRoom();
+const client = new ControllerLink();
+const actions = [];
+host.onAction((id, action) => actions.push({id, action}));
+window.peerFixture = {host, client, actions};
+</script>

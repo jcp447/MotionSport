@@ -1,0 +1,195 @@
+import * as THREE from 'three'
+import type { Entity, SportId } from '../core/types'
+import { Shapes } from './shapes'
+
+const cream = '#fff4d8'
+const dark = '#28433f'
+const red = '#ee6753'
+const kit = ['#d3f765', '#fd957c', '#78ccc1', '#eaae6b']
+const skin = ['#ac7252', '#e6b692', '#855e47', '#d39a71']
+const hair = ['#3b3d33', '#764e34', '#362f2b', '#64553e']
+
+function identity(id: string) {
+  const numeric = /\d+$/.exec(id)
+  return numeric ? Number(numeric[0]) % 4 : id.charCodeAt(0) % 4
+}
+
+function racket(s: Shapes, sport: SportId) {
+  const table = sport === 'pingpong'
+  const centerX = table ? .53 : .74
+  const radius = table ? .19 : sport === 'badminton' ? .24 : .30
+  const y = -.49
+  s.segment([.19, -.43, .23], [centerX - radius * .7, y, .27], .032, dark, .024)
+  s.segment([.20, -.43, .23], [.32, -.445, .25], .041, cream)
+  if (table) {
+    s.orb([centerX, y, .27], [.21, .16, .025], red, 14)
+  } else {
+    s.loop([centerX, y, .27], radius, .022, dark, [1.13, .86, 1])
+    s.loop([centerX, y, .276], radius * .948, .013, '#eaf989', [1.13, .86, 1])
+    for (let i = -3; i <= 3; i++) {
+      const t = i / 4
+      const chord = Math.sqrt(1 - t * t)
+      s.segment([centerX + t * radius * 1.10, y - chord * radius * .84, .27], [centerX + t * radius * 1.10, y + chord * radius * .84, .27], .005, cream, .005, 4)
+      s.segment([centerX - chord * radius * 1.10, y + t * radius * .84, .27], [centerX + chord * radius * 1.10, y + t * radius * .84, .27], .005, cream, .005, 4)
+    }
+  }
+}
+
+export class Athlete extends THREE.Group {
+  private trunk = new THREE.Group()
+  private arms: THREE.Object3D[] = []
+  private legs: THREE.Object3D[] = []
+  private action = ''
+  private actionTime = 0
+  private lastX = NaN
+  private lastZ = NaN
+  private gait = 0
+  private pace = 0
+  private seed: number
+
+  constructor(private sport: SportId, entity: Entity, material: THREE.Material) {
+    super()
+    this.seed = identity(entity.id)
+    const n = this.seed
+    const jersey = entity.color ?? kit[n]
+    const body = new Shapes()
+    body.cylinder([0, .85, 0], .283, .24, .24, dark)
+    body.cylinder([0, 1.145, 0], .33, .244, .49, jersey, 11)
+    body.box([0, .94, 0], [.45, .05, .29], cream)
+    // An angled team stripe is visible from both ends of the court.
+    for (const z of [-.244, .244]) {
+      body.box([-.05, 1.20, z], [.062, .27, .034], cream, -.40)
+      body.box([.046, 1.22, z], [.035, .20, .036], dark, -.40)
+    }
+    body.cylinder([0, 1.405, 0], .125, .13, .17, skin[n])
+    body.orb([0, 1.60, .017], [.235, .265, .225], skin[n], 12)
+    body.orb([0, 1.74, -.024], [.243, .17, .219], hair[n], 11)
+    body.orb([-.165, 1.69, .102], [.079, .123, .088], hair[n], 9)
+    body.orb([0, 1.65, .219], [.047, .049, .036], skin[n], 7)
+    for (const side of [-1, 1]) {
+      body.orb([side * .087, 1.67, .206], [.019, .025, .013], dark, 6)
+      body.orb([side * .234, 1.60, .003], [.043, .063, .04], skin[n], 7)
+    }
+    if (sport === 'baseball' || sport === 'golf') {
+      body.orb([0, 1.79, 0], [.255, .135, .23], jersey, 12)
+      body.orb([0, 1.76, .178], [.236, .036, .165], jersey, 11)
+    } else {
+      body.cylinder([0, 1.74, -.004], .242, .245, .058, n % 2 ? jersey : cream, 12)
+    }
+    this.trunk.add(body.mesh(material))
+    this.add(this.trunk)
+    for (const side of [-1, 1]) {
+      const arm = new Shapes()
+      arm.orb([side * .02, -.035, 0], [.145, .15, .137], jersey)
+      arm.segment([0, -.048, 0], [side * .14, -.28, .04], .106, skin[n], .088)
+      arm.segment([side * .14, -.28, .04], [side * .19, -.40, .22], .09, skin[n], .074)
+      arm.orb([side * .19, -.41, .231], [.088, .09, .095], skin[n], 8)
+      if (sport === 'boxing') {
+        arm.orb([side * .19, -.41, .25], [.154, .143, .166], jersey, 11)
+        arm.cylinder([side * .165, -.34, .17], .092, .089, .07, cream)
+      }
+      if (side > 0) {
+        if (sport === 'tennis' || sport === 'badminton' || sport === 'pingpong') racket(arm, sport)
+        if (sport === 'baseball' && entity.id === 'batter') {
+          arm.segment([.18, -.43, .24], [.62, .32, .19], .044, '#c78d54', .085)
+          arm.orb([.63, .33, .19], [.084, .073, .082], '#d6a86a', 8)
+        }
+        if (sport === 'golf') {
+          arm.segment([.19, -.4, .235], [.51, -1.14, .44], .027, '#869c92', .016)
+          arm.box([.55, -1.15, .48], [.19, .115, .165], dark)
+        }
+      }
+      const node = arm.mesh(material)
+      node.position.set(side * .272, 1.29, .005)
+      this.trunk.add(node)
+      this.arms.push(node)
+
+      const leg = new Shapes()
+      leg.segment([0, 0, 0], [side * .05, -.29, .052], .136, dark, .115)
+      leg.segment([side * .05, -.25, .051], [side * .08, -.57, -.06], .103, skin[n], .075)
+      leg.cylinder([side * .08, -.57, -.05], .084, .083, .17, cream)
+      leg.orb([side * .08, -.69, .008], [.115, .101, .183], jersey, 10)
+      leg.orb([side * .08, -.732, .015], [.117, .057, .184], cream, 10)
+      const foot = leg.mesh(material)
+      foot.position.set(side * .147, .79, 0)
+      this.add(foot)
+      this.legs.push(foot)
+    }
+    if (sport === 'boxing') this.scale.setScalar(1.11)
+    if (sport === 'bowling') this.scale.setScalar(1.12)
+  }
+
+  update(e: Entity, dt: number, time: number, won: boolean) {
+    const speed = Number.isFinite(this.lastX) ? Math.hypot(e.x - this.lastX, e.z - this.lastZ) / Math.max(dt, .002) : 0
+    this.pace = THREE.MathUtils.damp(this.pace, Math.min(1, speed / 3), 9, dt)
+    this.gait += dt * (5 + 9 * this.pace)
+    this.lastX = e.x
+    this.lastZ = e.z
+    const run = Math.sin(this.gait) * this.pace
+    const bounce = .023 * Math.sin(time * 3.2 + this.seed) + this.pace * Math.abs(run) * .07
+    this.position.set(e.x, e.y + bounce + (won ? .16 * Math.abs(Math.sin(time * 7)) : 0), e.z)
+    this.rotation.y = e.yaw ?? (e.z >= 0 ? Math.PI : 0)
+    const action = e.action ?? ''
+    if (action !== this.action) { this.action = action; this.actionTime = 0 }
+    this.actionTime += dt
+    const swing = action ? Math.sin(Math.min(1, this.actionTime / .35) * Math.PI) : 0
+    const isBox = this.sport === 'boxing'
+    this.trunk.rotation.set(.035 + this.pace * .07, swing * (action === 'backhand' ? .9 : -.85), action === 'dodge' ? -.32 : 0)
+    this.legs[0].rotation.x = .055 + run * .5
+    this.legs[1].rotation.x = .055 - run * .5
+    this.arms[0].rotation.set(isBox ? -.86 : -.08 + run * .3, -.06, -.06)
+    this.arms[1].rotation.set(isBox ? -.9 : -.19 - run * .3, .11, .13)
+    if (won) {
+      this.arms[0].rotation.z = -2.35
+      this.arms[1].rotation.z = 2.35
+    } else if (isBox) {
+      if (action === 'block') { this.arms[0].rotation.x = -1.78; this.arms[1].rotation.x = -1.78 }
+      const hand = action === 'jab' ? this.arms[0] : this.arms[1]
+      hand.rotation.x -= swing * (action === 'uppercut' ? 1.65 : .98)
+      if (action === 'hook') hand.rotation.z += .82 * swing
+    } else if (swing) {
+      this.arms[1].rotation.x -= (action === 'serve' || action === 'smash' ? 2.55 : 1.25) * swing
+      this.arms[1].rotation.z += (action === 'backhand' ? -1.4 : 1.04) * swing
+      this.arms[0].rotation.x += .58 * swing
+    }
+  }
+}
+
+export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) {
+  const s = new Shapes()
+  if (e.kind === 'pin') {
+    s.cylinder([0, .08, 0], .16, .116, .16, cream)
+    s.orb([0, .25, 0], [.17, .245, .17], '#fff8e4', 12)
+    s.cylinder([0, .45, 0], .065, .133, .18, cream)
+    s.cylinder([0, .567, 0], .072, .07, .117, red)
+    s.cylinder([0, .566, 0], .078, .077, .035, cream)
+    s.orb([0, .69, 0], [.102, .127, .102], '#fff8e4', 12)
+  } else if (e.kind === 'flag') {
+    s.cylinder([0, .022, 0], .21, .21, .025, dark, 18)
+    s.segment([0, .03, 0], [0, 2.05, 0], .028, cream)
+    s.box([.27, 1.84, 0], [.55, .29, .034], red)
+    s.box([.095, 1.84, .019], [.055, .29, .013], cream)
+  } else if (e.kind === 'target') {
+    s.loop([0, .015, 0], .34, .032, limeColor, [1, 1, 1], [-Math.PI / 2, 0, 0])
+  } else if (e.kind === 'shuttle') {
+    s.orb([0, -.052, 0], [.075, .085, .075], '#edd49b')
+    s.cylinder([0, .085, 0], .13, .052, .20, cream, 10)
+    s.loop([0, .18, 0], .122, .017, cream, [1, 1, 1], [-Math.PI / 2, 0, 0])
+  } else {
+    const radius = ({ bowling: .22, tennis: .145, golf: .108, baseball: .136, pingpong: .108, volleyball: .245, badminton: .1, boxing: .1 })[sport]
+    const color = ({ bowling: '#325e6c', tennis: '#ddfa55', golf: '#fffce9', baseball: '#fff5db', volleyball: '#ffcb68', pingpong: '#ffb558', badminton: cream, boxing: red })[sport]
+    s.orb([0, 0, 0], [radius, radius, radius], e.color ?? color, 16)
+    if (sport === 'bowling') {
+      for (const [x, y] of [[-.052, .085], [.038, .103], [-.022, .004]]) s.orb([x, y, .201], [.031, .031, .019], '#152f35')
+      s.loop([0, 0, 0], radius * .986, .008, '#83ada6', [1, 1, 1], [.4, .8, 0])
+    }
+    if (sport === 'tennis' || sport === 'volleyball' || sport === 'baseball') {
+      const seam = sport === 'baseball' ? red : cream
+      s.loop([0, 0, 0], radius * .99, radius * .047, seam, [1, 1, 1], [.63, .32, .48])
+      s.loop([0, 0, 0], radius * .99, radius * .04, seam, [1, 1, 1], [.43, 1.75, .48])
+    }
+  }
+  return s.mesh(material)
+}
+
+const limeColor = '#e5fa8b'

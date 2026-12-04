@@ -1,0 +1,344 @@
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Gauge, Pause, Play, RotateCcw, Trophy } from "lucide-react";
+import { getSport, names, tr } from "../core/catalog";
+import { loadGame } from "../core/loadGame";
+import { playTone } from "../core/audio";
+import type { Action, GameConfig, GameFrame, Lang } from "../core/types";
+import type { HostRoom } from "../net/host";
+import { Modal } from "./Modal";
+
+interface Props {
+  config: GameConfig;
+  lang: Lang;
+  room: HostRoom;
+  low: boolean;
+  exit: () => void;
+  pair: () => void;
+  finish: (frame: GameFrame, seconds: number) => void;
+  next?: () => void;
+}
+export function Match({
+  config,
+  lang,
+  room,
+  low,
+  exit,
+  pair,
+  finish,
+  next,
+}: Props) {
+  const t = (es: string, en: string) => (lang === "es" ? es : en);
+  const sport = getSport(config.sport);
+  const [frame, setFrame] = useState<GameFrame>(),
+    [error, setError] = useState(false),
+    [paused, setPaused] = useState(false),
+    [fps, setFps] = useState(0),
+    [details, setDetails] = useState(false);
+  const [power, setPower] = useState(0.67),
+    [aim, setAim] = useState(0),
+    [spin, setSpin] = useState(0),
+    [repeat, setRepeat] = useState(0),
+    [replay, setReplay] = useState(false);
+  const canvas = useRef<HTMLCanvasElement>(null),
+    handler = useRef<(i: number, a: Action) => void>(() => {}),
+    pause = useRef(false),
+    replaying = useRef(false),
+    finishRef = useRef(finish);
+  useEffect(() => {
+    finishRef.current = finish;
+  }, [finish]);
+  useEffect(() => {
+    pause.current = paused;
+  }, [paused]);
+  useEffect(() => {
+    if (!frame?.finished)
+      room.setGame(config.sport, paused ? "paused" : "playing");
+  }, [paused, config.sport, room, frame?.finished]);
+  useEffect(() => {
+    replaying.current = replay;
+  }, [replay]);
+  useEffect(() => {
+    let cancelled = false,
+      cleanup = () => {};
+    room.setGame(config.sport, "playing");
+    void (async () => {
+      const engine = await loadGame(config);
+      if (cancelled) {
+        engine.dispose?.();
+        return;
+      }
+      cleanup = () => engine.dispose?.();
+      const { Renderer } = await import("../render/Renderer");
+      if (cancelled) return;
+      const renderer = new Renderer(
+        canvas.current!,
+        config.sport,
+        low ? "low" : "auto",
+      );
+      let previous = performance.now(),
+        elapsed = 0,
+        shown = -1,
+        eventId = -1,
+        done = false,
+        raf = 0,
+        frames = 0,
+        fpsElapsed = 0,
+        logAt = 0,
+        replayIndex = 0,
+        replayTime = 0;
+      const history: GameFrame[] = [];
+      const act = (i: number, a: Action) => {
+        if (i >= 0 && !pause.current && !done && sport.actions.includes(a.kind))
+          engine.act(i, a);
+      };
+      handler.current = act;
+      const off = room.onAction((id, a) =>
+        act(
+          config.players.findIndex((p) => p.id === id),
+          a,
+        ),
+      );
+      const read = () => engine.frame();
+      setFrame(read());
+      function tick(now: number) {
+        const wallDt = (now - previous) / 1000;
+        const dt = Math.min(0.05, wallDt);
+        previous = now;
+        if (!pause.current && !done) {
+          engine.step(dt);
+          elapsed += dt;
+        }
+        const state = read();
+        if (!done && elapsed >= logAt) {
+          history.push(structuredClone(state));
+          if (history.length > 90) history.shift();
+          logAt = elapsed + 1 / 30;
+        }
+        if (replaying.current && history.length) {
+          replayTime += dt;
+          if (replayTime > 1 / 30) {
+            replayTime = 0;
+            replayIndex = (replayIndex + 1) % history.length;
+          }
+        } else {
+          replayIndex = 0;
+          replayTime = 0;
+        }
+        renderer.render(
+          replaying.current && history.length ? history[replayIndex] : state,
+          dt,
+        );
+        if (now - shown > 95) {
+          setFrame(state);
+          shown = now;
+        }
+        if (state.event && state.event.id !== eventId) {
+          eventId = state.event.id;
+          playTone(state.event.kind);
+        }
+        if (state.finished && !done) {
+          done = true;
+          setFrame(state);
+          finishRef.current(state, elapsed);
+          room.setGame(null, "result");
+        }
+        frames++;
+        fpsElapsed += wallDt;
+        if (fpsElapsed >= 1) {
+          setFps(Math.round(frames / fpsElapsed));
+          frames = 0;
+          fpsElapsed = 0;
+        }
+        raf = requestAnimationFrame(tick);
+      }
+      raf = requestAnimationFrame(tick);
+      cleanup = () => {
+        off();
+        cancelAnimationFrame(raf);
+        handler.current = () => {};
+        renderer.dispose();
+        engine.dispose?.();
+      };
+    })().catch(() => {
+      if (!cancelled) setError(true);
+    });
+    return () => {
+      cancelled = true;
+      cleanup();
+      room.setGame(null, "lobby");
+    };
+  }, [config, room, low, repeat, sport]);
+  const local = config.players.findIndex((p) => p.id === "local");
+  function restart() {
+    setReplay(false);
+    setPaused(false);
+    setError(false);
+    setFrame(undefined);
+    setRepeat((r) => r + 1);
+  }
+  return (
+    <main className="game-shell">
+      <div className="game-header">
+        <button
+          className="btn quiet"
+          onClick={() => (frame?.finished ? exit() : setPaused(true))}
+        >
+          <ArrowLeft size={17} />
+          {t("Consola", "Console")}
+        </button>
+        <h1>{tr(lang, sport.name)}</h1>
+        <div className="game-tools">
+          <button
+            className="icon-btn"
+            aria-label={t("Diagnóstico", "Diagnostics")}
+            onClick={() => setDetails(!details)}
+          >
+            <Gauge size={20} />
+          </button>
+          <button
+            className="icon-btn"
+            disabled={!!frame?.finished}
+            onClick={() => setPaused(true)}
+            aria-label={t("Pausar", "Pause")}
+          >
+            <Pause size={19} />
+          </button>
+        </div>
+      </div>
+      <div className="arena-wrap">
+        <canvas
+          ref={canvas}
+          aria-label={t("Escenario deportivo", "Sports arena")}
+        />
+        {frame && (
+          <div className="game-scores">
+            {frame.scores.map((s, i) => (
+              <div key={i}>
+                <span>{s.label}</span>
+                <b>{s.value}</b>
+              </div>
+            ))}
+          </div>
+        )}
+        {details && (
+          <div className="game-diagnostics">
+            {fps} FPS ·{" "}
+            {low ? t("Reducido", "Reduced") : t("Automático", "Auto")}
+          </div>
+        )}
+        {!frame && (
+          <span className="game-loading" role="status">
+            {error
+              ? t("No se pudo cargar el deporte.", "The sport could not load.")
+              : t("Preparando la pista…", "Setting up the arena…")}
+          </span>
+        )}
+        {replay && (
+          <span className="replay-label">{t("Repetición", "Replay")}</span>
+        )}
+      </div>
+      {frame && (
+        <div className="game-status" aria-live="polite">
+          <strong>{frame.status[lang]}</strong>
+          <span>{frame.hint[lang]}</span>
+        </div>
+      )}
+      {local >= 0 && frame && !frame.finished && (
+        <div className="touch-panel">
+          <div className="touch-ranges">
+            {(
+              [
+                [t("Potencia", "Power"), power, setPower, 0],
+                [t("Dirección", "Aim"), aim, setAim, -1],
+                [t("Efecto", "Spin"), spin, setSpin, -1],
+              ] as const
+            ).map(([label, value, set, min]) => (
+              <label key={label}>
+                {label}
+                <input
+                  type="range"
+                  min={min}
+                  max="1"
+                  step=".01"
+                  value={value}
+                  onChange={(e) => set(+e.target.value)}
+                />
+              </label>
+            ))}
+          </div>
+          <div className="touch-actions">
+            {sport.actions.map((kind, i) => (
+              <button
+                className={"btn " + (i === 0 ? "dark" : "outline")}
+                key={kind}
+                onClick={() =>
+                  handler.current(local, { kind, power, aim, spin })
+                }
+              >
+                {tr(lang, names[kind])}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {frame?.finished && (
+        <section className="match-end">
+          <div>
+            <Trophy size={21} />
+            <strong>
+              {frame.winner === undefined
+                ? t("Empate", "Draw")
+                : frame.winner === -1
+                  ? t("Victoria de la IA", "CPU wins")
+                  : t("Victoria de ", "Winner: ") +
+                    config.players[frame.winner]?.name}
+            </strong>
+          </div>
+          <div className="touch-actions">
+            <button className="btn outline" onClick={() => setReplay(!replay)}>
+              {replay
+                ? t("Cerrar repetición", "Close replay")
+                : t("Ver últimos segundos", "Replay final seconds")}
+            </button>
+            {next ? (
+              <button className="btn dark" onClick={next}>
+                {t("Siguiente en la copa", "Next cup event")}
+              </button>
+            ) : (
+              <button className="btn dark" onClick={restart}>
+                <RotateCcw size={16} />
+                {t("Volver a jugar", "Play again")}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+      {paused && (
+        <Modal
+          title={t("Partida en pausa", "Match paused")}
+          lang={lang}
+          close={() => setPaused(false)}
+        >
+          <div className="stack">
+            <button className="btn dark full" onClick={() => setPaused(false)}>
+              <Play size={16} />
+              {t("Reanudar", "Resume")}
+            </button>
+            <button className="btn outline full" onClick={pair}>
+              {t("Gestionar mandos", "Manage controllers")}
+            </button>
+            <button className="btn outline full" onClick={exit}>
+              {t("Salir de la partida", "Leave match")}
+            </button>
+          </div>
+        </Modal>
+      )}
+      {error && (
+        <button className="btn outline" onClick={restart}>
+          <RotateCcw size={17} />
+          {t("Reintentar", "Retry")}
+        </button>
+      )}
+    </main>
+  );
+}

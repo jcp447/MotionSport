@@ -1,0 +1,67 @@
+name: Test and publish MotionSport
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run test:e2e
+      - name: Save browser test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MotionSport-browser-tests
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: warn
+          retention-days: 14
+      - run: npm run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MotionSport-distribution
+          path: release/MotionSport-PWA.zip
+          compression-level: 0
+      - name: Include installable distribution download
+        run: mkdir -p dist/downloads && cp release/MotionSport-PWA.zip dist/downloads/
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: dist
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: verify
+    runs-on: ubuntu-latest
+    concurrency:
+      group: motionsport-pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy verified build
+        uses: actions/deploy-pages@v4
+        id: deployment

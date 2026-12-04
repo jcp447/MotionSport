@@ -1,0 +1,53 @@
+.ms-net-modal { width:min(440px,calc(100vw - 24px)); max-height: min(91dvh,880px); border:1px solid #c6cabc; border-radius:24px; padding:0; color:#172a22; background:#fcfdf8; box-shadow:0 24px 80px #10271a45; margin:auto; overflow-y:auto; overscroll-behavior:contain; font-family:inherit; }
+.ms-net-modal::backdrop { background:#10251c80; backdrop-filter:blur(4px) }
+.ms-net-bar,.ms-net-bar span,.ms-net-player,.ms-net-player small,.ms-qr-pages,.ms-progress,.ms-net-modal button,.ms-success { display:flex; align-items:center }
+.ms-net-bar { padding:12px 17px 12px 22px; background:#edf2e4; border-bottom:1px solid #dce1d4; justify-content:space-between }
+.ms-net-bar>span { gap:8px; font-size:10px; font-weight:800; letter-spacing:.13em }
+.ms-net-modal button { cursor:pointer; font:inherit; gap:8px; justify-content:center; transition:background .18s, transform .18s; }
+.ms-net-modal button:disabled { opacity:.5; cursor:default }
+.ms-net-modal button:focus-visible,.ms-net-modal summary:focus-visible,.ms-net-modal textarea:focus-visible { outline:3px solid #497b35; outline-offset:3px }
+.ms-net-modal button:active:not(:disabled) { transform:translateY(1px) }
+.ms-net-modal .ms-icon { color:inherit; background:transparent; border:0; min-width:36px; min-height:36px; border-radius:10px; padding:6px; }
+.ms-net-modal .ms-icon:hover { background:#dfe6d7 }
+.ms-net-body { padding:22px; }
+.ms-net-body h2 { font-size:clamp(23px,5vw,29px); line-height:1.04; letter-spacing:-.05em; margin:0 0 9px; font-weight:750; color:#172a22 }
+.ms-net-lead,.ms-net-help { margin:0 0 17px; color:#4d5c51; font-size:14px; line-height:1.45 }
+.ms-net-help { margin:10px 0; font-size:12px }
+.ms-net-help svg { vertical-align:middle }
+.ms-net-steps { list-style:none; padding:0; margin:0 0 16px; display:flex; gap:8px; flex-wrap:wrap }
+.ms-net-steps li { display:flex; gap:5px; align-items:center; font-size:11px; font-weight:650; color:#637367 }
+.ms-net-steps li>span { display:grid; place-items:center; border-radius:50%; width:19px; height:19px; background:#e8ece4; color:#506052; }
+.ms-net-steps li.active>span { background:#254735; color:#fff }
+.ms-net-modal .ms-main,.ms-net-modal .ms-sub { width:100%; min-height:44px; margin:10px 0 0; padding:10px 15px; border-radius:12px; font-weight:700; font-size:14px; }
+.ms-net-modal .ms-main { color:#172a22; border:1px solid #bad746; background:#dcff72 }
+.ms-net-modal .ms-main:hover { background:#cffa5c }
+.ms-net-modal .ms-sub { color:#254534; background:#edf2e7; border:1px solid #dce4d4; }
+.ms-net-modal .ms-quiet { color:#455a4a; display:block; margin:12px auto 0; border:0; background:transparent; font-size:12px; text-decoration:underline; text-underline-offset:2px }
+.ms-qr-surface { display:grid; place-items:center; background:white; aspect-ratio:1; width:min(255px,70vw); margin:0 auto; border:1px solid #d7ddce; border-radius:16px; overflow:hidden; }
+.ms-qr-surface img { display:block; width:100%; height:100%; image-rendering:pixelated }
+.ms-qr-pages { gap:10px; justify-content:center; margin-top:4px; font-size:12px; font-weight:700 }
+.ms-code { margin:11px 0 0; border:1px solid #d9dece; padding:10px 12px; border-radius:12px; background:#f6f7f0; }
+.ms-code summary { cursor:pointer; display:flex; align-items:center; gap:7px; color:#344a39; font-size:13px; font-weight:650 }
+.ms-code summary::-webkit-details-marker { display:none }
+.ms-code summary svg:last-child { margin-left:auto }
+.ms-code textarea { display:block; width:100%; box-sizing:border-box; resize:vertical; border:1px solid #c8d1c1; background:white; color:#1e3728; border-radius:7px; font:12px/1.5 monospace; padding:7px; margin-top:10px; word-break:break-all }
+.ms-code .ms-sub { min-height:36px; }
+.ms-net-roster { display:grid; gap:8px; margin:8px 0; }
+.ms-net-player { gap:10px; border:1px solid #dbe1d5; border-radius:14px; background:white; padding:9px; }
+.ms-player-dot { display:grid; place-items:center; border:1px solid #0002; width:34px; height:34px; border-radius:11px; color:#162c20 }
+.ms-net-player>div { flex:1; min-width:0 }
+.ms-net-player strong { display:block; overflow:hidden; text-overflow:ellipsis; font-size:14px; }
+.ms-net-player small { gap:4px; margin-top:3px; font-size:11px; color:#546255 }
+.ms-success,.ms-net-alert { padding:10px 12px; margin:10px 0; border-radius:12px; font-size:13px; line-height:1.45; }
+.ms-success { background:#e7f8d5; color:#294e20; gap:8px }
+.ms-net-alert { background:#f9e9d8; color:#784420; }
+.ms-net-loading,.ms-connected { display:grid; place-items:center; min-height:80px }
+.ms-net-loading svg { animation:ms-net-spin 1.4s linear infinite }
+@keyframes ms-net-spin { to { transform:rotate(360deg) } }
+@media(prefers-reduced-motion:reduce) { .ms-net-loading svg { animation:none } }
+.ms-camera { position:relative; border-radius:15px; overflow:hidden; background:#12251b; }
+.ms-camera video { display:block; width:100%; max-height:45dvh; object-fit:contain; }
+.ms-camera>div { pointer-events:none; position:absolute; border:2px solid #d5ff7c; border-radius:14px; inset:12% 16%; }
+.ms-progress { justify-content:space-between; color:#305239; font-size:12px; font-weight:700; }
+.ms-connected { display:flex; align-items:center; justify-content:center; gap:6px; color:#477528; }
+@media(max-height:650px){ .ms-qr-surface{width:min(190px,42vh)} .ms-net-body{padding:16px} }

@@ -1,0 +1,163 @@
+import { useState } from "react";
+import {
+  ArrowRight,
+  Dumbbell,
+  Gamepad2,
+  Medal,
+  Play,
+  UsersRound,
+  Zap,
+} from "lucide-react";
+import type { Difficulty, GameConfig, Lang, Mode, Player } from "../core/types";
+import { art, names, tr, type Sport } from "../core/catalog";
+import type { PeerInfo } from "../net/host";
+import { Modal } from "./Modal";
+export function Setup({
+  sport,
+  lang,
+  peers,
+  profile,
+  close,
+  start,
+}: {
+  sport: Sport;
+  lang: Lang;
+  peers: PeerInfo[];
+  profile: Player;
+  close: () => void;
+  start: (c: GameConfig) => void;
+}) {
+  const [mode, sm] = useState<Mode>("quick"),
+    [difficulty, sd] = useState<Difficulty>("normal"),
+    [doubles, ss] = useState(false),
+    [local, sl] = useState(peers.every((p) => !p.connected));
+  const t = (es: string, en: string) => (lang === "es" ? es : en);
+  const remotes = peers.filter((p) => p.connected);
+  const players = [
+    ...(local ? [profile] : []),
+    ...remotes.map(({ id, name, color }) => ({ id, name, color })),
+  ];
+  const fit = players.length > 0 && players.length <= sport.max;
+  const isDoubles = sport.id === "tennis" || sport.id === "badminton";
+  return (
+    <Modal
+      title={t("Configurar partida", "Match setup")}
+      lang={lang}
+      close={close}
+    >
+      <div className="setup-sport">
+        <img src={art(sport.id)} alt="" />
+        <div>
+          <span className="eyebrow">{tr(lang, names[sport.category])}</span>
+          <h3>{tr(lang, sport.name)}</h3>
+          <span>
+            <UsersRound size={14} />
+            1–{sport.max} {t("jugadores", "players")}
+          </span>
+        </div>
+      </div>
+      <fieldset>
+        <legend>{t("Modo de juego", "Game mode")}</legend>
+        <div className="picks modes">
+          {(["quick", "training", "tournament"] as const).map((m, i) => {
+            const Icon = [Zap, Dumbbell, Medal][i];
+            return (
+              <button key={m} aria-pressed={mode === m} onClick={() => sm(m)}>
+                <Icon size={18} />
+                {tr(lang, names[m])}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+      {mode === "tournament" && (
+        <p className="field-note">
+          {t(
+            "Tres pruebas consecutivas. Cada victoria suma un punto a la clasificación de la copa.",
+            "Three consecutive events. Each win earns a point in the cup standings.",
+          )}
+        </p>
+      )}
+      <fieldset>
+        <legend>{t("Dificultad de la IA", "AI difficulty")}</legend>
+        <div className="picks">
+          {(["easy", "normal", "hard"] as const).map((d) => (
+            <button
+              key={d}
+              aria-pressed={difficulty === d}
+              onClick={() => sd(d)}
+            >
+              {tr(lang, names[d])}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      {isDoubles && (
+        <label className="toggle-row">
+          <span>
+            <UsersRound size={16} />{" "}
+            {t("Dobles con compañeros de IA", "Doubles with AI teammates")}
+          </span>
+          <input
+            type="checkbox"
+            checked={doubles || players.length > 2}
+            disabled={players.length > 2}
+            onChange={(e) => ss(e.target.checked)}
+          />
+        </label>
+      )}
+      <label className="toggle-row">
+        <span>
+          <Gamepad2 size={17} />
+          {t(
+            "Jugar con la pantalla de la consola",
+            "Play on the console screen",
+          )}
+        </span>
+        <input
+          type="checkbox"
+          checked={local}
+          onChange={(e) => sl(e.target.checked)}
+        />
+      </label>
+      <div className="lineup">
+        {players.map((p) => (
+          <span key={p.id}>
+            <i style={{ background: p.color }} />
+            {p.name}
+          </span>
+        ))}
+      </div>
+      {!fit && (
+        <p role="status">
+          {players.length === 0
+            ? t(
+                "Activa el control en pantalla o vincula un mando desde la sala.",
+                "Enable the on-screen controls or pair a controller from the room.",
+              )
+            : t(
+                "Este deporte admite menos jugadores. Ajusta la sala o el control en pantalla.",
+                "This sport supports fewer players. Adjust the room or the console player.",
+              )}
+        </p>
+      )}
+      <button
+        className="btn dark full"
+        disabled={!fit}
+        onClick={() =>
+          start({
+            sport: sport.id,
+            mode,
+            difficulty,
+            doubles: isDoubles && (doubles || players.length > 2),
+            players,
+          })
+        }
+      >
+        <Play size={16} fill="currentColor" />
+        {t("Comenzar partida", "Start match")}
+        <ArrowRight size={17} />
+      </button>
+    </Modal>
+  );
+}

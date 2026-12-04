@@ -1,0 +1,58 @@
+import { offlineOrigin } from "./offlineOrigin";
+import { expect, test } from "@playwright/test";
+
+test("responsive catalog, controls, real bowling physics and pause", async ({
+  page,
+}, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./");
+  await expect(page.getByRole("heading", { name: /EL JUEGO/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    390,
+  );
+  await page.getByRole("button", { name: "Precisión", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Tenis", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Bolos", exact: true }).click();
+  await page.getByRole("button", { name: "Entrenamiento" }).click();
+  await page.getByRole("button", { name: "Comenzar partida" }).click();
+  await expect(page.getByRole("heading", { name: "Bolos" })).toBeVisible();
+  const roll = page.getByRole("button", { name: "Lanzar", exact: true });
+  await expect(roll).toBeVisible();
+  await page.getByRole("button", { name: "Diagnóstico" }).click();
+  await expect(page.locator(".game-diagnostics")).toContainText(/[1-9]\d* FPS/);
+  await info.attach("frame-rate-cloud", {
+    body: await page.locator(".game-diagnostics").innerText(),
+    contentType: "text/plain",
+  });
+  const result = page.locator(".game-scores").first();
+  const before = await result.innerText();
+  await roll.click();
+  await expect
+    .poll(() => result.innerText(), { timeout: 20_000 })
+    .not.toBe(before);
+  await page.getByRole("button", { name: "Pausar" }).click();
+  await page.getByRole("button", { name: "Reanudar" }).click();
+  expect(errors).toEqual([]);
+});
+
+test("language and offline cold-load of a sport", async ({ page }) => {
+  const origin = await offlineOrigin();
+  try {
+    await page.goto(origin.url);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await page.getByRole("button", { name: "Cambiar idioma a inglés" }).click();
+    origin.cut();
+    await page.goto(origin.url + "?offline=1");
+    await page.getByRole("button", { name: "Tennis", exact: true }).click();
+    await page.getByRole("button", { name: "Start match" }).click();
+    await page.getByRole("button", { name: "Serve", exact: true }).click();
+    await expect(page.locator(".game-status")).toBeVisible();
+  } finally {
+    await origin.close();
+  }
+});

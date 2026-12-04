@@ -1,0 +1,275 @@
+import type { SportId } from '../core/types'
+import { Shapes, seeded } from './shapes'
+
+export const arenas = {
+  tennis: { width: 5.485, depth: 11.885, sky: '#c4e7df', court: '#c87c54', under: '#80a998', net: 0.914 },
+  badminton: { width: 3.05, depth: 6.7, sky: '#cce4d8', court: '#419381', under: '#75b3a5', net: 1.55 },
+  pingpong: { width: 2, depth: 3.5, sky: '#cce5db', court: '#3e8099', under: '#dca978', net: 0.48 },
+  volleyball: { width: 4.5, depth: 9, sky: '#bce6ed', court: '#f0d195', under: '#e4c185', net: 2.43 },
+  bowling: { width: 1.68, depth: 10, sky: '#3a565a', court: '#d8ab73', under: '#395e60', net: 0 },
+  golf: { width: 6, depth: 12, sky: '#c9ebe1', court: '#79af6e', under: '#94bc7c', net: 0 },
+  boxing: { width: 3.2, depth: 3.2, sky: '#d8e6d9', court: '#669b9c', under: '#ccab82', net: 0 },
+  baseball: { width: 7, depth: 9, sky: '#cde9df', court: '#79bb93', under: '#80b791', net: 0 },
+} as const
+
+const white = '#fffae2'
+const pine = '#315f54'
+const bark = '#77694e'
+const ink = '#204a48'
+const lime = '#dcf774'
+const coral = '#ec805e'
+
+function stripe(s: Shapes, x1: number, z1: number, x2: number, z2: number, color = white, y = 0.018, width = 0.055) {
+  s.segment([x1, y, z1], [x2, y, z2], width / 2, color, width / 2, 5)
+}
+
+function rectangle(s: Shapes, w: number, d: number, color: string, y: number, width: number) {
+  for (const sign of [-1, 1]) {
+    stripe(s, -w, sign * d, w, sign * d, color, y, width)
+    stripe(s, sign * w, -d, sign * w, d, color, y, width)
+  }
+}
+
+function net(s: Shapes, w: number, h: number, y: number, fabric: string, bottom: number) {
+  const end = w + .22
+  for (const side of [-1, 1]) {
+    s.cylinder([side * end, (y + h) / 2, 0], .055, .074, y + h + .09, ink)
+    s.orb([side * end, y + h + .04, 0], [.074, .085, .074], lime)
+  }
+  const pitch = h > 1 ? .23 : .19
+  for (let x = -w; x <= w + .01; x += pitch) {
+    s.box([x, y + (h + bottom) / 2, 0], [.013, h - bottom, .014], fabric)
+  }
+  for (let v = bottom; v < h; v += pitch) {
+    s.box([0, y + v, 0], [2 * end, .016, .016], fabric)
+  }
+  s.box([0, y + h, 0], [2 * end, .066, .047], white)
+}
+
+function trees(s: Shapes, x: number, z: number, height: number, conifer: boolean, shade: number) {
+  s.cylinder([x, height * .22, z], height * .045, height * .065, height * .45, bark, 7)
+  const hues = ['#7baa79', '#538b77', '#8cae75', '#669e86']
+  if (conifer) {
+    s.cylinder([x, height * .57, z], 0, height * .26, height * .51, hues[shade], 7)
+    s.cylinder([x, height * .78, z], 0, height * .215, height * .56, hues[(shade + 1) % 4], 7)
+  } else {
+    s.rock([x, height * .67, z], [height * .3, height * .41, height * .3], hues[shade], 1)
+    s.rock([x + height * .19, height * .52, z], [height * .21, height * .25, height * .19], hues[(shade + 1) % 4])
+  }
+}
+
+function landscape(s: Shapes, sport: SportId) {
+  const random = seeded(7321)
+  s.box([0, -.62, 1], [155, 1, 150], arenas[sport].under)
+  for (let i = 0; i < 13; i++) {
+    const x = -75 + i * 12
+    s.rock([x, -2.4, -38 - random() * 12], [12 + random() * 14, 6 + random() * 9, 12], i % 2 ? '#a4bf9e' : '#9ebdae', 1)
+  }
+  for (let i = 0; i < 28; i++) {
+    const x = -33 + i * 2.5
+    trees(s, x, -20 - random() * 6, 3 + random() * 5, i % 3 !== 2, i % 4)
+  }
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 7; i++) {
+      trees(s, side * (13 + random() * 7), -16 + i * 4, 3.3 + random() * 3, i % 2 === 0, i % 4)
+    }
+  }
+  for (let i = 0; i < 6; i++) {
+    const x = -40 + i * 16
+    s.orb([x, 13 + random() * 4, -54], [4, .8, 1.1], '#edf4da')
+    s.orb([x + 2.3, 13.7 + random() * 3, -54.4], [2.4, .9, 1], '#edf4da')
+  }
+}
+
+function clubBoard(s: Shapes, x: number, z: number, width: number) {
+  s.box([x, .52, z], [width, 1.04, .18], ink)
+  s.box([x, 1.06, z], [width, .065, .22], pine)
+  for (const side of [-1, 1]) {
+    const offset = side * width * .27
+    for (let i = 0; i < 3; i++) {
+      s.box([x + offset + i * .24, .52, z + .11], [.14, .52 - i * .045, .026], i === 2 ? white : lime, -.42)
+    }
+  }
+}
+
+function stands(s: Shapes, people: Shapes, x: number, z: number, count: number) {
+  const rand = seeded(1338 + count)
+  const shirts = [lime, '#5797a3', '#f39b78', '#d4dfca', '#365e67', '#e3b25a']
+  const skin = ['#d39b70', '#a16b4e', '#e6b897', '#895c46']
+  const width = count * .86
+  for (let row = 0; row < 3; row++) {
+    const rz = z - row * .82
+    const base = (row + 1) * .43
+    s.box([x, base / 2, rz], [width, base, .88], row % 2 ? '#b7c8b3' : '#cad4bd')
+    s.box([x, base + .045, rz + .1], [width + .1, .09, .53], '#718c7f')
+    for (let col = 0; col < count; col++) {
+      if (rand() > .83) continue
+      const px = x - width / 2 + (col + .5) * .86
+      const height = .7 + rand() * .28
+      people.cylinder([px, base + height * .35, rz + .11], .17, .205, height * .56, shirts[Math.floor(rand() * shirts.length)], 7)
+      people.orb([px, base + height * .76, rz + .09], [.155, .17, .15], skin[Math.floor(rand() * skin.length)], 7)
+      if (col % 3 !== 2) people.orb([px, base + height * .84, rz + .06], [.159, .105, .159], '#4c4a3e', 7)
+    }
+  }
+  clubBoard(s, x, z + .71, width)
+}
+
+function court(s: Shapes, sport: 'tennis' | 'badminton' | 'pingpong' | 'volleyball') {
+  const { width: w, depth: d, court: color, net: h } = arenas[sport]
+  const table = sport === 'pingpong'
+  const y = table ? 1 : 0
+  if (table) {
+    s.box([0, -.055, 0], [10, .1, 13], '#d7a983')
+    s.box([0, .925, 0], [w * 2, .15, d * 2], color)
+    for (const x of [-1.52, 1.52]) {
+      for (const z of [-2.4, 2.4]) s.box([x, .46, z], [.13, .92, .13], ink)
+      s.box([x, .52, 0], [.1, .1, 4.9], pine)
+    }
+    stripe(s, 0, -d, 0, d, white, y + .014, .04)
+  } else {
+    const margin = sport === 'tennis' ? 1.8 : 1.4
+    s.box([0, -.075, 0], [w * 2 + 2 * margin, .15, d * 2 + 2 * margin], color)
+    if (sport === 'tennis') {
+      for (const side of [-1, 1]) {
+        stripe(s, side * 4.115, -d, side * 4.115, d)
+        stripe(s, -4.115, side * 6.4, 4.115, side * 6.4)
+        stripe(s, 0, side * d, 0, side * (d - .28))
+      }
+      stripe(s, 0, -6.4, 0, 6.4)
+    } else if (sport === 'badminton') {
+      for (const side of [-1, 1]) {
+        stripe(s, side * 2.59, -d, side * 2.59, d)
+        stripe(s, -w, side * 1.98, w, side * 1.98)
+        stripe(s, -w, side * 5.94, w, side * 5.94)
+        stripe(s, 0, side * 1.98, 0, side * d)
+      }
+    } else {
+      for (const side of [-1, 1]) stripe(s, -w, side * 3, w, side * 3, '#fcfae5')
+      const rand = seeded(615)
+      for (let i = 0; i < 75; i++) {
+        const x = (rand() * 2 - 1) * (w + 1.3)
+        const z = (rand() * 2 - 1) * (d + 1.1)
+        s.box([x, .006, z], [.06 + rand() * .13, .01, .032], '#dcb780')
+      }
+    }
+  }
+  rectangle(s, w, d, white, y + .019, table ? .046 : .075)
+  net(s, w, h, y, sport === 'volleyball' ? '#b5a87b' : '#5a7770', sport === 'volleyball' ? 1.4 : sport === 'badminton' ? .86 : .045)
+}
+
+function boxing(s: Shapes) {
+  const w = arenas.boxing.width
+  s.box([0, -.23, 0], [8, .46, 8], ink)
+  s.box([0, -.052, 0], [7.6, .104, 7.6], arenas.boxing.court)
+  s.loop([0, .012, 0], .84, .032, '#c8d6b7', [1, 1, 1], [-Math.PI / 2, 0, 0])
+  for (const x of [-w, w]) {
+    for (const z of [-w, w]) {
+      s.cylinder([x, .85, z], .11, .13, 1.7, ink)
+      const pad = x * z > 0 ? coral : '#537ba0'
+      s.box([x, .98, z], [.32, .82, .32], pad)
+    }
+  }
+  for (const y of [.48, .87, 1.26]) {
+    for (const side of [-1, 1]) {
+      s.segment([-w, y, side * w], [w, y, side * w], .036, y > 1 ? white : '#bbc5ac')
+      s.segment([side * w, y, -w], [side * w, y, w], .036, y > 1 ? white : '#bbc5ac')
+    }
+  }
+}
+
+function bowling(s: Shapes) {
+  s.box([0, -.4, 0], [43, .6, 65], '#305660')
+  s.box([0, 2.3, -13.1], [45, 4.8, .6], '#537f82')
+  s.box([0, .5, -12.56], [44, 1.1, .55], '#254c53')
+  for (let i = 0; i < 13; i++) {
+    s.box([-18 + i * 3, 2.72, -12.74], [1.32, 3.1, .06], i % 3 === 0 ? '#e5aa71' : '#92bca9', -.46)
+  }
+  const rand = seeded(451)
+  for (let lane = -2; lane <= 2; lane++) {
+    const x = lane * 4.08
+    s.box([x, -.082, 1.3], [3.36, .16, 25.8], '#b98155')
+    for (let plank = 0; plank < 13; plank++) {
+      const px = x - 1.68 + (plank + .5) * (3.36 / 13)
+      const plankColors = ['#cf9b66', '#dfb580', '#d6a771', '#e8be85', '#ddb177']
+      const cut = -8 + rand() * 14
+      s.box([px, -.004, (cut - 11.5) / 2], [.253, .012, cut + 11.5], plankColors[Math.floor(rand() * 5)])
+      s.box([px, -.004, (cut + 14) / 2], [.253, .012, 14 - cut - .014], plankColors[Math.floor(rand() * 5)])
+    }
+    for (const side of [-1, 1]) {
+      s.box([x + side * 1.81, -.045, 1.25], [.25, .075, 25.7], '#294d53')
+      s.box([x + side * 1.98, .055, 1.2], [.095, .11, 25.8], '#6a887d')
+    }
+    s.box([x, .01, 9.02], [3.36, .016, .085], ink)
+    for (let marker = -3; marker <= 3; marker++) {
+      const px = x + marker * .37
+      const z = 5.5 + Math.abs(marker) * .22
+      stripe(s, px - .045, z + .13, px, z -.05, pine, .014, .032)
+      stripe(s, px + .045, z + .13, px, z -.05, pine, .014, .032)
+    }
+    s.box([x, 1.46, -11.85], [3.9, .42, .65], ink)
+    s.box([x, 1.39, -11.51], [2.95, .075, .035], lane === 0 ? lime : '#9fceae')
+    if (lane !== 0) {
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col <= row; col++) {
+          const px = x + (col - row / 2) * .84
+          const pz = -9.29 - row * .265
+          s.orb([px, .28, pz], [.12, .28, .12], white, 8)
+          s.cylinder([px, .51, pz], .063, .058, .2, coral, 8)
+          s.orb([px, .65, pz], [.09, .11, .09], white, 8)
+        }
+      }
+    }
+  }
+}
+
+function golf(s: Shapes) {
+  s.box([0, -.05, -2], [9, .1, 27], '#83b86d')
+  for (let i = 0; i < 9; i++) {
+    if (i % 2 === 0) s.box([0, .001, -14 + i * 3], [8.98, .003, 2.96], '#88bd72')
+  }
+  s.box([3.5, .012, 0], [3, .018, 4], '#e3c88f')
+  s.orb([.1, .004, -8.6], [3.7, .019, 3.5], '#9cc97a', 24)
+  for (const x of [-1, 1]) s.orb([x * .71, .1, 8.1], [.12, .1, .12], '#eee6c7')
+}
+
+function baseball(s: Shapes) {
+  s.orb([0, -.018, 1.72], [5.47, .04, 5.4], '#d5a071', 40)
+  s.loop([0, .026, 1.85], 5.05, .035, '#c99564', [1, 1, 1], [-Math.PI / 2, 0, 0])
+  const basePoints = [[0, 6], [4, 2], [0, -2], [-4, 2]]
+  for (let i = 0; i < 4; i++) {
+    const [x, z] = basePoints[i]
+    const [nextX, nextZ] = basePoints[(i + 1) % 4]
+    stripe(s, x, z, nextX, nextZ, white, .045, .065)
+    s.box([x, .057, z], [.34, .075, .34], white)
+  }
+  for (const side of [-1, 1]) stripe(s, side * 4, 2, side * 12, -6, white, .018, .065)
+  s.orb([0, .032, -2.55], [1.1, .14, .85], '#c39471')
+  s.box([0, .172, -2.6], [.42, .022, .13], white)
+  for (let i = -5; i <= 5; i++) {
+    const x = i * 2.37
+    clubBoard(s, x, -14 + .022 * x * x, 2.43)
+  }
+}
+
+export function buildArena(sport: SportId) {
+  const scenery = new Shapes()
+  const crowd = new Shapes()
+  if (sport === 'bowling') {
+    bowling(scenery)
+  } else {
+    landscape(scenery, sport)
+    switch (sport) {
+      case 'boxing': boxing(scenery); break
+      case 'golf': golf(scenery); break
+      case 'baseball': baseball(scenery); break
+      default: court(scenery, sport)
+    }
+    if (sport !== 'golf') {
+      const z = -arenas[sport].depth - (sport === 'baseball' ? 7 : 3.2)
+      const seats = sport === 'tennis' || sport === 'baseball' ? 10 : 8
+      stands(scenery, crowd, -seats * .45 - .6, z, seats)
+      stands(scenery, crowd, seats * .45 + .6, z, seats)
+    }
+  }
+  return { scenery, crowd }
+}

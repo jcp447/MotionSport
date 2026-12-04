@@ -1,0 +1,27 @@
+import type { Lang, SportId } from '../core/types'
+
+export const sportNames: Record<SportId, [string, string]> = {
+  tennis: ['Tenis', 'Tennis'], bowling: ['Bolos', 'Bowling'], golf: ['Golf', 'Golf'], boxing: ['Boxeo', 'Boxing'],
+  baseball: ['Béisbol', 'Baseball'], pingpong: ['Ping-pong', 'Table tennis'], badminton: ['Bádminton', 'Badminton'], volleyball: ['Voleibol', 'Volleyball']
+}
+export const sportActions: Record<SportId, string[]> = {
+  tennis: ['serve', 'forehand', 'backhand', 'volley'],
+  bowling: ['roll'],
+  golf: ['swing', 'club', 'drive', 'iron', 'putt'],
+  boxing: ['jab', 'hook', 'uppercut', 'block', 'dodge'],
+  baseball: ['swing', 'pitch', 'bunt', 'power', 'fastball', 'curve', 'changeup'],
+  pingpong: ['serve', 'forehand', 'backhand', 'topspin', 'backspin'],
+  badminton: ['serve', 'clear', 'drop', 'smash'],
+  volleyball: ['serve', 'receive', 'set', 'spike', 'block']
+}
+const labels: Record<string, [string, string]> = {
+  serve: ['Sacar', 'Serve'], forehand: ['Derecha', 'Forehand'], backhand: ['Revés', 'Backhand'], volley: ['Volea', 'Volley'],
+  roll: ['Lanzar', 'Roll'], swing: ['Golpear', 'Swing'], club: ['Cambiar palo', 'Cycle club'], drive: ['Driver', 'Driver'],
+  iron: ['Hierro', 'Iron'], putt: ['Putt', 'Putt'], jab: ['Directo', 'Jab'], hook: ['Gancho', 'Hook'], uppercut: ['Uppercut', 'Uppercut'],
+  block: ['Bloquear', 'Block'], dodge: ['Esquivar', 'Dodge'], pitch: ['Lanzar', 'Pitch'], bunt: ['Toque', 'Bunt'], power: ['Bateo fuerte', 'Power hit'],
+  fastball: ['Recta', 'Fastball'], curve: ['Curva', 'Curveball'], changeup: ['Cambio', 'Changeup'],
+  topspin: ['Liftado', 'Topspin'], backspin: ['Cortado', 'Backspin'], clear: ['Despejar', 'Clear'], drop: ['Dejada', 'Drop shot'],
+  smash: ['Remate', 'Smash'], receive: ['Recibir', 'Receive'], set: ['Colocar', 'Set'], spike: ['Rematar', 'Spike']
+}
+export const actionName = (kind: string, lang: Lang) => labels[kind]?.[lang === 'es' ? 0 : 1] ?? kind
+export const isSport = (value: string | null): value is SportId => !!value && Object.hasOwn(sportNames, value)
