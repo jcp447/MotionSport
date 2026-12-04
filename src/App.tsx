@@ -265,10 +265,11 @@ export default function App() {
               {!config && (
                 <button
                   className="btn pair-btn"
+                  aria-label={t("Vincular mando", "Pair controller")}
                   onClick={() => setPanel("pair")}
                 >
                   <ScanLine size={17} />
-                  {t("Vincular mando", "Pair controller")}
+                  <span className="pair-label">{t("Vincular mando", "Pair controller")}</span>
                   {!!connected && (
                     <span className="connection-count">{connected}</span>
                   )}

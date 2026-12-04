@@ -917,3 +917,8 @@ legend,
     padding-inline: 0;
   }
 }
+
+@media (max-width: 375px) {
+  .nav-actions .pair-btn svg { display: block; }
+  .pair-label { display: none; }
+}
