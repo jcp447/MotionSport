@@ -75,3 +75,21 @@
 @keyframes ctrl-flash{from{opacity:.35}to{opacity:1}}
 @media(max-width:370px){.ctrl-screen{padding-left:10px;padding-right:10px}.ctrl-panelhead{padding:14px}.ctrl-panelbody,.ctrl-controls{padding-left:13px;padding-right:13px}.ctrl-row>*{flex:1 1 124px}.ctrl-data b{font-size:18px}}
 @media(prefers-reduced-motion:reduce){.ctrl-screen *{animation:none!important;transition:none!important}}
+
+.ctrl-bowling {
+  display: grid;
+  gap: 8px;
+  margin-block: 14px;
+}
+.ctrl-release {
+  justify-content: center;
+  min-height: 64px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.ctrl-release[aria-pressed=true] {
+  background: #d9ff59;
+  color: #172a22;
+}

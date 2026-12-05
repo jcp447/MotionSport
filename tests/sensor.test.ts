@@ -170,3 +170,49 @@ describe('motion recognizer with synthetic sensor traces', () => {
     } finally { vi.unstubAllGlobals() }
   })
 })
+
+describe('held bowling release', () => {
+  function arm() {
+    const trace = new Trace()
+    trace.engine.sport = 'bowling'
+    expect(trace.engine.armBowling()).toBe(false)
+    trace.calibrate()
+    expect(trace.engine.armBowling()).toBe(true)
+    return trace
+  }
+  it('uses the swing at the instant of release and consumes the grip', () => {
+    const trace = arm()
+    trace.send(8, { x: 2, y: 0, z: 16 }, { ...still, z: 145 })
+    const roll = trace.engine.releaseBowling(trace.t)
+    expect(roll).toMatchObject({kind:'roll'})
+    expect(roll?.power).toBeGreaterThan(.45)
+    expect(roll?.spin).toBeGreaterThan(.25)
+    expect(trace.engine.releaseBowling(trace.t)).toBeNull()
+  })
+  it('rejects a stationary release, old swing and cancelled grip', () => {
+    const stationary = arm()
+    stationary.send(25)
+    expect(stationary.engine.releaseBowling(stationary.t)).toBeNull()
+
+    const stale = arm()
+    stale.swing(14, 110)
+    expect(stale.engine.releaseBowling(stale.t)).toBeNull()
+
+    const cancelled = arm()
+    cancelled.send(8, { x: 0, y: 0, z: 16 })
+    cancelled.engine.resetWindow()
+    expect(cancelled.engine.releaseBowling(cancelled.t)).toBeNull()
+  })
+  it('reduces power when the same swing is released late', () => {
+    const swing = (pauseFrames: number) => {
+      const trace = arm()
+      trace.send(8, { x: 0, y: 0, z: 16 })
+      trace.send(pauseFrames)
+      return trace.engine.releaseBowling(trace.t)
+    }
+    const clean = swing(4)
+    const late = swing(12)
+    expect(clean?.power).toBeGreaterThan(late?.power ?? 0)
+    expect(late?.kind).toBe('roll')
+  })
+})

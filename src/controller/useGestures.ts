@@ -113,5 +113,8 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
       window.removeEventListener('orientationchange', angleChange)
     }
   }, [engine, active, hasOrientation, calibrate])
-  return { access, active, start, stop, calibrate, telemetry, points }
+  const armBowling = useCallback(() => engine.armBowling(), [engine])
+  const releaseBowling = useCallback(() => engine.releaseBowling(performance.now()), [engine])
+  const cancelBowling = useCallback(() => engine.resetWindow(), [engine])
+  return { access, active, start, stop, calibrate, telemetry, points, armBowling, releaseBowling, cancelBowling }
 }

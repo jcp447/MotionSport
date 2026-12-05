@@ -13,6 +13,7 @@ MotionSport es un club deportivo 3D para jugar en casa. Usa una tablet como cons
 5. Para usar teléfonos, conéctalos a la misma Wi-Fi que la tablet. En la tablet pulsa «Vincular mando». Escanea el QR con el teléfono. Si hay varios fragmentos, usa la cámara dentro de «Usar como mando» y espera a que se lean todos.
 6. La pantalla del teléfono muestra un QR de respuesta. En la tablet pulsa «Leer respuesta del móvil» y escanéalo. En ambas direcciones también puedes copiar el código completo y pegarlo en el campo del otro dispositivo. Repite por cada mando.
 7. En el teléfono permite el acceso a sensores, mantén el dispositivo quieto en tu postura de juego y espera «Calibrado». También puedes elegir «Solo táctil». Ajusta la mano dominante, sensibilidad y acción del gesto desde «Diagnóstico y sensibilidad» y «Ajustes de golpe».
+   En bolos con sensores, mantén pulsado «Mantén para sujetar la bola», balancea suavemente y suelta solo el botón. El movimiento determina potencia y efecto. Una suelta tardía pierde velocidad. «Lanzar» sigue disponible con los ajustes táctiles.
 8. La tablet muestra el marcador y el turno. Deja espacio libre, sujeta el teléfono con firmeza y realiza gestos cortos. Si el juego se pausa, puedes gestionar mandos y recuperar el mismo puesto.
 
 ## Qué se puede jugar

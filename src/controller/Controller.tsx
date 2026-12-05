@@ -78,6 +78,8 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   const [last, setLast] = useState<{ action: Action; time: number; sent: boolean } | null>(null)
   const [touchReady, setTouchReady] = useState(false)
   const [notice, setNotice] = useState('')
+  const [holding, setHolding] = useState(false)
+  const holdControl = useRef<number | 'keyboard' | null>(null)
   const lastTouch = useRef(0)
   const lowBattery = useLowBattery()
   const connected = state.state === 'connected'
@@ -101,7 +103,39 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
     setLast({ action, time: performance.now(), sent: !!sent })
     if (prefs.vibration) navigator.vibrate?.(sent ? 22 : 10)
   }
-  const motion = useGestures(sport, prefs.hand, prefs.sensitivity, effectiveOverride, perform)
+  const motion = useGestures(sport, prefs.hand, prefs.sensitivity, effectiveOverride, action => {
+    if (sport !== 'bowling') perform(action)
+  })
+  const canHold = sport === 'bowling' && motion.access === 'listening' && motion.telemetry.ready
+    && !pairing && state.status !== 'paused'
+  const cancelHold = () => {
+    if (holdControl.current === null) return
+    holdControl.current = null
+    motion.cancelBowling()
+    setHolding(false)
+  }
+  useEffect(() => {
+    if (!canHold && holdControl.current !== null) {
+      holdControl.current = null
+      motion.cancelBowling()
+      setHolding(false)
+    }
+  }, [canHold, motion.cancelBowling])
+  const startHold = (source: number | 'keyboard') => {
+    if (!canHold || holdControl.current !== null || !motion.armBowling()) return false
+    holdControl.current = source
+    setHolding(true)
+    setNotice('')
+    return true
+  }
+  const finishHold = (source: number | 'keyboard') => {
+    if (holdControl.current !== source) return
+    holdControl.current = null
+    setHolding(false)
+    const result = motion.releaseBowling()
+    if (result) perform(result)
+    else setNotice(t('Suelta el botón durante el balanceo para lanzar.', 'Release the button while swinging to roll.'))
+  }
   const touchMode = () => { motion.stop(); setTouchReady(true); setNotice('') }
   const sensorMode = () => { setTouchReady(false); setNotice(''); void motion.start() }
   const calibrate = () => { setTouchReady(false); motion.calibrate() }
@@ -162,6 +196,29 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
       <section className="ctrl-controls">
         <header><span className="ctrl-game-icon"><Gamepad2 size={22}/></span><div><small>{inGame ? t('EN PARTIDA', 'IN GAME') : t('PRUEBA LOCAL', 'LOCAL PRACTICE')}</small><h2>{sportLabel}</h2></div></header>
         {inGame ? <p>{t('Mira la tablet para seguir tu turno y el marcador.', 'Watch the tablet for your turn and the score.')}</p> : <label className="ctrl-field"><span>{t('Probar controles de', 'Try controls for')}</span><select value={practiceSport} onChange={e => setPracticeSport(e.target.value as SportId)}>{Object.entries(sportNames).map(([id, names]) => <option key={id} value={id}>{names[es ? 0 : 1]}</option>)}</select></label>}
+        {sport === 'bowling' && motion.active && <div className="ctrl-bowling">
+          <button type="button" className="ctrl-solid ctrl-release" aria-pressed={holding} disabled={!canHold}
+            onPointerDown={event => {
+              if (event.button !== 0 || !startHold(event.pointerId)) return
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }}
+            onPointerUp={event => finishHold(event.pointerId)}
+            onPointerCancel={cancelHold}
+            onLostPointerCapture={event => { if (holdControl.current === event.pointerId) cancelHold() }}
+            onContextMenu={event => event.preventDefault()}
+            onBlur={cancelHold}
+            onKeyDown={event => {
+              if (event.key !== ' ' && event.key !== 'Enter') return
+              event.preventDefault()
+              if (!event.repeat) startHold('keyboard')
+            }}
+            onKeyUp={event => {
+              if (event.key !== ' ' && event.key !== 'Enter') return
+              event.preventDefault()
+              finishHold('keyboard')
+            }}>{holding ? t('Balancea y suelta', 'Swing and release') : t('Mantén para sujetar la bola', 'Hold to grip the ball')}</button>
+          <p>{t('Mantén pulsado, balancea el móvil suavemente y suelta solo el botón. El giro de muñeca da efecto a la bola.', 'Hold the button, swing the phone gently and release only the button. A wrist turn adds spin.')}</p>
+        </div>}
         <div className="ctrl-actions">{sportActions[sport].map((kind, i) => <button key={kind} className={i === 0 ? 'primary-action' : ''} type="button" onClick={() => sendTouch(kind)}>{i === 0 && <Zap size={18}/>} {actionName(kind, lang)}</button>)}</div>
         <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), Math.round(last.action.power * 100) + '%', last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
         <Panel icon={<SlidersHorizontal/>} title={t('Ajustes de golpe', 'Shot controls')}>
