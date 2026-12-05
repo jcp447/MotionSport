@@ -9,7 +9,7 @@ const text = (es: string, en: string): LocalText => ({ es, en })
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
 const sideOf = (slot: number) => (slot % 2) as Side
 const signOf = (side: Side) => side === 0 ? 1 : -1
-type Ball = { x: number; y: number; z: number; vx: number; vy: number; vz: number; spin: number }
+type Ball = { x: number; y: number; z: number; vx: number; vy: number; vz: number; spin: number; lift: number }
 type Avatar = Entity & { flash: number }
 type Phase = 'ready' | 'flight' | 'between' | 'finished'
 
@@ -25,7 +25,7 @@ export function createGame(config: GameConfig): GameEngine {
   const name = (slot: number) => config.players[slot]?.name ?? 'CPU ' + String(slot + 1)
   const teamName = (side: Side) => count === 2 ? name(side) : name(side) + ' / ' + name(side + 2)
   const human = (slot: number) => Boolean(config.players[slot])
-  const ball: Ball = { x: 0, y: 1.4, z: 0, vx: 0, vy: 0, vz: 0, spin: 0 }
+  const ball: Ball = { x: 0, y: 1.4, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, lift: 0 }
   let phase: Phase = 'ready', hitter = 0, receiver = 1, faults = 0, bounces = 0
   let serveInFlight = false, netTouch = false, timer = 0, accumulator = 0, practice = 0
   let expectedX = 0, cpuWillSwing = true, cue = text('Primer servicio', 'First serve')
@@ -99,6 +99,10 @@ export function createGame(config: GameConfig): GameEngine {
     const aim = clamp(command.aim, -1, 1)
     const spin = clamp(command.spin, -1, 1)
     const volley = !serving && bounces === 0
+    const contact = (avatars[player].z - ball.z) * s
+    // Hit in front of the hip to pull the ball. Late contact sends it the other way.
+    const timing = serving ? 0 : clamp((contact - 0.85) / 2.0, -1, 1)
+    const clean = 1 - Math.abs(timing)
     const backhand = command.kind === 'backhand'
     let targetX: number, targetZ: number
     if (serving) {
@@ -109,16 +113,20 @@ export function createGame(config: GameConfig): GameEngine {
       targetX = -boxSign * 2.1 + aim * 2.45
       targetZ = -s * (2.4 + power * 3.9)
     } else {
-      targetX = aim * (width + 0.22) + spin * 0.13
-      targetZ = -s * (volley ? 4 + power * 6.7 : 5.9 + power * 6.1)
+      const pull = timing * (backhand ? 1 : -1) * s
+      targetX = aim * (width - 0.32) + pull * (1.14 + power * 1.24)
+      targetZ = -s * (volley ? 3.4 + power * 7.4 : 5.2 + power * 7.0) * (0.73 + clean * 0.27)
     }
     // Ballistic launch to the selected depth. Spin bends its path before and after the bounce.
     const distance = Math.hypot(targetX - ball.x, targetZ - ball.z)
-    const duration = Math.max(0.66, distance / (serving ? 13 + power * 8 : 10 + power * 8))
-    ball.vx = (targetX - ball.x) / duration - spin * duration * 0.48
+    const pace = serving ? 13 + power * 8 : (10 + 12 * power) * (0.73 + 0.27 * clean)
+    const duration = Math.max(volley ? 0.59 : 0.71, distance / pace)
+    const lift = serving ? 0 : (volley ? -0.5 : spin * 1.1)
+    ball.vx = (targetX - ball.x) / duration - spin * duration * 0.70
     ball.vz = (targetZ - ball.z) / duration
-    ball.vy = (0.065 - ball.y + gravity * duration * duration / 2) / duration
+    ball.vy = (0.065 - ball.y + (gravity + lift) * duration * duration / 2) / duration
     ball.spin = spin
+    ball.lift = lift
     expectedX = targetX
     hitter = player
     bounces = 0
@@ -133,6 +141,9 @@ export function createGame(config: GameConfig): GameEngine {
     avatars[player].flash = 0.4
     cue = serving ? text('Saque', 'Serve') : volley ? text('Volea', 'Volley') :
       backhand ? text('Revés', 'Backhand') : text('Derecha', 'Forehand')
+    if (!serving && human(player) && Math.abs(timing) > 0.49) {
+      cue = timing > 0 ? text(cue.es + ' · Temprano', cue.en + ' · Early') : text(cue.es + ' · Tarde', cue.en + ' · Late')
+    }
     emit('hit')
     if (!serving && human(player) && config.mode === 'training' && ++practice >= 8) {
       phase = 'finished'
@@ -155,7 +166,7 @@ export function createGame(config: GameConfig): GameEngine {
       strike(player, command)
     } else if (phase === 'flight' && sideOf(player) === nextSide()) {
       if (reachable(player)) strike(player, command)
-      else pending = { player, command, time: 0.50 }
+      else pending = { player, command, time: config.mode === 'training' ? 0.27 : 0.18 }
     }
   }
 
@@ -184,9 +195,10 @@ export function createGame(config: GameConfig): GameEngine {
     }
     bounces++
     ball.y = 0.066
-    ball.vy = -ball.vy * 0.74
-    ball.vz *= 0.78
-    ball.vx = ball.vx * 0.75 + ball.spin * 0.6
+    ball.vy = -ball.vy * (0.70 + ball.spin * 0.13)
+    ball.vz *= 0.77 + ball.spin * 0.13
+    ball.vx = ball.vx * 0.79 + ball.spin * 0.9
+    ball.lift *= 0.46
   }
 
   function tick(dt: number) {
@@ -204,8 +216,8 @@ export function createGame(config: GameConfig): GameEngine {
       return
     }
     const previousZ = ball.z, previousY = ball.y
-    ball.vx += ball.spin * 0.96 * dt
-    ball.vy -= gravity * dt
+    ball.vx += ball.spin * 1.40 * dt
+    ball.vy -= (gravity + ball.lift) * dt
     ball.x += ball.vx * dt
     ball.y += ball.vy * dt
     ball.z += ball.vz * dt
@@ -260,7 +272,7 @@ export function createGame(config: GameConfig): GameEngine {
       const nearBall = phase === 'flight' && reachable(receiver)
       const status = nearBall && human(receiver) ? text('¡Golpea ahora!', 'Swing now!') : cue
       const hint = phase === 'ready' ? text(name(hitter) + ' al saque · Apunta en diagonal', name(hitter) + ' to serve · Aim diagonally') :
-        phase === 'flight' ? text('Devuelve la pelota antes del segundo bote', 'Return the ball before the second bounce') :
+        phase === 'flight' ? text('Devuelve la pelota delante del cuerpo, antes del segundo bote', 'Return the ball in front of your body, before the second bounce') :
         phase === 'finished' ? text('Partida terminada', 'Match complete') : text('Próximo servicio en un momento', 'Next serve in a moment')
       const frame: GameFrame = {
         entities: [...avatars.map(({flash: _flash, ...p}) => p), { id: 'ball', kind: 'ball', x: ball.x, y: Math.max(0.07, ball.y), z: ball.z }],

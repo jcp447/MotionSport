@@ -80,7 +80,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     if (disposed || phase !== 'ready' || player !== active) return
     const power = clamp(action.power, 0, 1), aim = clamp(action.aim, -1, 1)
     spin = clamp(action.spin, -1, 1)
-    const speed = 4.7 + power * 5.2
+    const speed = 3.9 + power ** 0.78 * 6.8
     const startX = aim * 0.14
     const vx = (aim * 0.77 - startX) * speed / (releaseZ - headPinZ)
     ball = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
@@ -145,8 +145,12 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     }
     if (!gutter && pos.z < 1.5 && pos.z > headPinZ + 0.3 && Math.abs(spin) > 0.01) {
       // Lane oil thins near the pins, increasing sideways traction.
-      const traction = (1.5 - pos.z) / 11
-      ball.applyImpulse({x: spin * traction * 2.8 * dt, y: 0, z: 0}, true)
+      const dryLane = clamp((1.5 - pos.z) / 10.5, 0, 1)
+      const lateralSpeed = ball.linvel().x
+      // The dry end of the lane converts side rotation into a hook. Faster balls
+      // spend less time here, and a ball already hooking loses lateral slip.
+      const traction = dryLane * dryLane * (spin * 2.0 - lateralSpeed * 0.65)
+      ball.applyImpulse({x: traction * ball.mass() * dt, y: 0, z: 0}, true)
     }
     world.step()
     if (gutter || pos.z < headPinZ + 0.15 || afterDeck > 0 || elapsed > 5.4) afterDeck += dt
@@ -169,7 +173,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
         const up = clamp(1 - 2 * (q.x * q.x + q.z * q.z), -1, 1)
         return {id, kind: 'pin', x: base.x * 3.2, y: base.y * 2, z: base.z, tilt: Math.acos(up), yaw: Math.atan2(ux, uz)}
       })
-      entities.push({ id: 'ball', kind: 'ball', x: pos.x * 3.2, y: pos.y * 2, z: pos.z, color: config.players[active].color })
+      entities.push({ id: 'ball', kind: 'ball', x: pos.x * 3.2, y: pos.y * 2, z: pos.z, color: config.players[active].color, rotation: ball?.rotation() })
       const card = cards[active], count = card.frames.length
       const roll = card.frames[count - 1].length + 1
       const frame: GameFrame = {

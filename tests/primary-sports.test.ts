@@ -149,3 +149,49 @@ describe('Rapier bowling', () => {
     } finally { g.dispose?.() }
   })
 })
+
+describe('contact and release feel', () => {
+  const localVersus = {...config, players: [...config.players, {id:'two',name:'Mar',color:'#ff6600'}]}
+  function returnAt(afterBounce: number, kind: string, spin = 0) {
+    const game = tennis(localVersus)
+    game.act(0, normal)
+    for (let i = 0; i < 250; i++) {
+      game.step(1 / 120)
+      if (game.frame().status.en === 'Swing now!') break
+    }
+    advance(game, afterBounce)
+    game.act(1, {kind, spin, aim:0, power:.75})
+    expect(game.frame().event).toMatchObject({kind:'hit',id:2})
+    const start = game.frame().entities.at(-1)!
+    advance(game, .32)
+    return {start, ball: game.frame().entities.at(-1)!}
+  }
+  it('sends otherwise identical forehands to different sides based on contact timing', () => {
+    const early = returnAt(0, 'forehand')
+    const late = returnAt(.18, 'forehand')
+    expect(Math.abs(early.ball.x - late.ball.x)).toBeGreaterThan(.25)
+  })
+  it('gives early forehands and backhands opposite pull', () => {
+    const forehand = returnAt(0, 'forehand')
+    const backhand = returnAt(0, 'backhand')
+    expect(Math.abs(forehand.ball.x - backhand.ball.x)).toBeGreaterThan(.42)
+  })
+  it('makes a bowling hook bend late and travel in either direction', async () => {
+    async function line(spin: number) {
+      const game = await bowling({...config,sport:'bowling'})
+      try {
+        game.act(0,{kind:'roll',power:.62,aim:0,spin})
+        advance(game,.78)
+        const oil = game.frame().entities.at(-1)!
+        advance(game,1.34)
+        const dry = game.frame().entities.at(-1)!
+        return {oil,dry}
+      } finally { game.dispose?.() }
+    }
+    const [left, straight, right] = await Promise.all([line(-1),line(0),line(1)])
+    expect(Math.abs(right.oil.x - left.oil.x)).toBeLessThan(.02)
+    expect(right.dry.x - straight.dry.x).toBeGreaterThan(.16)
+    expect(straight.dry.x - left.dry.x).toBeGreaterThan(.16)
+    expect(right.dry.rotation).not.toEqual(right.oil.rotation)
+  })
+})

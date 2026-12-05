@@ -47,6 +47,15 @@ describe('motion recognizer with synthetic sensor traces', () => {
     expect(trace.actions).toHaveLength(1)
     expect(trace.actions[0]).toMatchObject({ kind: 'forehand' })
   })
+  it('reports a decisive tennis stroke before follow-through ends, exactly once', () => {
+    const trace = new Trace()
+    trace.calibrate()
+    trace.send(8, { x: 16, y: 0, z: 0 }, { ...still, z: 160 })
+    expect(trace.actions).toHaveLength(1)
+    trace.send(10, { x: 11, y: 0, z: 0 }, { ...still, z: 100 })
+    trace.send(30)
+    expect(trace.actions).toHaveLength(1)
+  })
   it('measures intensity, spin and direction and respects left handed play', () => {
     const trace = new Trace()
     trace.calibrate()
