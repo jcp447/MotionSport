@@ -144,13 +144,43 @@ export class Athlete extends THREE.Group {
       this.arms[1].rotation.z = 2.35
     } else if (isBox) {
       if (action === 'block') { this.arms[0].rotation.x = -1.78; this.arms[1].rotation.x = -1.78 }
-      const hand = action === 'jab' ? this.arms[0] : this.arms[1]
-      hand.rotation.x -= swing * (action === 'uppercut' ? 1.65 : .98)
-      if (action === 'hook') hand.rotation.z += .82 * swing
+      if (action === 'recoil') this.trunk.rotation.x = -.35 * swing
+      if (action === 'dodge') this.trunk.rotation.z = e.x < 0 ? .33 : -.33
+      if (action === 'jab' || action === 'hook' || action === 'uppercut') {
+        const hand = action === 'jab' ? this.arms[0] : this.arms[1]
+        hand.rotation.x -= swing * (action === 'uppercut' ? 1.65 : .98)
+        if (action === 'hook') hand.rotation.z += .82 * swing
+      }
+    } else if (action === 'grip' || action === 'roll') {
+      const follow = Math.sin(Math.min(1, this.actionTime / .62) * Math.PI)
+      this.arms[1].rotation.x = action === 'grip' ? -1.0 : -1.7 * follow
+      this.arms[0].rotation.z = -.35 * follow
+      if (action === 'roll') {
+        this.trunk.rotation.x = .33 * follow
+        this.legs[0].rotation.x = -.48 * follow
+        this.legs[1].rotation.x = .75 * follow
+      }
+    } else if (this.sport === 'baseball' && (action === 'stance' || action === 'swing')) {
+      this.trunk.rotation.y = .79 - 1.75 * swing
+      this.arms[1].rotation.set(-1.3, .24, .93 - .89 * swing)
+      this.arms[0].rotation.set(-1.16, -.18, -.2)
+    } else if (action === 'pitch') {
+      const pitch = Math.sin(Math.min(1, this.actionTime / .48) * Math.PI)
+      this.trunk.rotation.x = .45 * pitch
+      this.arms[1].rotation.x = -2.45 * pitch
+      this.legs[0].rotation.x = -.56 * pitch
+    } else if (this.sport === 'golf' && (action === 'swing' || action === 'putt')) {
+      const putt = action === 'putt'
+      this.trunk.rotation.x = putt ? .21 : .17
+      this.trunk.rotation.y = (putt ? -.19 : -1.13) * swing
+      this.arms[1].rotation.x = -.18 - swing * (putt ? .44 : 2.19)
+      this.arms[0].rotation.x = -.18 - swing * (putt ? .38 : 1.7)
     } else if (swing) {
-      this.arms[1].rotation.x -= (action === 'serve' || action === 'smash' ? 2.55 : 1.25) * swing
+      const overhand = action === 'serve' || action === 'smash'
+      this.arms[1].rotation.x -= (overhand ? 2.55 : action === 'volley' ? .74 : 1.25) * swing
       this.arms[1].rotation.z += (action === 'backhand' ? -1.4 : 1.04) * swing
-      this.arms[0].rotation.x += .58 * swing
+      this.arms[0].rotation.x += (overhand ? 1.48 : .58) * swing
+      if (action === 'serve') this.position.y += .10 * swing
     }
   }
 }

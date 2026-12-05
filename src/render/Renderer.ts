@@ -3,6 +3,7 @@ import type { GameFrame, SportId } from "../core/types";
 import { Athlete, sportsProp } from "./actors";
 import { arenas, buildArena } from "./arenas";
 import { FlatView } from "./flat";
+import { cameraShot } from "./camera";
 
 export class Renderer {
   private view?: THREE.WebGLRenderer;
@@ -22,6 +23,9 @@ export class Renderer {
   private ratio = 1;
   private size = [0, 0];
   private destroyed = false;
+  private cameraReady = false;
+  private target = new THREE.Vector3();
+  private cameraVector = new THREE.Vector3();
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -102,23 +106,16 @@ export class Renderer {
       view.setSize(w, h, false);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      const d = area.depth;
-      const narrow = Math.max(1, 1.3 / (w / h));
-      this.camera.position.set(
-        this.sport === "tennis" ? 1.6 : d * 0.71,
-        Math.max(4, d * 0.96) * narrow,
-        d * 1.52 + 3.1,
-      );
-      this.camera.lookAt(0, 0.35, -d * 0.13);
     }
-    if (this.sport === "bowling") {
-      const ball = frame.entities.find((entity) => entity.kind === "ball");
-      const progress = THREE.MathUtils.clamp((9 - (ball?.z ?? 9)) / 18, 0, 1);
-      const depth = THREE.MathUtils.lerp(17.3, 5.2, progress);
-      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, 0.12, 8, dt);
-      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, 3.8, 8, dt);
-      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, depth, 6, dt);
-      this.camera.lookAt(0, 0.47, -6.9);
+    const shot = cameraShot(this.sport, frame, w / h, area.depth);
+    const easing = this.cameraReady ? 1 - Math.exp(-7 * dt) : 1;
+    this.cameraReady = true;
+    this.camera.position.lerp(this.cameraVector.set(...shot.eye), easing);
+    this.target.lerp(this.cameraVector.set(...shot.target), easing);
+    this.camera.lookAt(this.target);
+    if (Math.abs(this.camera.fov - shot.fov) > .02) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, shot.fov, easing);
+      this.camera.updateProjectionMatrix();
     }
     if (this.crowd && this.quality !== "low")
       this.crowd.position.y = Math.sin(this.time * 5) * 0.045;

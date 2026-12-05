@@ -8,7 +8,7 @@ const punches = {
 }
 type Punch = keyof typeof punches
 function fighter() {
-  return { hp: 100, stamina: 100, hits: 0, cooldown: 0, defense: '', cover: 0, offset: 0, anim: 0,
+  return { hp: 100, stamina: 100, hits: 0, cooldown: 0, defense: '', cover: 0, offset: 0, anim: 0, recoil: 0,
     pose: '', attack: null as { kind: Punch; delay: number; power: number; aim: number } | null }
 }
 export function createGame(config: GameConfig): GameEngine {
@@ -39,8 +39,9 @@ export function createGame(config: GameConfig): GameEngine {
     const spec = punches[kind], p = clamp(a.power)
     if (f.stamina < spec.cost) { message = words('Recupera resistencia', 'Recover stamina'); return }
     f.stamina -= spec.cost
-    f.attack = { kind, delay: spec.lead, aim: clamp(a.aim, -1, 1), power: p }
-    f.pose = kind; f.anim = spec.lead + 0.21; f.cooldown = spec.lead + spec.recovery
+    const lead = spec.lead * (1.1 - p * .28)
+    f.attack = { kind, delay: lead, aim: clamp(a.aim, -1, 1), power: p }
+    f.pose = kind; f.anim = lead + .21; f.cooldown = lead + spec.recovery
     f.defense = ''; f.cover = 0
   }
   function impact(side: Side) {
@@ -51,7 +52,12 @@ export function createGame(config: GameConfig): GameEngine {
     const blocked = target.cover > 0 && target.defense === 'block'
     if (blocked) { damage *= a.kind === 'uppercut' ? 0.55 : 0.12; target.stamina = Math.max(0, target.stamina - 4) }
     target.hp = Math.max(0, target.hp - damage)
-    if (damage > 2.5) f.hits++
+    if (damage > 2.5) {
+      f.hits++
+      target.recoil = Math.min(.38, .11 + damage * .018)
+      target.anim = Math.max(target.anim, .25)
+      if (!target.attack && !target.cover) target.pose = 'recoil'
+    }
     message = dodged ? words('Esquiva', 'Dodge') : blocked ? words('Guardia', 'Guard') : words('Contacto · ' + slots[side].name, 'Contact · ' + slots[side].name)
     events.emit(damage > 2.5 ? 'hit' : 'miss')
   }
@@ -73,6 +79,7 @@ export function createGame(config: GameConfig): GameEngine {
     for (const side of [0, 1] as Side[]) {
       const f = fighters[side]
       f.cooldown = Math.max(0, f.cooldown - dt); f.cover = Math.max(0, f.cover - dt); f.anim = Math.max(0, f.anim - dt)
+      f.recoil *= Math.exp(-6 * dt)
       if (!f.cover) { f.defense = ''; f.offset *= Math.exp(-9 * dt) }
       if (!f.attack && !f.cover) f.stamina = Math.min(100, f.stamina + 12 * dt)
       if (f.attack) { f.attack.delay -= dt; if (f.attack.delay <= 0) impact(side) }
@@ -93,7 +100,7 @@ export function createGame(config: GameConfig): GameEngine {
     const time = String(Math.ceil(clock)).padStart(2, '0')
     return {
       entities: fighters.map((f, i) => avatar('p' + i, slots[i], f.offset + Math.sin(elapsed * 1.4 + i) * 0.12,
-        sideSign(i as Side) * ((f.attack ? 0.64 : 0.84) + Math.cos(elapsed * 1.7 + i) * 0.06), f.anim > 0 ? f.pose : '')),
+        sideSign(i as Side) * ((f.attack ? 0.64 : 0.84) + f.recoil + Math.cos(elapsed * 1.7 + i) * 0.06), f.anim > 0 ? f.pose : '')),
       scores: fighters.map((f, i) => ({ label: slots[i].name, value: '♥ ' + Math.ceil(f.hp) + ' · ⚡ ' + Math.round(f.stamina) })),
       status: words('Asalto ' + round + ' · 0:' + time, 'Round ' + round + ' · 0:' + time),
       hint: interval > 0 || finished || events.current ? message : words('Jab rápido, gancho potente. Bloquea o esquiva para recuperar tiempo.', 'Jab for speed, hook for power. Block or dodge to buy time.'),

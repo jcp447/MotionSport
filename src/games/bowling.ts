@@ -36,6 +36,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
   let pins: Pin[] = [], ball: RAPIER.RigidBody | undefined
   let phase: 'ready' | 'rolling' | 'result' | 'finished' = 'ready'
   let active = 0, elapsed = 0, afterDeck = 0, turnTime = 0, accumulator = 0, spin = 0
+  let releaseX = 0
   let gutter = false, newRack = true, changeTurn = false, disposed = false
   let fallen = new Set<string>()
   let status = text('Pista preparada', 'Lane ready')
@@ -72,6 +73,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     }
     fallen = new Set()
     phase = 'ready'
+    releaseX = 0
     status = text('Tu lanzamiento', 'Your delivery')
     turnTime = 0
   }
@@ -82,9 +84,10 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     spin = clamp(action.spin, -1, 1)
     const speed = 3.9 + power ** 0.78 * 6.8
     const startX = aim * 0.14
+    releaseX = startX * 3.2
     const vx = (aim * 0.77 - startX) * speed / (releaseZ - headPinZ)
     ball = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
-      .setTranslation(startX, radius + 0.003, releaseZ)
+      .setTranslation(startX, radius + 0.014 + power * .025, releaseZ)
       .setLinvel(vx, 0, -speed).setAngvel({x: -speed / radius, y: spin * 8, z: -vx / radius})
       .setCcdEnabled(true).setCanSleep(false))
     world.createCollider(RAPIER.ColliderDesc.ball(radius).setMass(6.6).setRestitution(0.18).setFriction(0.20), ball)
@@ -166,18 +169,24 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     },
     act,
     frame() {
-      const pos = ball?.translation() ?? { x: 0, y: radius, z: releaseZ }
+      const pos = ball?.translation() ?? { x: 0, y: 0.44, z: releaseZ + 0.42 }
       const entities: Entity[] = pins.map(({ id, body }) => {
         const q = body.rotation(), base = body.translation()
         const ux = 2 * (q.x * q.y - q.z * q.w), uz = 2 * (q.y * q.z + q.x * q.w)
         const up = clamp(1 - 2 * (q.x * q.x + q.z * q.z), -1, 1)
         return {id, kind: 'pin', x: base.x * 3.2, y: base.y * 2, z: base.z, tilt: Math.acos(up), yaw: Math.atan2(ux, uz)}
       })
+      if (phase === 'ready' || (phase === 'rolling' && elapsed < 0.72)) {
+        const slide = phase === 'ready' ? 0 : Math.min(1, elapsed / 0.34)
+        entities.push({ id: 'bowler' + active, kind: 'player', color: config.players[active].color,
+          x: releaseX - 0.58, y: 0, z: releaseZ + 0.97 - slide * 0.67, yaw: Math.PI,
+          action: phase === 'ready' ? 'grip' : 'roll' })
+      }
       entities.push({ id: 'ball', kind: 'ball', x: pos.x * 3.2, y: pos.y * 2, z: pos.z, color: config.players[active].color, rotation: ball?.rotation() })
       const card = cards[active], count = card.frames.length
       const roll = card.frames[count - 1].length + 1
       const frame: GameFrame = {
-        entities, activePlayer: active, status, event, finished: phase === 'finished',
+        entities, view: phase === 'ready' ? 'approach' : phase === 'rolling' && afterDeck === 0 ? 'flight' : 'deck', activePlayer: active, status, event, finished: phase === 'finished',
         scores: cards.map((c, i) => ({label: config.players[i].name, value: String(training ? practiceScore[i] : c.total) })),
         hint: training
           ? text('Práctica · ' + Math.min(practiceThrows[active] + 1, 5) + '/5', 'Practice · ' + Math.min(practiceThrows[active] + 1, 5) + '/5')

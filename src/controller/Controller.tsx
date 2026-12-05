@@ -196,6 +196,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
       <section className="ctrl-controls">
         <header><span className="ctrl-game-icon"><Gamepad2 size={22}/></span><div><small>{inGame ? t('EN PARTIDA', 'IN GAME') : t('PRUEBA LOCAL', 'LOCAL PRACTICE')}</small><h2>{sportLabel}</h2></div></header>
         {inGame ? <p>{t('Mira la tablet para seguir tu turno y el marcador.', 'Watch the tablet for your turn and the score.')}</p> : <label className="ctrl-field"><span>{t('Probar controles de', 'Try controls for')}</span><select value={practiceSport} onChange={e => setPracticeSport(e.target.value as SportId)}>{Object.entries(sportNames).map(([id, names]) => <option key={id} value={id}>{names[es ? 0 : 1]}</option>)}</select></label>}
+        {sport === 'boxing' && motion.active && <p>{t('Gira el móvil hacia un lado para esquivar. Inclínalo hacia ti para cubrirte. Usa gestos cortos para golpear.', 'Turn the phone to one side to dodge. Tilt it toward you to guard. Use short gestures to punch.')}</p>}
         {sport === 'bowling' && motion.active && <div className="ctrl-bowling">
           <button type="button" className="ctrl-solid ctrl-release" aria-pressed={holding} disabled={!canHold}
             onPointerDown={event => {

@@ -54,7 +54,14 @@ function classify(sport: SportId, v: Vec, rotation: Vec, sign: number): string {
     case 'tennis': return up ? 'serve' : backhand ? 'backhand' : 'forehand'
     case 'bowling': return 'roll'
     case 'golf': return 'swing'
-    case 'boxing': return up ? 'uppercut' : Math.abs(v.x) > Math.abs(v.z) * 1.25 && Math.abs(v.x) > 3 ? 'hook' : 'jab'
+    case 'boxing': {
+      const angular = length(rotation)
+      if (length(v) < 3.9 && angular > 115) {
+        if (Math.abs(rotation.y) > Math.abs(rotation.x) * 1.5 && Math.abs(rotation.y) > Math.abs(rotation.z) * 1.5) return 'dodge'
+        if (Math.abs(rotation.x) > Math.abs(rotation.y) * 1.75 && Math.abs(rotation.x) > Math.abs(rotation.z) * 1.75) return 'block'
+      }
+      return up ? 'uppercut' : Math.abs(v.x) > Math.abs(v.z) * 1.25 && Math.abs(v.x) > 3 ? 'hook' : 'jab'
+    }
     case 'baseball': return down ? 'pitch' : 'swing'
     case 'pingpong': return backhand ? 'backhand' : 'forehand'
     case 'badminton': return down ? 'smash' : up ? 'clear' : 'drop'
@@ -199,7 +206,7 @@ export class GestureEngine {
       stroke.tilt = m.tilt
     }
     const age = s.t - stroke.start
-    const immediateStrike = this.sport === 'tennis' || this.sport === 'pingpong'
+    const immediateStrike = this.sport === 'tennis' || this.sport === 'pingpong' || this.sport === 'baseball' || this.sport === 'boxing'
     const contact = immediateStrike && age >= 42 && stroke.samples >= 3 && stroke.peak >= threshold * 1.8
       && (intensity < stroke.peak * .83 || age >= 100)
     if (!contact && age < 480 && (age < 40 || intensity > Math.max(stroke.peak * .5, threshold * .7))) return null
@@ -215,10 +222,11 @@ export class GestureEngine {
     const sensitivity = clamp(this.sensitivity, .6, 1.6)
     const sign = this.hand === 'left' ? -1 : 1
     const direction = stroke.accel.x / Math.max(5, length(stroke.accel))
+    const kind = this.override ?? classify(this.sport, stroke.accel, stroke.rotation, sign)
     return {
-      kind: this.override ?? classify(this.sport, stroke.accel, stroke.rotation, sign),
+      kind,
       power: clamp(.10 + (stroke.peak / 30 + stroke.peakSpeed * .22) * sensitivity, .12, 1),
-      aim: clamp((direction * .6 + stroke.tilt / 48) * sign, -1, 1),
+      aim: kind === 'dodge' ? Math.sign(stroke.rotation.y || stroke.tilt || 1) * sign : clamp((direction * .6 + stroke.tilt / 48) * sign, -1, 1),
       spin: clamp(stroke.rotation.z / 310 * sign, -1, 1)
     }
   }

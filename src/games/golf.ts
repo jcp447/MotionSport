@@ -65,7 +65,8 @@ export function createGame(config: GameConfig): GameEngine {
     const angle = Math.atan2(target.x - start.x, target.z - start.z) + clamp(aim, -1, 1) * 0.62
     const loft = [0.38, 0.84, 0][club]
     const terrain = ground === 'sand' ? (club === 1 ? 0.9 : 0.53) : ground === 'rough' ? 0.8 : 1
-    const speed = [13.1, 9.1, 4.3][club] * clamp(power, 0.055, 1) * terrain
+    const strength = clamp(power, 0.055, 1)
+    const speed = [13.1, 9.1, 4.3][club] * strength ** (club === 2 ? 1.18 : 0.91) * terrain
     vx = Math.sin(angle) * speed * Math.cos(loft); vz = Math.cos(angle) * speed * Math.cos(loft)
     vy = speed * Math.sin(loft); y = 0.04; spin = clamp(curve, -1, 1)
     scores[turn]++; moving = true; airborne = club !== 2; time = 0
@@ -75,7 +76,7 @@ export function createGame(config: GameConfig): GameEngine {
     const d = distance(), precision = skill(config.difficulty)
     // Pick a club whose carry and roll cover this lie; normal puts never exceed 4 m.
     club = d < 3.4 ? 2 : d < 8 ? 1 : 0
-    let p = club === 2 ? Math.sqrt(2 * 1.65 * d) / 4.3 : Math.sqrt(d / (club === 1 ? 10.1 : 25))
+    let p = club === 2 ? (Math.sqrt(2 * 1.65 * d) / 4.3) ** (1 / 1.18) : Math.sqrt(d / (club === 1 ? 10.1 : 25)) ** (1 / .91)
     if (golfSurface(positions[turn].x, positions[turn].z, holes[hole]) === 'rough') p /= 0.8
     strike(p * (0.985 + (Math.random() - 0.5) * 0.14 * (1 - precision)), (Math.random() - 0.5) * 0.32 * (1 - precision), 0)
   }
@@ -87,11 +88,15 @@ export function createGame(config: GameConfig): GameEngine {
     const p = positions[turn], target = holes[hole]
     const prev = { ...p }
     if (airborne) {
-      vx += (target.wind + spin * 1.2) * dt
+      vx += (target.wind + spin * 1.2 - vx * 0.08) * dt
+      vz *= Math.exp(-0.08 * dt)
+      y += vy * dt - 4.905 * dt * dt
       vy -= 9.81 * dt
-      y += vy * dt
       if (y <= 0.035 && vy < 0) {
-        y = 0.035; vy *= -0.18; vx *= 0.64; vz *= 0.64
+        const surface = golfSurface(p.x, p.z, target)
+        const bounce = surface === 'sand' ? .06 : surface === 'rough' ? .12 : .24
+        const grip = surface === 'sand' ? .39 : surface === 'rough' ? .56 : .76
+        y = 0.035; vy *= -bounce; vx *= grip; vz *= grip
         if (vy < 1.05) { airborne = false; vy = 0 }
       }
     } else {
@@ -121,11 +126,14 @@ export function createGame(config: GameConfig): GameEngine {
     const entities: Entity[] = [
       { id: 'cup', kind: 'flag', x: target.x, y: 0, z: target.z },
       { id: 'ball', kind: 'ball', x: p.x, y: Math.max(0.09, y), z: p.z },
-      avatar('p0', players[turn], start.x - 0.55, start.z + 0.2, moving && time < 0.4 ? 'swing' : ''),
+      avatar('p0', players[turn], start.x - 0.55, start.z + 0.2, moving && time < 0.46 ? (club === 2 ? 'putt' : 'swing') : ''),
     ]
+    const stance = moving ? start : p
+    const facing = Math.atan2(target.x - stance.x, target.z - stance.z)
+    entities[2].yaw = facing + 0.82
     if (!moving) { entities[2].x = p.x - 0.55; entities[2].z = p.z + 0.2 }
     return {
-      entities, scores: players.map((player, i) => ({ label: player.name, value: String(scores[i]) })),
+      entities, view: moving && club !== 2 ? 'flight' : club === 2 ? 'putt' : 'address', scores: players.map((player, i) => ({ label: player.name, value: String(scores[i]) })),
       activePlayer: active(), finished, winner, event: events.current,
       status: words('Hoyo ' + (hole + 1) + ' · Par ' + target.par + ' · ' + players[turn].name, 'Hole ' + (hole + 1) + ' · Par ' + target.par + ' · ' + players[turn].name),
       hint: moving || wait > 0 || finished ? notice : words(

@@ -31,6 +31,8 @@ MotionSport es un club deportivo 3D para jugar en casa. Usa una tablet como cons
 
 La Copa encadena tres deportes compatibles con el número de jugadores. Cada victoria suma un punto a la clasificación. Entrenamiento acorta o simplifica las pruebas. Ajustes permite configurar nombre, color y calidad gráfica. Tres victorias del jugador local desbloquean dos colores. Estadísticas conserva los resultados en el navegador. La repetición muestra los últimos segundos de la partida. Los equipos y los puestos se fijan al comenzar cada prueba.
 
+Consulta los [vídeos de referencia y los cambios de movimiento, física y cámara](docs/referencias-deportes.md).
+
 ## Arquitectura
 
 - `src/core` define los contratos, el catálogo bilingüe, la carga diferida de los deportes, la síntesis de efectos mediante Web Audio y la persistencia local en IndexedDB.
