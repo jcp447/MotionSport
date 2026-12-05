@@ -37,6 +37,7 @@ function screenAxes(v: Vec, degrees: number): Vec {
 interface Stroke {
   start: number
   peak: number
+  peakAt: number
   accel: Vec
   rotation: Vec
   tilt: number
@@ -80,6 +81,8 @@ export class GestureEngine {
   private cooldown = 0
   private armed = true
   private stroke: Stroke | null = null
+  private bowlingHeld = false
+  private lastBowlingStroke: Stroke | null = null
 
   calibrate() {
     Object.assign(this.telemetry, emptyTelemetry())
@@ -97,6 +100,33 @@ export class GestureEngine {
     this.stroke = null
     this.armed = true
     this.cooldown = 0
+    this.bowlingHeld = false
+    this.lastBowlingStroke = null
+  }
+
+  armBowling() {
+    this.resetWindow()
+    this.bowlingHeld = this.sport === 'bowling' && this.telemetry.ready
+    return this.bowlingHeld
+  }
+
+  releaseBowling(now: number): Action | null {
+    if (!this.bowlingHeld) return null
+    const threshold = this.threshold()
+    const samples = [this.stroke, this.lastBowlingStroke].filter((stroke): stroke is Stroke =>
+      stroke !== null && now - stroke.peakAt >= 0 && now - stroke.peakAt <= 250 &&
+      stroke.samples >= 3 && (stroke.peak >= threshold * 1.32 || stroke.peakSpeed >= .38))
+    const stroke = samples.reduce<Stroke | null>((best, sample) => !best || sample.peakAt > best.peakAt ? sample : best, null)
+    this.resetWindow()
+    if (!stroke) return null
+    const action = this.toAction(stroke)
+    // Letting go well after the acceleration peak yields a slower delivery.
+    const delay = Math.max(0, now - stroke.peakAt - 85)
+    return { ...action, power: action.power * (1 - delay / 800) }
+  }
+
+  private threshold() {
+    return Math.max(3.1, 2.2 + 3.2 * this.noise) / clamp(this.sensitivity, .6, 1.6)
   }
 
   ingest(s: MotionSample): Action | null {
@@ -148,14 +178,13 @@ export class GestureEngine {
       const tilt = screenAxes({ x: degreesFrom(s.orientation.gamma, this.neutral.gamma), y: degreesFrom(s.orientation.beta, this.neutral.beta), z: 0 }, s.screenAngle)
       m.tilt = clamp(tilt.x, -90, 90)
     }
-    const sensitivity = clamp(this.sensitivity, .6, 1.6)
-    const threshold = Math.max(3.1, 2.2 + 3.2 * this.noise) / sensitivity
+    const threshold = this.threshold()
     const intensity = Math.max(accel, gyro / 27)
     if (!this.stroke) {
       m.speed = 0
       if (intensity < threshold * .7) this.armed = true
       if (!this.armed || s.t < this.cooldown || intensity < threshold) return null
-      this.stroke = { start: s.t, peak: 0, accel: zero(), rotation: zero(), tilt: 0, speed: 0, peakSpeed: 0, samples: 0 }
+      this.stroke = { start: s.t, peak: 0, peakAt: s.t, accel: zero(), rotation: zero(), tilt: 0, speed: 0, peakSpeed: 0, samples: 0 }
     }
     const stroke = this.stroke
     stroke.samples++
@@ -164,6 +193,7 @@ export class GestureEngine {
     m.speed = stroke.speed
     if (intensity >= stroke.peak) {
       stroke.peak = intensity
+      stroke.peakAt = s.t
       stroke.accel = { ...this.filtered }
       stroke.rotation = rotation
       stroke.tilt = m.tilt
@@ -177,6 +207,12 @@ export class GestureEngine {
     this.armed = intensity < threshold * .7
     this.cooldown = s.t + 230
     if (stroke.samples < 3 || (stroke.peak < threshold * 1.32 && stroke.peakSpeed < .38)) return null
+    if (this.bowlingHeld) this.lastBowlingStroke = stroke
+    return this.toAction(stroke)
+  }
+
+  private toAction(stroke: Stroke): Action {
+    const sensitivity = clamp(this.sensitivity, .6, 1.6)
     const sign = this.hand === 'left' ? -1 : 1
     const direction = stroke.accel.x / Math.max(5, length(stroke.accel))
     return {
