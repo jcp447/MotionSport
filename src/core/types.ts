@@ -49,6 +49,7 @@ export interface GameFrame {
   activePlayer: number;
   finished: boolean;
   winner?: number;
+  view?: "address" | "putt" | "flight" | "bat" | "field" | "approach" | "deck";
   event?: { id: number; kind: "hit" | "score" | "win" | "miss" };
 }
 export interface GameEngine {

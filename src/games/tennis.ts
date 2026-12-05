@@ -216,10 +216,12 @@ export function createGame(config: GameConfig): GameEngine {
       return
     }
     const previousZ = ball.z, previousY = ball.y
-    ball.vx += ball.spin * 1.40 * dt
-    ball.vy -= (gravity + ball.lift) * dt
-    ball.x += ball.vx * dt
-    ball.y += ball.vy * dt
+    const sideways = ball.spin * 1.40
+    const down = gravity + ball.lift
+    ball.x += ball.vx * dt + .5 * sideways * dt * dt
+    ball.y += ball.vy * dt - .5 * down * dt * dt
+    ball.vx += sideways * dt
+    ball.vy -= down * dt
     ball.z += ball.vz * dt
     // Net height increases toward the posts. A clipped service may still land for a let.
     if (previousZ * ball.z < 0 && Math.abs(ball.x) <= width + 0.91) {
