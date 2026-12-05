@@ -105,11 +105,20 @@ export class Renderer {
       const d = area.depth;
       const narrow = Math.max(1, 1.3 / (w / h));
       this.camera.position.set(
-        this.sport === "bowling" ? d * 0.38 : d * 0.71,
+        this.sport === "tennis" ? 1.6 : d * 0.71,
         Math.max(4, d * 0.96) * narrow,
         d * 1.52 + 3.1,
       );
       this.camera.lookAt(0, 0.35, -d * 0.13);
+    }
+    if (this.sport === "bowling") {
+      const ball = frame.entities.find((entity) => entity.kind === "ball");
+      const progress = THREE.MathUtils.clamp((9 - (ball?.z ?? 9)) / 18, 0, 1);
+      const depth = THREE.MathUtils.lerp(17.3, 5.2, progress);
+      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, 0.12, 8, dt);
+      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, 3.8, 8, dt);
+      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, depth, 6, dt);
+      this.camera.lookAt(0, 0.47, -6.9);
     }
     if (this.crowd && this.quality !== "low")
       this.crowd.position.y = Math.sin(this.time * 5) * 0.045;
@@ -136,7 +145,12 @@ export class Renderer {
         );
       else {
         object.position.set(entity.x, entity.y, entity.z);
-        object.rotation.set(entity.tilt ?? 0, entity.yaw ?? 0, 0);
+        if (entity.rotation) {
+          const {x, y, z, w} = entity.rotation;
+          object.quaternion.set(x, y, z, w);
+        } else {
+          object.rotation.set(entity.tilt ?? 0, entity.yaw ?? 0, 0);
+        }
       }
     }
     view.render(this.scene, this.camera);

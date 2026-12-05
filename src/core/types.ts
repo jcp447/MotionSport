@@ -37,6 +37,7 @@ export interface Entity {
   z: number;
   yaw?: number;
   tilt?: number;
+  rotation?: { x: number; y: number; z: number; w: number };
   color?: string;
   action?: string;
 }

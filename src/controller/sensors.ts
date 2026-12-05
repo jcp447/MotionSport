@@ -169,7 +169,10 @@ export class GestureEngine {
       stroke.tilt = m.tilt
     }
     const age = s.t - stroke.start
-    if (age < 480 && (age < 40 || intensity > Math.max(stroke.peak * .5, threshold * .7))) return null
+    const immediateStrike = this.sport === 'tennis' || this.sport === 'pingpong'
+    const contact = immediateStrike && age >= 42 && stroke.samples >= 3 && stroke.peak >= threshold * 1.8
+      && (intensity < stroke.peak * .83 || age >= 100)
+    if (!contact && age < 480 && (age < 40 || intensity > Math.max(stroke.peak * .5, threshold * .7))) return null
     this.stroke = null
     this.armed = intensity < threshold * .7
     this.cooldown = s.t + 230
