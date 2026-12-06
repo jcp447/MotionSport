@@ -105,7 +105,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   }
   const continuous = sport === 'tennis' && (!inGame || state.poseTracking)
   const motion = useGestures(sport, prefs.hand, prefs.sensitivity, effectiveOverride, action => {
-    if (sport !== 'bowling') perform(action)
+    if (sport !== 'bowling' && sport !== 'tennis') perform(action)
   }, {
     enabled: continuous,
     onPose: sample => { if (!pairing && inGame) link.sendPose(sample) },
@@ -182,6 +182,8 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         {connected ? <div className="ctrl-live-metrics"><span><Wifi size={16}/> {state.rtt === null ? '—' : state.rtt + ' ms'} RTT</span><span>{t('Pérdida', 'Loss')} {state.rtt === null ? '—' : state.loss + '%'}</span></div> :
           <button type="button" className="ctrl-primary" onClick={() => { setPairing(true); setNotice('') }}><ScanLine size={18}/>{t('Vincular mando', 'Pair controller')}<ArrowUpRight size={17}/></button>}
       </section>
+      {inGame && sport === 'tennis' && !state.poseTracking && <p className="ctrl-warning" role="status">{t('Esta consola usa una versión anterior. Actualiza MotionSport en la tablet y vuelve a vincular el mando para mover la raqueta.', 'This console uses an older version. Update MotionSport on the tablet and pair again to move the racket.')}</p>}
+      {inGame && sport === 'tennis' && state.poseTracking && !motion.active && !touchReady && <p className="ctrl-warning" role="status">{t('Pulsa Activar sensores para mover la raqueta en tiempo real.', 'Enable sensors to move the racket in real time.')}</p>}
       {lowBattery && <p className="ctrl-warning"><BatteryLow size={17}/>{batteryLabel}</p>}
       <Panel key={inGame ? 'profile-playing' : 'profile-room'} icon={<UserRound/>} title={t('Perfil de jugador', 'Player profile')} expanded={!inGame}>
         <label className="ctrl-field"><span>{t('Alias', 'Nickname')}</span><input maxLength={24} placeholder={t('Jugador', 'Player')} value={prefs.name} onChange={e => update('name', e.target.value)} autoComplete="off" /></label>

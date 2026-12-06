@@ -249,6 +249,17 @@ export function Match({
           <span className="replay-label">{t("Repetición", "Replay")}</span>
         )}
       </div>
+      {frame?.tennis && !frame.finished && config.players.some(p => p.id !== "local") && (
+        <ul className="racket-status" aria-label={t("Seguimiento de raquetas", "Racket tracking")}>
+          {config.players.map((p, index) => p.id !== "local" && (
+            <li key={p.id} data-testid="racket-tracking-status">
+              {p.name} · {frame.tennis!.controllers.some(c => c.player === index)
+                ? t("Raqueta en directo", "Live racket")
+                : t("Sin movimiento recibido · activa los sensores en el móvil o comprueba que ambos dispositivos estén actualizados", "No motion received · enable sensors on the phone or check that both devices are up to date")}
+            </li>
+          ))}
+        </ul>
+      )}
       {details && !replay && frame?.tennis && <TennisDiagnostics data={frame.tennis} peers={room.getSnapshot()} players={config.players} lang={lang}/>}
       {frame && (
         <div className="game-status" aria-live="polite">

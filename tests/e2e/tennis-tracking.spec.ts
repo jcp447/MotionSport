@@ -98,6 +98,7 @@ test('a calibrated phone turns the tennis racket at rest over WebRTC and can ret
     const handset = diagnostics.getByTestId('phone-quaternion')
     const racket = diagnostics.getByTestId('racket-quaternion')
     const impact = diagnostics.getByTestId('tennis-impact')
+    await expect(page.getByTestId('racket-tracking-status')).toContainText('Raqueta en directo')
     await expect(handset).toBeVisible()
     await expect(racket).toBeVisible()
     const original = { phone: await quaternion(handset), racket: await quaternion(racket) }
@@ -133,6 +134,7 @@ test('a calibrated phone turns the tennis racket at rest over WebRTC and can ret
 
     await phone.getByRole('button', { name: 'Solo táctil' }).click()
     await expect(handset).toHaveCount(0)
+    await expect(page.getByTestId('racket-tracking-status')).toContainText('Sin movimiento recibido')
     await phone.getByRole('button', { name: 'Sacar', exact: true }).click()
     await expect(page.locator('.game-status')).toContainText('Devuelve la pelota')
   } finally { await mobile.close() }
