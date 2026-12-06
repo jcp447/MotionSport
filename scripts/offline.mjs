@@ -32,7 +32,10 @@ self.addEventListener('install', event => {
     }
   })());
 });
-// A new worker waits until older pages close so existing matches keep their chunks.
+// A new worker waits for older pages unless the user applies it from the lobby.
+self.addEventListener('message', event => {
+  if (event.data?.type === 'activate-update') event.waitUntil(self.skipWaiting());
+});
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     for (const key of await caches.keys()) if (key.startsWith(prefix) && key !== version) await caches.delete(key);

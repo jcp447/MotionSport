@@ -129,6 +129,30 @@ export default function App() {
       .then(setRecords)
       .catch(() => setStorageError(true));
   }, []);
+  const [pendingUpdate, setPendingUpdate] = useState<ServiceWorker | null>(null);
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    let active = true;
+    const container = navigator.serviceWorker;
+    async function check() {
+      if (!active || document.hidden) return;
+      const registration = await container.getRegistration();
+      await registration?.update().catch(() => {});
+      if (active) setPendingUpdate(container.controller ? registration?.waiting ?? null : null);
+    }
+    void check();
+    const timer = window.setInterval(() => void check(), 30_000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+  function applyUpdate() {
+    navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
+    pendingUpdate?.postMessage({ type: "activate-update" });
+  }
   function openSport(s: Sport) {
     unlockSound();
     playTone("select");
@@ -231,6 +255,11 @@ export default function App() {
   );
   return (
     <div className="app">
+      {pendingUpdate && !config && !mode && (
+        <div className="racket-status" role="status">
+          <button className="btn quiet" onClick={applyUpdate}>{t("Actualizar MotionSport", "Update MotionSport")}</button>
+        </div>
+      )}
       {!mode && (
         <header className="site-header">
           <div className="nav-shell">
