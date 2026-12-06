@@ -8,5 +8,7 @@ const host = new HostRoom();
 const client = new ControllerLink();
 const actions = [];
 host.onAction((id, action) => actions.push({id, action}));
-window.peerFixture = {host, client, actions};
+const poses = [];
+host.onPose((id, pose) => poses.push({id, pose}));
+window.peerFixture = {host, client, actions, poses};
 </script>

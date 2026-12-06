@@ -13,6 +13,8 @@ MotionSport es un club deportivo 3D para jugar en casa. Usa una tablet como cons
 5. Para usar teléfonos, conéctalos a la misma Wi-Fi que la tablet. En la tablet pulsa «Vincular mando». Escanea el QR con el teléfono. Si hay varios fragmentos, usa la cámara dentro de «Usar como mando» y espera a que se lean todos.
 6. La pantalla del teléfono muestra un QR de respuesta. En la tablet pulsa «Leer respuesta del móvil» y escanéalo. En ambas direcciones también puedes copiar el código completo y pegarlo en el campo del otro dispositivo. Repite por cada mando.
 7. En el teléfono permite el acceso a sensores, mantén el dispositivo quieto en tu postura de juego y espera «Calibrado». También puedes elegir «Solo táctil». Ajusta la mano dominante, sensibilidad y acción del gesto desde «Diagnóstico y sensibilidad» y «Ajustes de golpe».
+   En tenis, selecciona tu mano dominante y calibra con la pantalla hacia ti y la parte superior del móvil hacia ese lado, elevada unos 30°. Pulsa «Lanzar la pelota» y acompaña el saque con un golpe corto. [Guía del tenis por movimiento y diagnóstico](docs/tenis-por-movimiento.md).
+
    En bolos con sensores, mantén pulsado «Mantén para sujetar la bola», balancea suavemente y suelta solo el botón. El movimiento determina potencia y efecto. Una suelta tardía pierde velocidad. «Lanzar» sigue disponible con los ajustes táctiles.
 8. La tablet muestra el marcador y el turno. Deja espacio libre, sujeta el teléfono con firmeza y realiza gestos cortos. Si el juego se pausa, puedes gestionar mandos y recuperar el mismo puesto.
 
@@ -20,7 +22,7 @@ MotionSport es un club deportivo 3D para jugar en casa. Usa una tablet como cons
 
 | Deporte | Jugadores humanos | Reglas de esta edición |
 |---|---:|---|
-| Tenis | 1–4 | Individuales o dobles con IA, saque, derecha, revés y volea. Un set con desempate en 6–6. El personaje se acerca a la pelota. |
+| Tenis | 1–4 | Individuales o dobles con IA, raqueta continua, saque al aire, derecha, revés, volea, globo, liftado y cortado. Un set con desempate en 6–6. El personaje se acerca a la pelota. |
 | Bolos | 1–4 | Diez cuadros, pleno, semipleno y tiradas extra. Física Rapier, canal y efecto. |
 | Golf | 1–4 | Hoyos cortos, palos, terreno, viento y puntuación por golpes. |
 | Boxeo | 1–2 | Directo, gancho, uppercut, esquiva, bloqueo, resistencia y vida. |
@@ -38,8 +40,8 @@ Consulta los [vídeos de referencia y los cambios de movimiento, física y cáma
 - `src/core` define los contratos, el catálogo bilingüe, la carga diferida de los deportes, la síntesis de efectos mediante Web Audio y la persistencia local en IndexedDB.
 - `src/games` contiene motores independientes. Rapier simula las colisiones de bolos. Los deportes de pelota aplican integración balística, rebotes y colisiones adaptadas a sus reglas. Bádminton modela el arrastre del volante.
 - `src/render` dibuja los escenarios y personajes procedurales con Three.js. Ajusta la resolución si baja el rendimiento y usa Canvas 2D cuando WebGL falla. `art/generate.py` reproduce la ilustración original del catálogo en Blender.
-- `src/net` intercambia ofertas y respuestas SDP comprimidas con sus candidatos ICE locales. Cada invitación usa una clave aleatoria de un solo uso y caduca. WebRTC cifra los datos y la tablet decide si aplica una acción. El canal fiable lleva los golpes confirmados, los cambios de estado y los perfiles. El canal rápido lleva sondeos de calidad y admite paquetes de movimiento descartables. Los mensajes se validan y su tamaño y frecuencia tienen límites.
-- `src/controller` lee DeviceMotion y DeviceOrientation, compensa la postura en reposo, filtra ruido y convierte los gestos en potencia, dirección y efecto. Los datos brutos permanecen en el teléfono.
+- `src/net` intercambia ofertas y respuestas SDP comprimidas con sus candidatos ICE locales. Cada invitación usa una clave aleatoria de un solo uso y caduca. WebRTC cifra los datos y la tablet decide si aplica una acción. El canal fiable lleva los golpes confirmados, los cambios de estado y los perfiles. El canal rápido lleva sondeos de calidad y poses de los mandos de tenis. Los mensajes se validan y su tamaño y frecuencia tienen límites.
+- `src/controller` gestiona permisos, muestras de sensores, botones y diagnóstico del mando. `src/motion` fusiona la orientación relativa, procesa las poses recibidas y resuelve el brazo. Tenis usa esta ruta continua. Los demás deportes conservan su reconocimiento de gestos.
 - `src/ui` y `src/App.tsx` enlazan consola, sala, marcador, configuración, ayuda y estadísticas. `scripts/offline.mjs` crea el Service Worker con precarga íntegra y control de integridad. `.github/workflows/pages.yml` verifica y publica el conjunto.
 
 ## Desarrollo y despliegue
@@ -67,7 +69,7 @@ Durante la partida la comunicación es directa entre dispositivos y el juego usa
 - **Wi-Fi de invitados o aislamiento de clientes**. Esas redes pueden impedir conexiones directas. Cambia a una red donde los dispositivos puedan comunicarse. No hay relé TURN.
 - **Pantalla bloqueada, pestaña suspendida o pérdida de señal**. La conexión puede recuperarse al volver. Si se cierra, usa «Reconectar» junto al jugador e intercambia otra oferta y respuesta.
 - **Sensores silenciosos o cámara sin permiso**. Activa los permisos en Safari o Chrome y vuelve a abrir la app. Usa el modo táctil y el intercambio por texto si el navegador bloquea los permisos.
-- **Lecturas y rendimiento**. El mando detecta impulsos y giros relativos. No determina una posición absoluta. RTT mide un viaje de ida y vuelta por WebRTC e incluye el procesamiento del navegador. La pérdida se estima a partir de sondeos. El panel de consola muestra FPS medidos durante el juego.
+- **Lecturas y rendimiento**. El mando mide giros relativos. Tenis estima el alcance del brazo a partir de la orientación y la aceleración. RTT mide un viaje de ida y vuelta por WebRTC e incluye el procesamiento del navegador. La pérdida se estima a partir de sondeos. El panel de consola muestra FPS medidos durante el juego.
 
 ## Validación y trabajo pendiente
 

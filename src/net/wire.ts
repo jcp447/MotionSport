@@ -1,10 +1,13 @@
 import type { Action } from '../core/types'
+import type { MotionPose, Vec3 } from '../motion/types'
 export type Profile = { name: string; color: string; calibrated: boolean }
 export type Packet =
-  | { t: 'hello'; key: string; profile: Profile }
+  | { t: 'hello'; key: string; profile: Profile; poseVersion?: 1 }
   | { t: 'profile'; profile: Profile }
-  | { t: 'game'; sport: string | null; status: string }
+  | { t: 'game'; sport: string | null; status: string; poseVersion?: 1; poseRun?: number }
   | { t: 'action' | 'motion'; action: Action; seq: number }
+  | { t: 'pose'; run: number; seq: number; pose: MotionPose }
+  | { t: 'pose-end'; run: number; seq: number }
   | { t: 'ping' | 'pong'; seq: number }
   | { t: 'bye'; reason: 'left' | 'kicked' }
 export function validAction(a: unknown): a is Action {
@@ -22,15 +25,70 @@ export function normalizeProfile(name: string, color: string, calibrated: boolea
   return { name: name.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu, '').trim().slice(0, 24) || 'Player',
     color: /^#[0-9a-f]{6}$/i.test(color) ? color : '#a6d559', calibrated }
 }
+function counter(n: unknown): n is number {
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+}
+
+function vector(v: unknown, bound: number): v is Vec3 {
+  if (!v || typeof v !== 'object') return false
+  const { x, y, z } = v as Vec3
+  return [x, y, z].every(n => Number.isFinite(n) && Math.abs(n) <= bound)
+}
+
+export function validPose(data: unknown): data is MotionPose {
+  if (!data || typeof data !== 'object') return false
+  const { hand, q, omega, acceleration, time, epoch } = data as MotionPose
+  return (hand === 'left' || hand === 'right') && counter(epoch)
+    && Number.isFinite(time) && time >= 0 && time <= Number.MAX_SAFE_INTEGER
+    && vector(omega, 100) && vector(acceleration, 250)
+    && vector(q, 1.001) && Number.isFinite(q.w) && Math.abs(Math.hypot(q.x, q.y, q.z, q.w) - 1) < .001
+}
+
+// A reliable stop and unordered samples share one sequence space within a run.
+// Sender and host clocks have different origins. Excess delay is measured against
+// the fastest delivery observed on this run, without assuming synchronised clocks.
+export class PoseInbox {
+  private sequence = -1
+  private epoch = -1
+  private time = -1
+  private minimumOffset = Infinity
+  active = false
+
+  accept(seq: number, pose: MotionPose, arrived: number) {
+    if (seq <= this.sequence || pose.epoch < this.epoch || pose.time <= this.time) return false
+    const offset = arrived - pose.time
+    if (offset > this.minimumOffset + 180) return false
+    this.minimumOffset = Math.min(this.minimumOffset, offset)
+    this.sequence = seq
+    this.epoch = pose.epoch
+    this.time = pose.time
+    this.active = true
+    return true
+  }
+
+  stop(seq: number) {
+    if (seq <= this.sequence) return false
+    this.sequence = seq
+    const wasActive = this.active
+    this.minimumOffset = Infinity
+    this.active = false
+    return wasActive
+  }
+}
+
 export function readPacket(raw: unknown): Packet | null {
   if (typeof raw !== 'string' || raw.length > 1024) return null
   try {
     const p = JSON.parse(raw) as Packet
     switch (p?.t) {
-      case 'hello': return validProfile(p.profile) && typeof p.key === 'string' && /^[a-f0-9]{32}$/.test(p.key) ? p : null
-      case 'profile': return validProfile(p.profile) ? p : null
+      case 'hello': return validProfile(p.profile) && typeof p.key === 'string' && /^[a-f0-9]{32}$/.test(p.key)
+        ? { t: 'hello', key: p.key, profile: normalizeProfile(p.profile.name, p.profile.color, p.profile.calibrated), poseVersion: p.poseVersion === 1 ? 1 : undefined } : null
+      case 'profile': return validProfile(p.profile)
+        ? { t: 'profile', profile: normalizeProfile(p.profile.name, p.profile.color, p.profile.calibrated) } : null
       case 'game': return (p.sport === null || ['tennis','bowling','golf','boxing','baseball','pingpong','badminton','volleyball'].includes(p.sport))
-        && typeof p.status === 'string' && p.status.length <= 120 ? p : null
+        && typeof p.status === 'string' && p.status.length <= 120 && (p.poseRun === undefined || counter(p.poseRun)) ? p : null
+      case 'pose': return counter(p.run) && counter(p.seq) && validPose(p.pose) ? p : null
+      case 'pose-end': return counter(p.run) && counter(p.seq) ? p : null
       case 'action': case 'motion': if (!validAction(p.action)) return null
         return Number.isSafeInteger(p.seq) && p.seq >= 0 ? p : null
       case 'ping': case 'pong': return Number.isSafeInteger(p.seq) && p.seq >= 0 ? p : null
@@ -88,7 +146,7 @@ export class Wire {
       if (this.tokens < 1) { this.violate(); return }
       this.tokens--
       const p = readPacket(data)
-      if (!p || (['ping','pong','motion'].includes(p.t) !== (c.label === 'motion'))) { this.violate(); return }
+      if (!p || (['ping','pong','motion','pose'].includes(p.t) !== (c.label === 'motion'))) { this.violate(); return }
       if (p.t === 'ping') { this.send({ t: 'pong', seq: p.seq }); return }
       if (p.t === 'pong') {
         const sent = this.pending.get(p.seq)
@@ -131,9 +189,12 @@ export class Wire {
     if (this.send({ t: 'ping', seq })) this.pending.set(seq, now)
   }
   send(packet: Packet) {
-    const quick = ['motion','ping','pong'].includes(packet.t)
+    const quick = ['motion','pose','ping','pong'].includes(packet.t)
     const channel = this.channels.get(quick ? 'motion' : 'events')
-    if (this.ended || channel?.readyState !== 'open' || channel.bufferedAmount > (quick ? 4096 : 32_768)) return false
+    if (this.ended || channel?.readyState !== 'open') return false
+    // Allow roughly one in-flight sample. WebKit can keep the last message's
+    // byte count in bufferedAmount even after its peer has received it.
+    if (channel.bufferedAmount > (packet.t === 'pose' ? 512 : quick ? 4096 : 32_768)) return false
     try { channel.send(JSON.stringify(packet)); return true } catch { return false }
   }
   end(notify = true) {

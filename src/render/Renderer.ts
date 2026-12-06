@@ -5,6 +5,48 @@ import { arenas, buildArena } from "./arenas";
 import { FlatView } from "./flat";
 import { cameraShot } from "./camera";
 
+class TennisTrace extends THREE.Group {
+  private positions = new THREE.BufferAttribute(new Float32Array(256 * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  private trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: "#fff2a1" }));
+  private contact = new THREE.Mesh(
+    new THREE.RingGeometry(.12, .17, 24),
+    new THREE.MeshBasicMaterial({ color: "#ff714f", side: THREE.DoubleSide, depthTest: false }),
+  );
+
+  constructor() {
+    super();
+    this.trail.geometry.setAttribute("position", this.positions);
+    this.trail.frustumCulled = false;
+    this.contact.renderOrder = 2;
+    this.add(this.trail, this.contact);
+  }
+
+  update(tennis: NonNullable<GameFrame["tennis"]>, camera: THREE.Camera) {
+    const points = tennis.trail;
+    const count = Math.min(points.length, this.positions.count);
+    const start = points.length - count;
+    for (let i = 0; i < count; i++) {
+      const p = points[start + i];
+      this.positions.setXYZ(i, p.x, p.y, p.z);
+    }
+    this.positions.needsUpdate = true;
+    this.trail.geometry.setDrawRange(0, count);
+    this.contact.visible = !!tennis.impact;
+    if (tennis.impact) {
+      this.contact.position.copy(tennis.impact.position);
+      this.contact.quaternion.copy(camera.quaternion);
+    }
+  }
+
+  dispose() {
+    this.trail.geometry.dispose();
+    this.trail.material.dispose();
+    this.contact.geometry.dispose();
+    this.contact.material.dispose();
+    this.removeFromParent();
+  }
+}
+
 export class Renderer {
   private view?: THREE.WebGLRenderer;
   private flat?: FlatView;
@@ -17,6 +59,7 @@ export class Renderer {
   });
   private objects = new Map<string, THREE.Object3D>();
   private crowd?: THREE.Mesh;
+  private trace?: TennisTrace;
   private time = 0;
   private elapsed = 0;
   private samples = 0;
@@ -75,10 +118,10 @@ export class Renderer {
     this.canvas.after(this.fallback);
     this.flat = new FlatView(this.fallback, this.sport);
   }
-  render(frame: GameFrame, dt: number) {
+  render(frame: GameFrame, dt: number, diagnostics = false) {
     this.time += dt;
     if (this.flat) {
-      this.flat.render(frame, this.time);
+      this.flat.render(frame, this.time, diagnostics);
       return;
     }
     const view = this.view!;
@@ -150,11 +193,20 @@ export class Renderer {
         }
       }
     }
+    if (diagnostics && frame.tennis) {
+      if (!this.trace) {
+        this.trace = new TennisTrace();
+        this.scene.add(this.trace);
+      }
+      this.trace.visible = true;
+      this.trace.update(frame.tennis, this.camera);
+    } else if (this.trace) this.trace.visible = false;
     view.render(this.scene, this.camera);
   }
   dispose() {
     this.destroyed = true;
     this.canvas.removeEventListener("webglcontextlost", this.lost);
+    this.trace?.dispose();
     this.scene.traverse((object) => {
       if (object instanceof THREE.Mesh) object.geometry.dispose();
     });

@@ -1,5 +1,22 @@
 # Informe de validación
 
+## Tenis por movimiento · diciembre de 2026
+
+Las pruebas de esta versión usan sensores sintéticos con gravedad y rotación coherentes, dos navegadores enlazados por WebRTC y la autoridad de partido de la tablet. Las siguientes comprobaciones se pueden reproducir con `npm test` y `npm run test:e2e` después de compilar la PWA.
+
+| Comprobación | Resultado observado |
+| --- | --- |
+| Agarre y mano dominante | Un giro longitudinal sintético de 60° giró las cuerdas 60° y conservó la posición de la muñeca para ambas manos. |
+| Móvil y tablet por WebRTC | Un giro lento de 42° movió la raqueta en reposo sin producir un golpe. Tras recalibrar se recuperó la orientación neutra. Cambiar a táctil permitió sacar con el botón. |
+| Saque y devolución | Un lanzamiento sin mover la raqueta volvió al primer servicio. En pruebas independientes, un arco medido tocó la pelota lanzada al aire, y dos jugadores devolvieron un saque válido tanto con liftado como con cortado. |
+| Frecuencia de muestreo | Se compararon el saque y la devolución con distintas cadencias del teléfono y la pantalla entre 30 y 120 Hz. El cálculo de velocidad usa el tiempo de captura del mando. |
+| Contacto y vuelo | Se verificó el cruce entre muestras, el contacto al girar las cuerdas y el fallo por fuera del marco. Las pruebas comprobaron el sentido de la fuerza Magnus, la pérdida de velocidad por arrastre, la fricción en el bote y el giro de la pelota. |
+| Cuatro mandos | La consola recibió las poses de cuatro participantes. Se probaron pausa, reconexión, expulsión y vuelta al control táctil. WebRTC usó candidatos locales en la misma máquina cloud. |
+
+Las pruebas del renderizador comprueban que la cara visible de la raqueta coincida con los datos del brazo en WebGL y en Canvas 2D. La prueba de extremo a extremo del saque utiliza Canvas 2D para evitar que la GPU por software del entorno cloud interfiera en el instante del golpe. El panel y el informe de Playwright registran RTT. La demora del sensor físico, la Wi-Fi, la pantalla y la sensación de control de un jugador aún requieren medición con dispositivos reales. La [guía del tenis](docs/tenis-por-movimiento.md) indica qué comprobar en la tablet y en el teléfono.
+
+## Referencia anterior
+
 Validación del 4 de diciembre de 2026 en Linux cloud. Los navegadores de escritorio fueron Chromium 141, Firefox 142 y WebKit 26 de Playwright. No se usaron dispositivos físicos.
 
 ## Análisis estático y pruebas de software

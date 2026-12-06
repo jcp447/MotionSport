@@ -103,9 +103,15 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
     setLast({ action, time: performance.now(), sent: !!sent })
     if (prefs.vibration) navigator.vibrate?.(sent ? 22 : 10)
   }
+  const continuous = sport === 'tennis' && (!inGame || state.poseTracking)
   const motion = useGestures(sport, prefs.hand, prefs.sensitivity, effectiveOverride, action => {
     if (sport !== 'bowling') perform(action)
+  }, {
+    enabled: continuous,
+    onPose: sample => { if (!pairing && inGame) link.sendPose(sample) },
+    onEnd: () => link.endPose()
   })
+  const tracked = continuous && motion.active
   const canHold = sport === 'bowling' && motion.access === 'listening' && motion.telemetry.ready
     && !pairing && state.status !== 'paused'
   const cancelHold = () => {
@@ -183,6 +189,8 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
       </Panel>
       <Panel icon={<Crosshair/>} title={t('Movimiento y calibración', 'Motion & calibration')} expanded>
         <p>{t('Sujeta el teléfono con firmeza, deja espacio a tu alrededor y usa movimientos cortos.', 'Hold the phone securely, clear the space around you and use short movements.')}</p>
+        {continuous && <p>{t('Para calibrar, mira la pantalla del móvil y apunta su extremo superior hacia el lado de tu mano de juego, unos 30° por encima de la horizontal. Mantén esa postura un segundo.', 'To calibrate, face the phone screen toward you. Point its top toward your playing-hand side, about 30° above horizontal. Hold still for a second.')}</p>}
+        {tracked && motion.source === 'missing' && metric.hz === 0 && <p>{t('El seguimiento necesita giroscopio u orientación del navegador. Si no aparecen lecturas, elige Solo táctil.', 'Tracking needs a gyroscope or browser orientation readings. If readings do not appear, choose Touch only.')}</p>}
         {motion.active && <div className="ctrl-calibration"><span><i className={metric.ready ? 'ready' : ''}/>{metric.ready ? t('Calibrado', 'Calibrated') : t('Quédate quieto un momento', 'Hold still for a moment')}</span><progress max="1" value={metric.progress}/></div>}
         {motion.access === 'denied' && <p role="status">{t('Permiso denegado. Revisa los permisos del navegador o usa el control táctil.', 'Permission denied. Check your browser permissions or use touch controls.')}</p>}
         {motion.access === 'unavailable' && <p role="status">{t('Este navegador necesita sensores compatibles y HTTPS. Puedes jugar con los botones.', 'This browser needs compatible sensors and HTTPS. You can play with the buttons.')}</p>}
@@ -220,21 +228,32 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
             }}>{holding ? t('Balancea y suelta', 'Swing and release') : t('Mantén para sujetar la bola', 'Hold to grip the ball')}</button>
           <p>{t('Mantén pulsado, balancea el móvil suavemente y suelta solo el botón. El giro de muñeca da efecto a la bola.', 'Hold the button, swing the phone gently and release only the button. A wrist turn adds spin.')}</p>
         </div>}
-        <div className="ctrl-actions">{sportActions[sport].map((kind, i) => <button key={kind} className={i === 0 ? 'primary-action' : ''} type="button" onClick={() => sendTouch(kind)}>{i === 0 && <Zap size={18}/>} {actionName(kind, lang)}</button>)}</div>
-        <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), Math.round(last.action.power * 100) + '%', last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
-        <Panel icon={<SlidersHorizontal/>} title={t('Ajustes de golpe', 'Shot controls')}>
+        {tracked && <div className="ctrl-bowling">
+          <p>{t('Gira la muñeca para orientar la raqueta. En el saque, lanza la pelota y mueve la raqueta para tocarla. Abre la cara y sube la mano para un globo.', 'Turn your wrist to angle the racket. To serve, toss the ball and move the racket to meet it. Open the face and lift your hand for a lob.')}</p>
+          {inGame && <button className="ctrl-solid" type="button" disabled={!metric.ready || motion.access !== 'listening' || state.status === 'paused'}
+            onClick={() => perform({ kind: 'toss', power: 0, aim: 0, spin: 0 })}>{t('Lanzar la pelota', 'Toss ball')}</button>}
+        </div>}
+        {!tracked && <div className="ctrl-actions">{sportActions[sport].map((kind, i) => <button key={kind} className={i === 0 ? 'primary-action' : ''} type="button" onClick={() => sendTouch(kind)}>{i === 0 && <Zap size={18}/>} {actionName(kind, lang)}</button>)}</div>}
+        <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), ...(last.action.kind === 'toss' ? [] : [Math.round(last.action.power * 100) + '%']), last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : tracked ? t('La raqueta sigue la orientación del móvil al calibrarse.', 'The racket follows phone orientation after calibration.') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
+        {!tracked && <Panel icon={<SlidersHorizontal/>} title={t('Ajustes de golpe', 'Shot controls')}>
           <Range label={t('Potencia táctil', 'Touch power')} value={power} min={.1} max={1} show={Math.round(power * 100) + '%'} change={setPower}/>
           <Range label={t('Dirección táctil', 'Touch direction')} value={aim} min={-1} max={1} show={aim.toFixed(2)} change={setAim}/>
           <Range label={t('Efecto táctil', 'Touch spin')} value={spin} min={-1} max={1} show={spin.toFixed(2)} change={setSpin}/>
           <label className="ctrl-field"><span>{t('Acción al mover el mando', 'Action on gesture')}</span><select value={effectiveOverride ?? ''} onChange={e => setOverride(e.target.value)}><option value="">{t('Reconocer gesto', 'Recognize gesture')}</option>{sportActions[sport].filter(id => id !== 'club').map(id => <option key={id} value={id}>{actionName(id, lang)}</option>)}</select></label>
-        </Panel>
+        </Panel>}
       </section>
       <Panel icon={<Activity/>} title={t('Diagnóstico y sensibilidad', 'Diagnostics & sensitivity')}>
         <div className="ctrl-data"><div><b>{metric.acceleration.toFixed(1)}</b><span>m/s²</span></div><div><b>{Math.round(metric.rotation)}</b><span>°/s</span></div><div><b>{Math.round(metric.tilt)}°</b><span>{t('Inclinación', 'Tilt')}</span></div><div><b>{Math.round(metric.hz)}</b><span>Hz</span></div></div>
         <div className="ctrl-trace" role="img" aria-label={t('Intensidad de las últimas lecturas', 'Recent motion intensity')}>
           {motion.points.length > 0 ? motion.points.map((value, i) => <i key={i} style={{ height: Math.max(2, Math.min(100, value * 4)) + '%' }}/>) : <span>{t('Activa los sensores para ver las lecturas.', 'Enable sensors to see readings.')}</span>}
         </div>
-        <Range label={t('Sensibilidad', 'Sensitivity')} value={prefs.sensitivity} min={.6} max={1.6} show={prefs.sensitivity.toFixed(2) + '×'} change={n => update('sensitivity', n)}/>
+        {tracked && motion.pose && <div className="ctrl-pose-data">
+          <p>{motion.source === 'gyro' ? t('Seguimiento con giroscopio', 'Gyroscope tracking') : t('Seguimiento por orientación del navegador', 'Browser attitude tracking')}</p>
+          <div>{t('Orientación relativa', 'Relative orientation')} (x, y, z, w) · {[motion.pose.q.x, motion.pose.q.y, motion.pose.q.z, motion.pose.q.w].map(x => x.toFixed(2)).join(' / ')}</div>
+          <div>{t('Aceleración', 'Acceleration')} (x, y, z) · {Object.values(motion.pose.acceleration).map(x => x.toFixed(1)).join(' / ')} m/s²</div>
+          <div>{t('Velocidad angular', 'Angular velocity')} (x, y, z) · {Object.values(motion.pose.omega).map(x => x.toFixed(1)).join(' / ')} rad/s</div>
+        </div>}
+        {!continuous && <Range label={t('Sensibilidad', 'Sensitivity')} value={prefs.sensitivity} min={.6} max={1.6} show={prefs.sensitivity.toFixed(2) + '×'} change={n => update('sensitivity', n)}/>}
         <div className="ctrl-handed"><b>{t('Mano', 'Hand')}</b><div>{(['left', 'right'] as const).map(h => <button key={h} type="button" aria-pressed={prefs.hand === h} onClick={() => update('hand', h)}>{h === 'left' ? t('Izquierda', 'Left') : t('Derecha', 'Right')}</button>)}</div></div>
         {'vibrate' in navigator && <label className="ctrl-check"><input type="checkbox" checked={prefs.vibration} onChange={e => update('vibration', e.target.checked)}/>{t('Vibrar al ejecutar una acción', 'Vibrate on action')}</label>}
         <p className="ctrl-help"><CircleHelp size={15}/>{t('La dirección es relativa a la postura de calibración. El mando mide impulsos y giros.', 'Direction is relative to the calibration pose. The controller measures acceleration and rotation.')}</p>

@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import type { Entity, SportId } from '../core/types'
 import { Shapes } from './shapes'
+import type { ArmPose, Vec3 } from '../motion/types'
+import { TENNIS_RACKET } from '../motion/arm'
 
 const cream = '#fff4d8'
 const dark = '#28433f'
@@ -24,20 +26,79 @@ function racket(s: Shapes, sport: SportId) {
   if (table) {
     s.orb([centerX, y, .27], [.21, .16, .025], red, 14)
   } else {
-    s.loop([centerX, y, .27], radius, .022, dark, [1.13, .86, 1])
-    s.loop([centerX, y, .276], radius * .948, .013, '#eaf989', [1.13, .86, 1])
-    for (let i = -3; i <= 3; i++) {
-      const t = i / 4
-      const chord = Math.sqrt(1 - t * t)
-      s.segment([centerX + t * radius * 1.10, y - chord * radius * .84, .27], [centerX + t * radius * 1.10, y + chord * radius * .84, .27], .005, cream, .005, 4)
-      s.segment([centerX - chord * radius * 1.10, y + t * radius * .84, .27], [centerX + chord * radius * 1.10, y + t * radius * .84, .27], .005, cream, .005, 4)
-    }
+    racketFace(s, centerX, y, .27, radius)
+  }
+}
+
+function racketFace(s: Shapes, x: number, y: number, z: number, radius: number) {
+  s.loop([x, y, z], radius, .022, dark, [1.13, .86, 1])
+  s.loop([x, y, z + .006], radius * .948, .013, '#eaf989', [1.13, .86, 1])
+  for (let i = -3; i <= 3; i++) {
+    const t = i / 4
+    const chord = Math.sqrt(1 - t * t)
+    s.segment([x + t * radius * 1.10, y - chord * radius * .84, z], [x + t * radius * 1.10, y + chord * radius * .84, z], .005, cream, .005, 4)
+    s.segment([x - chord * radius * 1.10, y + t * radius * .84, z], [x + chord * radius * 1.10, y + t * radius * .84, z], .005, cream, .005, 4)
+  }
+}
+
+const limbRestLength = .32
+const up = new THREE.Vector3(0, 1, 0)
+const direction = new THREE.Vector3()
+
+/** The IK and collision plane are in actor space, independent of decorative torso motion. */
+class TrackedArm extends THREE.Group {
+  private upper: THREE.Mesh
+  private forearm: THREE.Mesh
+  private hand: THREE.Mesh
+  private racket: THREE.Mesh
+
+  constructor(jersey: string, skinColor: string, material: THREE.Material) {
+    super()
+    const upper = new Shapes()
+    upper.segment([0, 0, 0], [0, limbRestLength, 0], .106, skinColor, .088)
+    upper.orb([0, .027, 0], [.145, .15, .137], jersey)
+    const forearm = new Shapes()
+    forearm.segment([0, 0, 0], [0, limbRestLength, 0], .09, skinColor, .074)
+    forearm.orb([0, 0, 0], [.088, .088, .088], skinColor, 8)
+    const hand = new Shapes()
+    hand.orb([0, 0, 0], [.088, .09, .095], skinColor, 8)
+    const face = new Shapes()
+    const grip = -TENNIS_RACKET.gripToCenter
+    face.segment([grip, 0, 0], [-TENNIS_RACKET.radiusX * .96, 0, 0], .032, dark, .024)
+    face.segment([grip - .025, 0, 0], [grip + .12, 0, 0], .041, cream)
+    racketFace(face, 0, 0, 0, TENNIS_RACKET.radiusX / 1.13)
+    this.upper = upper.mesh(material)
+    this.forearm = forearm.mesh(material)
+    this.hand = hand.mesh(material)
+    this.racket = face.mesh(material)
+    this.racket.name = 'tracked-racket'
+    this.hand.name = 'tracked-hand'
+    this.add(this.upper, this.forearm, this.hand, this.racket)
+  }
+
+  private placeBone(mesh: THREE.Mesh, a: Vec3, b: Vec3) {
+    mesh.position.copy(a)
+    direction.subVectors(b, a)
+    const length = direction.length()
+    mesh.scale.y = length / limbRestLength
+    if (length > 1e-6) mesh.quaternion.setFromUnitVectors(up, direction.divideScalar(length))
+  }
+
+  pose(arm: ArmPose) {
+    this.placeBone(this.upper, arm.shoulder, arm.elbow)
+    this.placeBone(this.forearm, arm.elbow, arm.wrist)
+    this.hand.position.copy(arm.wrist)
+    this.hand.quaternion.copy(arm.rotation)
+    this.racket.position.copy(arm.center)
+    this.racket.quaternion.copy(arm.rotation)
   }
 }
 
 export class Athlete extends THREE.Group {
   private trunk = new THREE.Group()
   private arms: THREE.Object3D[] = []
+  private tracked?: TrackedArm
+  private fallbackRacket?: THREE.Mesh
   private legs: THREE.Object3D[] = []
   private action = ''
   private actionTime = 0
@@ -89,7 +150,7 @@ export class Athlete extends THREE.Group {
         arm.cylinder([side * .165, -.34, .17], .092, .089, .07, cream)
       }
       if (side > 0) {
-        if (sport === 'tennis' || sport === 'badminton' || sport === 'pingpong') racket(arm, sport)
+        if (sport === 'badminton' || sport === 'pingpong') racket(arm, sport)
         if (sport === 'baseball' && entity.id === 'batter') {
           arm.segment([.18, -.43, .24], [.62, .32, .19], .044, '#c78d54', .085)
           arm.orb([.63, .33, .19], [.084, .073, .082], '#d6a86a', 8)
@@ -103,6 +164,16 @@ export class Athlete extends THREE.Group {
       node.position.set(side * .272, 1.29, .005)
       this.trunk.add(node)
       this.arms.push(node)
+      if (sport === 'tennis' && side > 0) {
+        const prop = new Shapes()
+        racket(prop, sport)
+        this.fallbackRacket = prop.mesh(material)
+        this.fallbackRacket.name = 'action-racket'
+        node.add(this.fallbackRacket)
+        this.tracked = new TrackedArm(jersey, skin[n], material)
+        this.tracked.visible = false
+        this.add(this.tracked)
+      }
 
       const leg = new Shapes()
       leg.segment([0, 0, 0], [side * .05, -.29, .052], .136, dark, .115)
@@ -127,7 +198,9 @@ export class Athlete extends THREE.Group {
     this.lastZ = e.z
     const run = Math.sin(this.gait) * this.pace
     const bounce = .023 * Math.sin(time * 3.2 + this.seed) + this.pace * Math.abs(run) * .07
-    this.position.set(e.x, e.y + bounce + (won ? .16 * Math.abs(Math.sin(time * 7)) : 0), e.z)
+    const arm = this.sport === 'tennis' ? e.arm : undefined
+    const bodyBounce = arm ? 0 : bounce + (won ? .16 * Math.abs(Math.sin(time * 7)) : 0)
+    this.position.set(e.x, e.y + bodyBounce, e.z)
     this.rotation.y = e.yaw ?? (e.z >= 0 ? Math.PI : 0)
     const action = e.action ?? ''
     if (action !== this.action) { this.action = action; this.actionTime = 0 }
@@ -139,6 +212,25 @@ export class Athlete extends THREE.Group {
     this.legs[1].rotation.x = .055 - run * .5
     this.arms[0].rotation.set(isBox ? -.86 : -.08 + run * .3, -.06, -.06)
     this.arms[1].rotation.set(isBox ? -.9 : -.19 - run * .3, .11, .13)
+    if (this.tracked && this.fallbackRacket) {
+      this.tracked.visible = !!arm
+      this.fallbackRacket.visible = !arm
+      const primary = arm?.hand === 'right' ? 0 : 1
+      this.arms[0].visible = !arm || primary !== 0
+      this.arms[1].visible = !arm || primary !== 1
+      if (arm) {
+        this.tracked.pose(arm)
+        // Turn and lean around the solved shoulder, keeping its sleeve attached to the torso.
+        const side = primary === 0 ? -1 : 1
+        const reach = arm.wrist.z - arm.shoulder.z
+        this.trunk.rotation.set(.035 + reach * .12, side * reach * -.33, (arm.wrist.x - arm.shoulder.x) * -.12)
+        direction.set(side * .272, 1.29, .005).applyQuaternion(this.trunk.quaternion)
+        this.trunk.position.copy(arm.shoulder).sub(direction)
+        this.arms[1 - primary].rotation.z += side * reach * .32
+        return
+      }
+      this.trunk.position.set(0, 0, 0)
+    }
     if (won) {
       this.arms[0].rotation.z = -2.35
       this.arms[1].rotation.z = 2.35
