@@ -1,3 +1,5 @@
+import type { ArmPose, MotionPose, TennisTelemetry } from "../motion/types";
+
 export type SportId =
   | "tennis"
   | "bowling"
@@ -40,6 +42,7 @@ export interface Entity {
   rotation?: { x: number; y: number; z: number; w: number };
   color?: string;
   action?: string;
+  arm?: ArmPose;
 }
 export interface GameFrame {
   entities: Entity[];
@@ -51,10 +54,12 @@ export interface GameFrame {
   winner?: number;
   view?: "address" | "putt" | "flight" | "bat" | "field" | "approach" | "deck";
   event?: { id: number; kind: "hit" | "score" | "win" | "miss" };
+  tennis?: TennisTelemetry;
 }
 export interface GameEngine {
-  step(dt: number): void;
+  step(dt: number, nowMs?: number): void;
   act(playerIndex: number, action: Action): void;
+  track?(playerIndex: number, pose: MotionPose | null, receivedMs: number): void;
   frame(): GameFrame;
   dispose?(): void;
 }

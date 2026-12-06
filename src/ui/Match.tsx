@@ -6,6 +6,7 @@ import { playTone } from "../core/audio";
 import type { Action, GameConfig, GameFrame, Lang } from "../core/types";
 import type { HostRoom } from "../net/host";
 import { Modal } from "./Modal";
+import { TennisDiagnostics } from "./TennisDiagnostics";
 
 interface Props {
   config: GameConfig;
@@ -43,6 +44,7 @@ export function Match({
     handler = useRef<(i: number, a: Action) => void>(() => {}),
     pause = useRef(false),
     replaying = useRef(false),
+    diagnostics = useRef(false),
     finishRef = useRef(finish);
   useEffect(() => {
     finishRef.current = finish;
@@ -50,17 +52,18 @@ export function Match({
   useEffect(() => {
     pause.current = paused;
   }, [paused]);
+  useEffect(() => { diagnostics.current = details }, [details]);
   useEffect(() => {
     if (!frame?.finished)
-      room.setGame(config.sport, paused ? "paused" : "playing");
-  }, [paused, config.sport, room, frame?.finished]);
+      room.setGame(config.sport, paused ? "paused" : "playing", config.players.map(p => p.id));
+  }, [paused, config, room, frame?.finished]);
   useEffect(() => {
     replaying.current = replay;
   }, [replay]);
   useEffect(() => {
     let cancelled = false,
       cleanup = () => {};
-    room.setGame(config.sport, "playing");
+    room.setGame(config.sport, "playing", config.players.map(p => p.id));
     void (async () => {
       const engine = await loadGame(config);
       if (cancelled) {
@@ -88,7 +91,8 @@ export function Match({
         replayTime = 0;
       const history: GameFrame[] = [];
       const act = (i: number, a: Action) => {
-        if (i >= 0 && !pause.current && !done && sport.actions.includes(a.kind))
+        if (i >= 0 && !pause.current && !done &&
+            (sport.actions.includes(a.kind) || (config.sport === "tennis" && a.kind === "toss")))
           engine.act(i, a);
       };
       handler.current = act;
@@ -98,6 +102,12 @@ export function Match({
           a,
         ),
       );
+      const offPose = room.onPose((id, pose) => {
+        const index = config.players.findIndex(p => p.id === id);
+        if (index >= 0 && (!pose || (!done && !pause.current))) {
+          engine.track?.(index, pose, performance.now());
+        }
+      });
       const read = () => engine.frame();
       setFrame(read());
       function tick(now: number) {
@@ -105,8 +115,11 @@ export function Match({
         const dt = Math.min(0.05, wallDt);
         previous = now;
         if (!pause.current && !done) {
-          engine.step(dt);
-          elapsed += dt;
+          // A slow draw should not put the ball on a different clock from the
+          // racket. Tennis catches up in fixed substeps after a missed frame.
+          const gameDt = config.sport === "tennis" ? Math.min(wallDt, 0.125) : dt;
+          engine.step(gameDt, now);
+          elapsed += gameDt;
         }
         const state = read();
         if (!done && elapsed >= logAt) {
@@ -124,10 +137,8 @@ export function Match({
           replayIndex = 0;
           replayTime = 0;
         }
-        renderer.render(
-          replaying.current && history.length ? history[replayIndex] : state,
-          dt,
-        );
+        const displayed = replaying.current && history.length ? history[replayIndex] : state;
+        renderer.render(displayed, dt, diagnostics.current);
         if (now - shown > 95) {
           setFrame(state);
           shown = now;
@@ -154,6 +165,7 @@ export function Match({
       raf = requestAnimationFrame(tick);
       cleanup = () => {
         off();
+        offPose();
         cancelAnimationFrame(raf);
         handler.current = () => {};
         renderer.dispose();
@@ -237,6 +249,7 @@ export function Match({
           <span className="replay-label">{t("Repetición", "Replay")}</span>
         )}
       </div>
+      {details && !replay && frame?.tennis && <TennisDiagnostics data={frame.tennis} peers={room.getSnapshot()} players={config.players} lang={lang}/>}
       {frame && (
         <div className="game-status" aria-live="polite">
           <strong>{frame.status[lang]}</strong>

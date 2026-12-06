@@ -1,9 +1,13 @@
 import type { Entity, GameFrame, SportId } from '../core/types'
 import { arenas } from './arenas'
+import { Vector3 } from 'three'
+import { TENNIS_RACKET } from '../motion/arm'
+import type { ArmPose, Vec3 } from '../motion/types'
 
 type V = [number, number, number]
 const ink = '#294f49'
 const white = '#fff9df'
+const vec = (p: Vec3): V => [p.x, p.y, p.z]
 
 /** Perspective canvas renderer used on devices without WebGL2 and during context loss. */
 export class FlatView {
@@ -96,6 +100,48 @@ export class FlatView {
     }
   }
 
+  private drawTrackedArm(e: Entity, arm: ArmPose, scale: number) {
+    const yaw = e.yaw ?? (e.z >= 0 ? Math.PI : 0)
+    const sin = Math.sin(yaw), cos = Math.cos(yaw)
+    const world = (p: Vec3): V => [e.x + cos*p.x + sin*p.z, e.y + p.y, e.z - sin*p.x + cos*p.z]
+    const shoulder = world(arm.shoulder), elbow = world(arm.elbow), wrist = world(arm.wrist)
+    this.line(shoulder, elbow, '#c38d68', Math.max(2, scale * .18))
+    this.line(elbow, wrist, '#c38d68', Math.max(2, scale * .15))
+    const offset = new Vector3()
+    const facePoint = (x: number, y: number): V => world(offset.set(x, y, 0).applyQuaternion(arm.rotation).add(arm.center))
+    const faceEdge = facePoint(-TENNIS_RACKET.radiusX, 0)
+    this.line(wrist, faceEdge, ink, Math.max(1.5, scale * .06))
+    const rim: V[] = []
+    for (let i = 0; i < 20; i++) {
+      const angle = i * Math.PI / 10
+      rim.push(facePoint(TENNIS_RACKET.radiusX * Math.cos(angle), TENNIS_RACKET.radiusY * Math.sin(angle)))
+    }
+    this.polygon(rim, '#e7ebae')
+    this.ctx.lineWidth = Math.max(1, scale * .043)
+    this.ctx.strokeStyle = ink
+    this.ctx.stroke()
+    for (const fraction of [-.5, 0, .5]) {
+      const chord = Math.sqrt(1 - fraction * fraction)
+      const { radiusX, radiusY } = TENNIS_RACKET
+      this.line(facePoint(radiusX*fraction, radiusY*chord), facePoint(radiusX*fraction, -radiusY*chord), white, .7)
+      this.line(facePoint(radiusX*chord, radiusY*fraction), facePoint(-radiusX*chord, radiusY*fraction), white, .7)
+    }
+  }
+
+  private drawTennisTrace(tennis: NonNullable<GameFrame['tennis']>) {
+    const trail = tennis.trail
+    for (let i = 1; i < trail.length; i++) this.line(vec(trail[i-1]), vec(trail[i]), '#fff2a1', 1.8)
+    if (tennis.impact) {
+      const p = this.project(...vec(tennis.impact.position))
+      const c = this.ctx
+      c.beginPath()
+      c.arc(p.x, p.y, Math.max(4, .18 * p.scale), 0, 2 * Math.PI)
+      c.lineWidth = 2
+      c.strokeStyle = '#ff714f'
+      c.stroke()
+    }
+  }
+
   private drawEntity(e: Entity, time: number) {
     const p = this.project(e.x,e.y,e.z), floor = this.project(e.x,0,e.z), scale = p.scale
     const shadow = e.kind === 'player' ? .37 : e.kind === 'ball' ? .17 : .14
@@ -103,7 +149,8 @@ export class FlatView {
     switch (e.kind) {
       case 'player': {
         const color = e.color || '#c5f25a'
-        const bob = Math.sin(time*3+e.x)*scale*.023
+        const arm = this.sport === 'tennis' ? e.arm : undefined
+        const bob = arm ? 0 : Math.sin(time*3+e.x)*scale*.023
         for (const sign of [-1,1]) {
           this.line([e.x+sign*.16,e.y+.72,e.z],[e.x+sign*.22,e.y+.13,e.z],ink,scale*.19)
           this.oval(p.x+sign*.22*scale,p.y-.12*scale,scale*.15,scale*.08,white)
@@ -111,6 +158,10 @@ export class FlatView {
         this.oval(p.x,p.y-1.10*scale+bob,.33*scale,.38*scale,color)
         this.oval(p.x,p.y-1.61*scale+bob,.235*scale,.26*scale,'#c38d68')
         this.oval(p.x,p.y-1.77*scale+bob,.235*scale,.128*scale,ink)
+        if (arm) {
+          this.drawTrackedArm(e, arm, scale)
+          break
+        }
         this.line([e.x+.24,e.y+1.28,e.z],[e.x+.53,e.y+(e.action?1.5:.90),e.z], '#c38d68',scale*.14)
         if (['tennis','badminton','pingpong'].includes(this.sport)) {
           const handY = e.y + (e.action?1.5:.9)
@@ -140,7 +191,7 @@ export class FlatView {
     }
   }
 
-  render(frame: GameFrame, time: number) {
+  render(frame: GameFrame, time: number, diagnostics = false) {
     const { canvas, ctx: c } = this
     const w = Math.max(1, canvas.clientWidth || canvas.width), h = Math.max(1, canvas.clientHeight || canvas.height)
     const ratio = Math.min(window.devicePixelRatio || 1,1.5)
@@ -152,5 +203,6 @@ export class FlatView {
     c.fillStyle = arenas[this.sport].under; c.fillRect(0,h*.145,w,h*.855)
     this.court()
     for (const entity of [...frame.entities].sort((a,b) => a.z-b.z)) this.drawEntity(entity,time)
+    if (diagnostics && frame.tennis) this.drawTennisTrace(frame.tennis)
   }
 }

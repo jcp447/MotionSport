@@ -1,9 +1,15 @@
+import type { MotionPose } from '../motion/types'
 import type { Action } from '../core/types'
 import { decodeSignal, encodeSignal, gather, LinkError, localPeer, randomId } from './signal'
-import { Wire, type Packet, type Profile } from './wire'
+import { Wire, PoseInbox, type Packet, type Profile } from './wire'
 
 export interface PeerInfo extends Profile { id: string; connected: boolean; rtt: number | null; loss: number }
-type Seat = { info: PeerInfo; wire: Wire | null }
+type Seat = {
+  info: PeerInfo
+  wire: Wire | null
+  supportsPose: boolean
+  tracking?: { run: number; inbox: PoseInbox }
+}
 type Ticket = { id: string; key: string; wire: Wire; answered: boolean; timer: ReturnType<typeof setTimeout> }
 export class HostRoom {
   readonly id = randomId()
@@ -12,12 +18,30 @@ export class HostRoom {
   private listeners = new Set<() => void>()
   private actions = new Set<(id: string, a: Action) => void>()
   private motions = new Set<(id: string, a: Action) => void>()
+  private poses = new Set<(id: string, pose: MotionPose | null) => void>()
+  private participants = new Set<string>()
+  private nextRun = 0
   private snapshot: PeerInfo[] = []
   private game: Extract<Packet, { t: 'game' }> = { t: 'game', sport: null, status: '' }
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }
   getSnapshot = () => this.snapshot
   onAction = (fn: (id: string, action: Action) => void) => { this.actions.add(fn); return () => { this.actions.delete(fn) } }
   onMotion = (fn: (id: string, action: Action) => void) => { this.motions.add(fn); return () => { this.motions.delete(fn) } }
+  onPose = (fn: (id: string, pose: MotionPose | null) => void) => { this.poses.add(fn); return () => { this.poses.delete(fn) } }
+
+  private clearTracking(seat: Seat) {
+    if (seat.tracking?.inbox.active) this.poses.forEach(fn => fn(seat.info.id, null))
+    seat.tracking = undefined
+  }
+
+  private syncGame(seat: Seat) {
+    const canTrack = seat.supportsPose && seat.info.calibrated && seat.info.connected
+      && this.game.sport === 'tennis' && this.game.status === 'playing' && this.participants.has(seat.info.id)
+    if (canTrack) seat.tracking ??= { run: ++this.nextRun, inbox: new PoseInbox() }
+    else this.clearTracking(seat)
+    seat.wire?.send({ ...this.game, poseVersion: seat.supportsPose ? 1 : undefined, poseRun: seat.tracking?.run })
+  }
+
   private publish() {
     this.snapshot = [...this.seats.values()].map(s => ({ ...s.info }))
     this.listeners.forEach(fn => fn())
@@ -35,18 +59,36 @@ export class HostRoom {
       open: () => {},
       packet: packet => {
         if (packet.t === 'hello' && !authorized && this.ticket?.key === key && this.ticket.answered && packet.key === key) {
-          this.seats.get(id)?.wire?.end(false)
+          const previous = this.seats.get(id)
+          if (previous) { this.clearTracking(previous); previous.wire?.end(false) }
           clearTimeout(this.ticket.timer)
           this.ticket = undefined
           authorized = true
-          this.seats.set(id, { wire, info: { ...packet.profile, id, connected: true, loss: 0, rtt: null } })
-          wire.send(this.game)
+          const seat = { wire, supportsPose: packet.poseVersion === 1,
+            info: { ...packet.profile, id, connected: true, loss: 0, rtt: null } }
+          this.seats.set(id, seat)
+          this.syncGame(seat)
           this.publish()
           return
         }
         const seat = this.seats.get(id)
         if (!authorized || seat?.wire !== wire) { wire.end(); return }
-        if (packet.t === 'profile') { Object.assign(seat.info, packet.profile); this.publish() }
+        if (packet.t === 'pose' || packet.t === 'pose-end') {
+          const tracking = seat.tracking
+          if (!tracking || tracking.run !== packet.run) return
+          if (packet.t === 'pose-end') {
+            if (tracking.inbox.stop(packet.seq)) this.poses.forEach(fn => fn(id, null))
+          } else if (tracking.inbox.accept(packet.seq, packet.pose, performance.now())) {
+            this.poses.forEach(fn => fn(id, packet.pose))
+          }
+          return
+        }
+        if (packet.t === 'profile') {
+          const calibrationChanged = seat.info.calibrated !== packet.profile.calibrated
+          Object.assign(seat.info, packet.profile)
+          if (calibrationChanged) this.syncGame(seat)
+          this.publish()
+        }
         else if (packet.t === 'action' && seat.info.connected) this.actions.forEach(fn => fn(id, packet.action))
         else if (packet.t === 'motion' && seat.info.connected) this.motions.forEach(fn => fn(id, packet.action))
         else if (packet.t === 'bye') wire.end()
@@ -62,7 +104,8 @@ export class HostRoom {
         const seat = this.seats.get(id)
         if (seat?.wire === wire && seat.info.connected === stale) {
           seat.info.connected = !stale
-          if (!stale) wire.send(this.game)
+          if (stale) this.clearTracking(seat)
+          else this.syncGame(seat)
           this.publish()
         }
       },
@@ -70,6 +113,7 @@ export class HostRoom {
         if (this.ticket?.key === key) this.cancelInvite()
         const seat = this.seats.get(id)
         if (seat?.wire === wire) {
+          this.clearTracking(seat)
           seat.wire = null
           Object.assign(seat.info, { connected: false, rtt: null }); this.publish()
         }
@@ -101,14 +145,17 @@ export class HostRoom {
       this.ticket = undefined
     }
   }
-  setGame(sport: string | null, status = '') {
+  setGame(sport: string | null, status = '', playerIds?: readonly string[]) {
+    if (playerIds) this.participants = new Set(playerIds)
+    else if (sport !== this.game.sport) this.participants = new Set(this.seats.keys())
     this.game = { t: 'game', sport, status: status.slice(0, 120) }
-    this.seats.forEach(seat => seat.wire?.send(this.game))
+    this.seats.forEach(seat => this.syncGame(seat))
   }
   kick(id: string) {
     const seat = this.seats.get(id)
     if (!seat) return
     if (this.ticket?.id === id) this.cancelInvite()
+    this.clearTracking(seat)
     seat.wire?.send({ t: 'bye', reason: 'kicked' })
     seat.wire?.end(false)
     this.seats.delete(id)
@@ -116,7 +163,7 @@ export class HostRoom {
   }
   close() {
     this.cancelInvite()
-    this.seats.forEach(seat => seat.wire?.end(false))
+    this.seats.forEach(seat => { this.clearTracking(seat); seat.wire?.end(false) })
     this.seats.clear(); this.publish()
   }
 }

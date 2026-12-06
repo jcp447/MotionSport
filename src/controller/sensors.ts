@@ -239,11 +239,14 @@ function vector(x: unknown, y: unknown, z: unknown): Vec | null {
   return { x: safe(x), y: safe(y), z: safe(z) }
 }
 
-export function readMotion(event: DeviceMotionEvent, orientation: Angles | null, angle: number, t: number): MotionSample {
+export function readMotion(event: DeviceMotionEvent, orientation: Angles | null, angle: number, t: number, physicalAxes = false): MotionSample {
   const a = event.acceleration
   const g = event.accelerationIncludingGravity
   const r = event.rotationRate
-  return { t, orientation, screenAngle: angle, linear: vector(a?.x, a?.y, a?.z), gravity: vector(g?.x, g?.y, g?.z), rotation: vector(r?.beta, r?.gamma, r?.alpha) }
+  // DeviceMotion alpha/beta/gamma are device X/Y/Z. Existing discrete classifiers
+  // were tuned to the older gesture channel ordering and keep their inputs.
+  const rotation = physicalAxes ? vector(r?.alpha, r?.beta, r?.gamma) : vector(r?.beta, r?.gamma, r?.alpha)
+  return { t, orientation, screenAngle: angle, linear: vector(a?.x, a?.y, a?.z), gravity: vector(g?.x, g?.y, g?.z), rotation }
 }
 
 type PermissionAPI = { requestPermission?: () => Promise<string> } | undefined

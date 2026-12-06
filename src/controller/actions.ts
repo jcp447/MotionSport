@@ -15,6 +15,7 @@ export const sportActions: Record<SportId, string[]> = {
   volleyball: ['serve', 'receive', 'set', 'spike', 'block']
 }
 const labels: Record<string, [string, string]> = {
+  toss: ['Lanzar la pelota', 'Toss ball'],
   serve: ['Sacar', 'Serve'], forehand: ['Derecha', 'Forehand'], backhand: ['Revés', 'Backhand'], volley: ['Volea', 'Volley'],
   roll: ['Lanzar', 'Roll'], swing: ['Golpear', 'Swing'], club: ['Cambiar palo', 'Cycle club'], drive: ['Driver', 'Driver'],
   iron: ['Hierro', 'Iron'], putt: ['Putt', 'Putt'], jab: ['Directo', 'Jab'], hook: ['Gancho', 'Hook'], uppercut: ['Uppercut', 'Uppercut'],
