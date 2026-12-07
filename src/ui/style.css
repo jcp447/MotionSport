@@ -654,6 +654,53 @@ legend,
   width: 100%;
   height: 100%;
 }
+.tennis-split-hud {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  pointer-events: none;
+}
+.tennis-pane {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+}
+.tennis-pane + .tennis-pane { border-left: 1px solid #183e34; }
+.tennis-pane-name {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  white-space: nowrap;
+  color: #fff9e2;
+  background: #193e37f5;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: clamp(11px, 1.65vw, 15px);
+  font-weight: 750;
+}
+.tennis-pane-name i {
+  flex: 0 0 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.tennis-pane .tennis-bounce-call span { font-size: clamp(12px, 2.4vw, 25px); }
+.arena-wrap[data-court-layout="stacked"] .tennis-split-hud {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.arena-wrap[data-court-layout="stacked"] .tennis-pane + .tennis-pane {
+  border-left: 0;
+  border-top: 1px solid #183e34;
+}
+@media (orientation: portrait) {
+  .arena-wrap[data-split="true"] { aspect-ratio: .95; }
+}
 .game-scores {
   display: flex;
   gap: 8px;
@@ -1090,5 +1137,7 @@ legend,
 }
 .tennis-result-card strong { font-size: clamp(24px,6vw,63px); line-height: 1; }
 .tennis-result-card span { font-size: clamp(16px,3vw,26px); font-weight: 750; }
+.tennis-pane .tennis-result-card { bottom: 13%; }
+.tennis-pane .tennis-result-card strong { font-size: clamp(21px,4vw,48px); }
 @keyframes tennis-result-in { from { opacity:0; transform:translate(-50%,10px); } to { opacity:1; transform:translate(-50%,0); } }
 @media (prefers-reduced-motion: reduce) { .tennis-result-card { animation:none; } }

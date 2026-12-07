@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import type { Entity, SportId } from '../core/types'
 import { Shapes } from './shapes'
 import type { ArmPose } from '../motion/types'
-import { TennisLocomotion, solveTennisLegs, thighLength, calfLength } from './tennisLocomotion'
-import { tennisBall, tennisColors, tennisBallRadius } from './tennisAppearance'
+import { TennisLocomotion, solveTennisLegs, thighLength, calfLength, tennisCourtYaw } from './tennisLocomotion'
+import { tennisBall, tennisColors, tennisBallRadius, tennisHandleTail } from './tennisAppearance'
 import { TENNIS_RACKET } from '../motion/arm'
 
 const cream = '#fff4d8'
@@ -24,7 +24,7 @@ function racket(s: Shapes, sport: SportId) {
   const radius = table ? .19 : sport === 'badminton' ? .24 : .30
   const y = -.49
   s.segment([.19, -.43, .23], [centerX - radius * .7, y, .27], .032, dark, .024)
-  s.segment([sport === 'tennis' ? .06 : .20, -.43, .23], [.32, -.445, .25], .041, cream)
+  s.segment([sport === 'tennis' ? .19-tennisHandleTail : .20, -.43, .23], [.32, -.445, .25], .041, cream)
   if (table) {
     s.orb([centerX, y, .27], [.21, .16, .025], red, 14)
   } else {
@@ -45,7 +45,7 @@ function racketFace(s: Shapes, x: number, y: number, z: number, radius: number) 
 
 const down = new THREE.Vector3(0, -1, 0)
 const up = new THREE.Vector3(0, 1, 0)
-const direction = new THREE.Vector3()
+const direction = new THREE.Vector3(), shoulderAnchor = new THREE.Vector3()
 
 /** The IK and collision plane are in actor space, independent of decorative torso motion. */
 class TrackedRacket extends THREE.Group {
@@ -62,7 +62,7 @@ class TrackedRacket extends THREE.Group {
     const grip = -TENNIS_RACKET.gripToCenter
     face.segment([grip, 0, 0], [-TENNIS_RACKET.radiusX * .96, 0, 0], .032, dark, .024)
     face.finish = 'fabric'
-    face.segment([grip - .145, 0, 0], [grip + .15, 0, 0], .041, cream)
+    face.segment([grip - tennisHandleTail, 0, 0], [grip + .15, 0, 0], .041, cream)
     face.finish = 'hard'
     racketFace(face, 0, 0, 0, TENNIS_RACKET.radiusX / 1.13)
     this.hand = hand.mesh(material)
@@ -225,7 +225,7 @@ export class Athlete extends THREE.Group {
     if (sport === 'bowling') this.scale.setScalar(1.12)
   }
 
-  update(e: Entity, dt: number, time: number, won: boolean) {
+  update(e: Entity, dt: number, time: number, won: boolean, braced = !!e.action) {
     const speed = Number.isFinite(this.lastX) ? Math.hypot(e.x - this.lastX, e.z - this.lastZ) / Math.max(dt, .002) : 0
     this.pace = THREE.MathUtils.damp(this.pace, Math.min(1, speed / 3), 9, dt)
     this.gait += dt * (5 + 9 * this.pace)
@@ -236,7 +236,8 @@ export class Athlete extends THREE.Group {
     const arm = this.sport === 'tennis' ? e.arm : undefined
     const bodyBounce = this.footwork ? 0 : bounce + (won ? .16 * Math.abs(Math.sin(time * 7)) : 0)
     this.position.set(e.x, e.y + bodyBounce, e.z)
-    this.rotation.y = e.yaw ?? (e.z >= 0 ? Math.PI : 0)
+    const courtYaw = tennisCourtYaw(e)
+    this.rotation.y = courtYaw
     const action = e.action ?? ''
     if (action !== this.action) { this.action = action; this.actionTime = 0 }
     this.actionTime += dt
@@ -248,7 +249,8 @@ export class Athlete extends THREE.Group {
     this.arms[0].rotation.set(isBox ? -.86 : -.08 + run * .3, -.06, -.06)
     this.arms[1].rotation.set(isBox ? -.9 : -.19 - run * .3, .11, .13)
     if (this.footwork) {
-      this.footwork.update(e,dt)
+      this.footwork.update(e,dt,braced)
+      this.rotation.y = this.footwork.yaw
       const { lateral, forward } = this.footwork
       const { offset, legs } = solveTennisLegs(e,this.footwork)
       for (let i=0;i<2;i++) {
@@ -270,6 +272,8 @@ export class Athlete extends THREE.Group {
       this.arms[0].visible = !arm || primary !== 0
       this.arms[1].visible = !arm || primary !== 1
       if (arm) {
+        const racketYaw = courtYaw - this.rotation.y
+        this.tracked.rotation.y = racketYaw
         this.tracked.pose(arm)
         // Turn the torso about the solved shoulder independently of the measured grip.
         const side = primary === 0 ? -1 : 1
@@ -277,7 +281,10 @@ export class Athlete extends THREE.Group {
         this.trunk.rotation.set(.035 + reach * .12 + this.footwork!.forward*.021, side * reach * -.33,
           (arm.wrist.x - arm.shoulder.x) * -.12 - this.footwork!.lateral*.025)
         direction.set(side * .272, 1.29, .005).applyQuaternion(this.trunk.quaternion)
-        this.trunk.position.copy(arm.shoulder).sub(direction)
+        const shoulder = shoulderAnchor.copy(arm.shoulder).applyAxisAngle(up,racketYaw)
+        // Blend the torso back over the running hips while leaving the tracked hand in court space.
+        const stance = Math.max(0,Math.cos(racketYaw))**2
+        this.trunk.position.copy(shoulder).sub(direction).multiplyScalar(stance)
         this.trunk.position.add(this.tennisPelvis)
         if (action === 'tennis-defeat') {
           this.trunk.rotation.x += .30 + Math.sin(time*1.6+this.seed)*.055

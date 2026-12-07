@@ -10,6 +10,8 @@ import { tennisMaterial } from "./tennisMaterials";
 import { tennisResultWon } from "../games/tennisScore";
 import { animateTennisResult } from "./tennisResult";
 import type { Vec3 } from "../motion/types";
+import { courtViewports } from "./courtViewports";
+import { tennisCourtYaw, tennisStrokeStance } from "./tennisLocomotion";
 
 class TennisTrace extends THREE.Group {
   private positions = new THREE.BufferAttribute(new Float32Array(256 * 3), 3).setUsage(THREE.DynamicDrawUsage);
@@ -47,7 +49,7 @@ class TennisTrace extends THREE.Group {
     this.add(this.trail, this.contact);
   }
 
-  update(tennis: NonNullable<GameFrame["tennis"]>, camera: THREE.Camera, ball?: Vec3) {
+  update(tennis: NonNullable<GameFrame["tennis"]>, ball?: Vec3) {
     this.vertex = 0;
     drawContactOverlay(tennis, ball, this.segment);
     this.overlayPosition.needsUpdate = this.overlayColor.needsUpdate = true;
@@ -62,10 +64,12 @@ class TennisTrace extends THREE.Group {
     this.positions.needsUpdate = true;
     this.trail.geometry.setDrawRange(0, count);
     this.contact.visible = !!tennis.impact;
-    if (tennis.impact) {
-      this.contact.position.copy(tennis.impact.position);
-      this.contact.quaternion.copy(camera.quaternion);
-    }
+    if (tennis.impact) this.contact.position.copy(tennis.impact.position);
+  }
+
+  faceCamera(camera: THREE.Camera) {
+    this.contact.quaternion.copy(camera.quaternion);
+    this.contact.updateWorldMatrix(false,false);
   }
 
   dispose() {
@@ -79,19 +83,22 @@ class TennisTrace extends THREE.Group {
   }
 }
 
+function cameraRig() {
+  return {camera:new THREE.PerspectiveCamera(42,1,.1,180), target:new THREE.Vector3(), ready:false};
+}
+
 export class Renderer {
   private view?: THREE.WebGLRenderer;
   private flat?: FlatView;
   private fallback?: HTMLCanvasElement;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(42, 1, 0.1, 180);
+  private cameras = [cameraRig()];
   private material = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.86,
   });
   private objects = new Map<string, THREE.Object3D>();
   private crowd?: THREE.Mesh;
-  private umpire?: THREE.Mesh;
   private trace?: TennisTrace;
   private tennisTile?: THREE.DataTexture;
   private tennisShadows?: TennisShadows;
@@ -105,11 +112,11 @@ export class Renderer {
   private elapsed = 0;
   private samples = 0;
   private ratio = 1;
-  private size = [0, 0];
+  private size = [0, 0, 0];
   private destroyed = false;
-  private cameraReady = false;
-  private target = new THREE.Vector3();
   private cameraVector = new THREE.Vector3();
+  get courtLayout() { return this.layout; }
+  private layout: "single" | "columns" | "stacked" = "single";
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -118,6 +125,7 @@ export class Renderer {
     private focus = "p0",
     private sunDirection = sport === "tennis" ? nextTennisSun() : tennisSun,
   ) {
+    this.scene.matrixWorldAutoUpdate = false;
     try {
       this.view = new THREE.WebGLRenderer({
         canvas,
@@ -133,15 +141,9 @@ export class Renderer {
       const sun = new THREE.DirectionalLight("#fff3cf", 2.0);
       sun.position.set(...this.sunDirection);
       this.scene.add(sun);
-      const { scenery, crowd, courtNet, shadowTrees, umpire } = buildArena(sport);
+      const { scenery, crowd, courtNet, shadowTrees } = buildArena(sport);
       this.crowd = crowd.mesh(this.material);
       this.scene.add(scenery.mesh(this.material), this.crowd);
-      if (umpire) {
-        this.umpire = umpire.mesh(this.material);
-        this.umpire.position.set(8.8,2.01,-.14);
-        this.umpire.rotation.y = -Math.PI/2;
-        this.scene.add(this.umpire);
-      }
       if (courtNet) {
         const netMesh = courtNet.mesh(this.material);
         const vertices: number[] = [];
@@ -180,14 +182,18 @@ export class Renderer {
     this.canvas.after(this.fallback);
     this.flat = new FlatView(this.fallback, this.sport, this.focus, this.sunDirection);
   }
-  render(frame: GameFrame, dt: number, diagnostics = false) {
+  render(frame: GameFrame, dt: number, diagnostics = false, split = false) {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    if (w <= 1 || h <= 1) return;
+    const panes = courtViewports(w,h,split);
+    this.layout = split ? (w >= h ? "columns" : "stacked") : "single";
     this.time += dt;
     if (this.sport === "tennis") {
       this.resultTime = frame.finished ? this.resultTime+dt : 0;
       if (frame.finished) frame = animateTennisResult(frame,this.resultTime,this.resultVariant);
     }
     if (this.flat) {
-      this.flat.render(frame, this.time, diagnostics);
+      this.flat.render(frame, this.time, diagnostics, panes, split ? 1 : 1.5);
       return;
     }
     const view = this.view!;
@@ -200,40 +206,20 @@ export class Renderer {
         this.ratio > 0.75
       ) {
         this.ratio = Math.max(0.75, this.ratio - 0.25);
-        this.size = [0, 0];
       }
       this.elapsed = 0;
       this.samples = 0;
     }
-    const w = this.canvas.clientWidth,
-      h = this.canvas.clientHeight,
-      area = arenas[this.sport];
-    if (w <= 0 || h <= 0) return;
-    if (w !== this.size[0] || h !== this.size[1]) {
-      this.size = [w, h];
-      view.setPixelRatio(this.ratio);
+    const ratio = split ? Math.min(this.ratio,1) : this.ratio;
+    if (w !== this.size[0] || h !== this.size[1] || ratio !== this.size[2]) {
+      this.size = [w, h, ratio];
+      view.setPixelRatio(ratio);
       view.setSize(w, h, false);
-      this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
-    }
-    const shot = cameraShot(this.sport, frame, w / h, area.depth, this.focus);
-    const easing = this.cameraReady ? 1 - Math.exp(-(this.sport === "tennis" ? 4.7 : 7) * dt) : 1;
-    this.cameraReady = true;
-    this.camera.position.lerp(this.cameraVector.set(...shot.eye), easing);
-    this.target.lerp(this.cameraVector.set(...shot.target), easing);
-    this.camera.lookAt(this.target);
-    if (Math.abs(this.camera.fov - shot.fov) > .02) {
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, shot.fov, easing);
-      this.camera.updateProjectionMatrix();
     }
     if (this.crowd && this.quality !== "low") {
       const winning = frame.finished && tennisResultWon(frame,Number(this.focus.slice(1)));
       this.crowd.position.y = this.sport !== "tennis" || winning
         ? Math.sin(this.time*5)*.045 : 0;
-    }
-    if (this.umpire) {
-      this.umpire.rotation.y = -Math.PI/2 + Math.sin(this.time*.86)*.13;
-      this.umpire.rotation.z = Math.sin(this.time*1.3)*.035;
     }
     const shadows = this.tennisShadows;
     if (shadows) {
@@ -261,6 +247,7 @@ export class Renderer {
           frame.finished &&
             frame.winner !== undefined &&
             entity.id === "p" + frame.winner,
+          this.sport === "tennis" && tennisStrokeStance(frame,entity),
         );
       else {
         object.position.set(entity.x, entity.y, entity.z);
@@ -283,7 +270,7 @@ export class Renderer {
         const actor = this.objects.get(e.id)!;
         const racket = actor.getObjectByName(e.arm ? "tracked-racket" : "action-racket")!;
         if (e.arm) {
-          this.shadowAxis.set(1,0,0).applyQuaternion(e.arm.rotation).applyAxisAngle(THREE.Object3D.DEFAULT_UP,actor.rotation.y);
+          this.shadowAxis.set(1,0,0).applyQuaternion(e.arm.rotation).applyAxisAngle(THREE.Object3D.DEFAULT_UP,tennisCourtYaw(e));
           const angle = Math.atan2(-this.shadowAxis.z,this.shadowAxis.x);
           shadows.addShadow(racket.getWorldPosition(this.shadowPoint),.32,.128,.26,angle);
         } else {
@@ -299,14 +286,39 @@ export class Renderer {
         this.scene.add(this.trace);
       }
       this.trace.visible = true;
-      this.trace.update(frame.tennis, this.camera, frame.entities.find(e => e.id === "ball"));
+      this.trace.update(frame.tennis, frame.entities.find(e => e.id === "ball"));
     } else if (this.trace) this.trace.visible = false;
-    view.render(this.scene, this.camera);
+    // Update the world once, then draw both views into the same framebuffer.
+    // In split view the courts together cover the original pixel area.
+    view.setScissorTest(split);
+    if (!split && this.cameras[1]) this.cameras[1].ready = false;
+    this.scene.updateMatrixWorld();
+    for (const [index,pane] of panes.entries()) {
+      const rig = this.cameras[index] ?? (this.cameras[index] = cameraRig());
+      const {camera,target} = rig;
+      const aspect = pane.width/pane.height;
+      const shot = cameraShot(this.sport,frame,aspect,arenas[this.sport].depth,index === 0 ? this.focus : "p1");
+      const easing = rig.ready ? 1-Math.exp(-(this.sport === "tennis" ? 4.7 : 7)*dt) : 1;
+      rig.ready = true;
+      camera.position.lerp(this.cameraVector.set(...shot.eye),easing);
+      target.lerp(this.cameraVector.set(...shot.target),easing);
+      camera.lookAt(target);
+      camera.aspect = aspect;
+      camera.fov = THREE.MathUtils.lerp(camera.fov,shot.fov,easing);
+      camera.updateProjectionMatrix();
+      this.trace?.faceCamera(camera);
+      const y = h-pane.y-pane.height;
+      view.setViewport(pane.x,y,pane.width,pane.height);
+      if (split) view.setScissor(pane.x,y,pane.width,pane.height);
+      view.render(this.scene,camera);
+    }
+    view.setScissorTest(false);
   }
-  tennisPoint(p: Vec3) {
-    if (this.flat) return this.flat.tennisPoint(p);
-    if (!this.cameraReady) return;
-    this.cameraVector.copy(p).project(this.camera);
+  tennisPoint(p: Vec3, pane = 0) {
+    if (this.flat) return this.flat.tennisPoint(p,pane);
+    const rig = this.cameras[pane];
+    if (!rig?.ready) return;
+    this.cameraVector.copy(p).project(rig.camera);
     return tennisCallPosition(this.cameraVector.x, this.cameraVector.y);
   }
 

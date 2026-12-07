@@ -1,11 +1,11 @@
-import { projectTennisShadow, tennisBallPanel, tennisColors } from '../src/render/tennisAppearance'
+import { projectTennisShadow, tennisBallPanel, tennisColors, tennisHandleTail } from '../src/render/tennisAppearance'
 import { TennisLocomotion } from '../src/render/tennisLocomotion'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Color, Euler, Material, Quaternion, Vector3 } from 'three'
+import { Color, Euler, Material, Mesh, Quaternion, Vector3 } from 'three'
 import { Athlete, sportsProp } from '../src/render/actors'
 import { FlatView } from '../src/render/flat'
 import type { Entity, GameFrame } from '../src/core/types'
-import { solveArm } from '../src/motion/arm'
+import { solveArm, TENNIS_RACKET } from '../src/motion/arm'
 import type { ArmPose } from '../src/motion/types'
 
 function pose(hand: ArmPose['hand'], pitch: number) {
@@ -38,6 +38,28 @@ describe('tracked tennis model', () => {
     athlete.update(entity, 1 / 60, .4, false)
     expect(fallback.visible).toBe(true)
     expect(racket.parent!.visible).toBe(false)
+  })
+
+  it.each([['right',Math.PI],['left',0]] as const)('keeps the %s-hand grip at the butt cap and on the collision plane while running',(hand,yaw)=>{
+    const e: Entity = {id:'p0',kind:'player',x:0,z:9,y:0,yaw,arm:pose(hand,-.3)}
+    const avatar = new Athlete('tennis',e,new Material())
+    const racket = avatar.getObjectByName('tracked-racket') as Mesh
+    racket.geometry.computeBoundingBox()
+    expect(racket.geometry.boundingBox!.min.x).toBeCloseTo(-TENNIS_RACKET.gripToCenter-tennisHandleTail)
+    avatar.update(e,1/60,0,false)
+    for (let i=1;i<=35;i++) {
+      e.x += .07
+      avatar.update(e,1/60,i/60,false)
+    }
+    expect(Math.sin(avatar.rotation.y)).toBeGreaterThan(.97)
+    avatar.updateMatrixWorld(true)
+    const worldYaw = new Quaternion().setFromAxisAngle(new Vector3(0,1,0),yaw)
+    const center = new Vector3().copy(e.arm!.center).applyQuaternion(worldYaw).add(e)
+    const wrist = new Vector3().copy(e.arm!.wrist).applyQuaternion(worldYaw).add(e)
+    expect(racket.getWorldPosition(new Vector3()).distanceTo(center)).toBeLessThan(1e-8)
+    expect(avatar.getObjectByName('tracked-hand')!.getWorldPosition(new Vector3()).distanceTo(wrist)).toBeLessThan(1e-8)
+    const racketGrip = racket.localToWorld(new Vector3(-TENNIS_RACKET.gripToCenter,0,0))
+    expect(racketGrip.distanceTo(wrist)).toBeLessThan(1e-8)
   })
 })
 
@@ -80,7 +102,7 @@ describe('tennis presentation', () => {
     const mesh = sportsProp('tennis',{ id:'ball', kind:'ball', x:0, y:1, z:2 },new Material())
     const colors = mesh.geometry.getAttribute('color')
     const positions = mesh.geometry.getAttribute('position')
-    const lime = new Color(tennisColors.lime), coral = new Color(tennisColors.coral)
+    const lime = new Color(tennisColors.lime), red = new Color(tennisColors.red)
     const observer = new Vector3(0,0,1)
     const point = new Vector3()
     const sample = () => {
@@ -89,7 +111,7 @@ describe('tennis presentation', () => {
         const color = new Color().fromBufferAttribute(colors,i)
         if (point.fromBufferAttribute(positions,i).applyQuaternion(mesh.quaternion).dot(observer)<.05) continue
         if (Math.abs(color.g-lime.g)<.001) front++
-        if (Math.abs(color.g-coral.g)<.001) back++
+        if (Math.abs(color.g-red.g)<.001) back++
       }
       return [front, back]
     }
@@ -98,9 +120,9 @@ describe('tennis presentation', () => {
     mesh.rotateY(Math.PI)
     const after = sample()
     expect(after[1]).toBeGreaterThan(after[0]+40)
-    expect(tennisBallPanel(1,0,0)).toBe('coral')
+    expect(tennisBallPanel(1,0,0)).toBe('red')
     expect(tennisBallPanel(0,1,0)).toBe('lime')
-    expect(tennisBallPanel(-1,0,0)).toBe('coral')
+    expect(tennisBallPanel(-1,0,0)).toBe('red')
     expect(tennisBallPanel(0,-1,0)).toBe('lime')
     const seam = Array.from({length:positions.count},(_,i)=>i).filter(i=>
       Math.abs(colors.getY(i)-new Color(tennisColors.seam).g) < .001)

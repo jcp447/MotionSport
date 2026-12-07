@@ -16,7 +16,7 @@ MotionSport es un club deportivo 3D para jugar en casa. Usa una tablet como cons
    En tenis, selecciona tu mano dominante y calibra con el móvil horizontal, pantalla hacia el techo y extremo superior hacia la consola. Pulsa «Lanzar la pelota» y golpea en alto con el brazo extendido. [Guía del tenis por movimiento y diagnóstico](docs/tenis-por-movimiento.md).
 
    En bolos con sensores, mantén pulsado «Mantén para sujetar la bola», balancea suavemente y suelta solo el botón. El movimiento determina potencia y efecto. Una suelta tardía pierde velocidad. «Lanzar» sigue disponible con los ajustes táctiles.
-8. La tablet muestra el marcador y el turno. Deja espacio libre, sujeta el teléfono con firmeza y realiza gestos cortos. Si el juego se pausa, puedes gestionar mandos y recuperar el mismo puesto.
+8. La tablet muestra el marcador y el turno. En tenis individual, dos móviles conectados activan automáticamente las dos cámaras. Cada vista lleva el nombre de su jugador y ambas muestran el mismo partido. Deja espacio libre, sujeta el teléfono con firmeza y realiza gestos cortos. Si el juego se pausa, puedes gestionar mandos y recuperar el mismo puesto.
 
 Para actualizar una instalación, abre MotionSport con Internet en cada dispositivo y vuelve al menú principal. Si aparece **Actualizar MotionSport**, púlsalo y deja que se recargue. Si la actualización se ha descargado mientras tenías varias ventanas abiertas, cierra las ventanas de MotionSport y abre de nuevo el icono. En esta versión, **Tenis → Diagnóstico** muestra el apartado **Contacto** en la tablet.
 
@@ -24,7 +24,7 @@ Para actualizar una instalación, abre MotionSport con Internet en cada disposit
 
 | Deporte | Jugadores humanos | Reglas de esta edición |
 |---|---:|---|
-| Tenis | 1–4 | Individuales o dobles con IA. La raqueta sigue al teléfono, el jugador se coloca para recibir y el gesto dirige la pelota. Hay saques, derechas y reveses, voleas, globos defensivos y ofensivos, liftados, cortados, remates y dejadas. Un set con desempate en 6–6. |
+| Tenis | 1–4 | Individuales o dobles con IA y pantalla dividida para dos mandos en individuales. La raqueta sigue al teléfono y el gesto dirige la pelota. Hay saques, derechas y reveses, voleas, globos, liftados, cortados, remates y dejadas. Partidas de uno a seis juegos, con desempate al igualar el objetivo en los sets de dos o más juegos. |
 | Bolos | 1–4 | Diez cuadros, pleno, semipleno y tiradas extra. Física Rapier, canal y efecto. |
 | Golf | 1–4 | Hoyos cortos, palos, terreno, viento y puntuación por golpes. |
 | Boxeo | 1–2 | Directo, gancho, uppercut, esquiva, bloqueo, resistencia y vida. |
