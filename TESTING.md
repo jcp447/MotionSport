@@ -8,7 +8,7 @@ La configuración permite un juego normal a cuatro puntos con ventaja. Los sets 
 
 Antes de cambiar el QR revisamos que la invitación añade la URL a un bloque codificado en bytes y que el ancho de presentación podía bajar a 190 píxeles. La nueva codificación conserva los mismos datos comprimidos y la corrección M. Usa el modo alfanumérico para el bloque variable, negro sobre blanco, seis módulos de margen y escalado entero por módulo. Las pruebas comparan versiones del QR, reconstruyen fragmentos y decodifican imágenes de oferta y respuesta, incluido el QR dibujado por los tres navegadores. Las pruebas de red se ejecutan con navegadores de escritorio, no con cámaras, iOS o Android físicos.
 
-Las gradas y el personal se incorporan a un escenario de geometría agrupada. La fluidez, la comodidad de la cámara de resultado y el alcance de lectura con teléfonos físicos requieren una prueba del equipo del usuario.
+Las gradas y el personal se dibujan en grupos. El público de las cinco filas superiores conserva la silueta y los colores con geometría simplificada. En la misma vista de dos jugadores, el estadio anterior registró 22 llamadas de dibujo y 23 690 triángulos. La ampliación sin este ajuste registró 27 llamadas y 32 800 triángulos. Con el ajuste registró 27 llamadas y 23 278 triángulos. La fluidez, la comodidad de la cámara de resultado y el alcance de lectura con teléfonos físicos requieren una prueba del equipo del usuario.
 
 ## Estadio cerrado, personajes y final de punto
 
