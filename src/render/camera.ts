@@ -29,12 +29,13 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
       const pan = clamp(px * (.75 - .17*deepBall) + x * (.25 + .17*deepBall), -5.8, 5.8)
       const tight = clamp((1.70 - aspect) / .95, 0, 1)
       const highBall = clamp(y - 2, 0, 5)
-      const eyeZ = Math.max(15.6, pz + 8.5, z * side + 8.5) + tight * 4.5
+      const spread = clamp((Math.abs(px-x)-4)/7,0,1)
+      const eyeZ = Math.max(15.3, pz + 7.8, z * side + 8.05) + tight * 4.5 + spread * 1.25
       return {
-        eye: [pan, 6.05 + tight * 3.2 + highBall * .23, eyeZ * side],
+        eye: [pan, 5.9 + tight * 3.2 + highBall * .23, eyeZ * side],
         target: [clamp(px * (.31 - .08*deepBall) + x * (.24 + .12*deepBall), -3.2, 3.2), .70 + highBall * .36,
           side * clamp(pz - 8.9 + z * side * (.12 + .2*deepBall), -6.5, 4.5)],
-        fov: 47 + tight * 11 + highBall * .65,
+        fov: 47 + tight * (11 + spread * 3) + highBall * .65,
       }
     }
     case 'bowling': {

@@ -1,5 +1,13 @@
 # Informe de validación
 
+## Pantalla dividida y presentación del tenis
+
+En un individual con dos mandos conectados, la consola crea dos cámaras sobre el mismo estado de juego. Playwright vincula dos contextos por WebRTC, comprueba los dos encuadres en horizontal y vertical, provoca un segundo bote compartido y comprueba la vuelta a una cámara al cerrar un mando. El ensayo activa también el respaldo Canvas tras perder WebGL. Las pruebas de cámara prueban ambos fondos, incluidas pelotas profundas detrás del jugador.
+
+La animación de carrera gira el cuerpo hacia el desplazamiento y lo devuelve a la postura de golpeo. Se comprueba el apoyo de los pies, las longitudes de ambas piernas y la coincidencia del agarre y las cuerdas con la pose medida durante el giro, con ambas manos. La pelota conserva su radio y rotación. La costura curva usa una banda fina blanca entre el panel amarillo y el rojo.
+
+En una escena 3D de referencia, el estadio lleno registra 26 llamadas de dibujo y 23 986 triángulos por cámara. Ambas vistas usan un solo lienzo y comparten la simulación, los modelos y las sombras de cada fotograma. Quedan por medir FPS y latencia de mano a pantalla en hardware físico.
+
 ## IA por poses, piernas articuladas, sets y vinculación compacta
 
 La IA planifica una intercepción y envía poses por el mismo búfer temporal que un mando. Las pruebas verifican contacto de cuerdas para derecha, revés, liftado, cortado, globo, dejada, ambas voleas y remate. Un partido simulado comprueba también el saque por encima de la cabeza de la IA y el resultado final. Las longitudes de muslo y pantorrilla son constantes y las pruebas comprueban frenadas, cambios de sentido y apoyo sin estiramiento en ambos extremos de la pista.

@@ -1,7 +1,7 @@
 import type { Vec3 } from '../motion/types'
 import type { SportId } from '../core/types'
 import { stadiumRing } from '../games/tennisCourt'
-import { netEnd, netTop, tennisPaint, tennisFrame } from './tennisAppearance'
+import { netEnd, netTop, tennisSeatPitch, tennisPaint, tennisFrame } from './tennisAppearance'
 import { Shapes, seeded } from './shapes'
 
 export const arenas = {
@@ -93,13 +93,12 @@ function tennisBowl(s: Shapes, crowd: Shapes) {
       const depth = .80+j*.86, y = 1.20+j*.62
       section.box([0,y/2,-depth],[wide+.60,y,.96],step)
       section.box([0,y-.045,-depth+.29],[wide+.58,.105,.17],'#aab49b')
-      const seats = Math.floor(wide/1.24)
+      const seats = Math.floor((wide-.32)/tennisSeatPitch)
       for (let n=0; n<seats; n++) {
-        if ((n+3)%14<=1 || random()<.12) continue
         const col = ((n+.5)/seats-.5)*wide + (random()-.5)*.11
         const rise = .33+random()*.12
         const shirt = shirts[Math.floor(random()*shirts.length)]
-        const distant = j >= 3
+        const distant = j >= 1
         fans.finish = 'fabric'
         if (distant) fans.card([col,y+rise*.42,-depth-.01],[.34,rise],shirt)
         else fans.box([col,y+rise*.42,-depth-.12],[.34,rise,.23],shirt)
@@ -119,8 +118,8 @@ function tennisBowl(s: Shapes, crowd: Shapes) {
 }
 
 const staffKit = '#315f69'
-function courtStaff(s: Shapes, x: number, z: number, low = false) {
-  const waist = low ? .69 : .91
+function courtStaff(s: Shapes, x: number, z: number) {
+  const waist = .69
   s.finish = 'fabric'
   for (const side of [-1,1]) {
     s.segment([x+side*.12,.07,z+.05],[x+side*.17,waist,z-.06],.067,'#263f43',.083,7)
@@ -133,42 +132,12 @@ function courtStaff(s: Shapes, x: number, z: number, low = false) {
   }
   s.spectatorHead([x,waist+.55,z-.036],'#c48f71','#4b4740')
 }
-function tennisOfficials(s: Shapes, umpire: Shapes, shadows: Vec3[]) {
-  const chairX = 8.80
-  s.finish = 'hard'
+function tennisBallKids(s: Shapes, shadows: Vec3[]) {
   for (const side of [-1,1]) {
-    const x = chairX + side*.42
-    s.segment([x,0,.92],[x,1.98,-.23],.047,'#a5b8b2',.039,6)
-    s.segment([x,0,-.69],[x,1.98,-.24],.045,'#a5b8b2',.039,6)
+    const x = side*8.95, z = side*1.65
+    courtStaff(s,x,z)
+    shadows.push({x,y:.42,z})
   }
-  for (let i=1;i<=6;i++)
-    s.box([chairX,i*.30,.92-i*.172],[.88,.047,.16],'#a2b3aa')
-  s.box([chairX,1.98,-.24],[.94,.09,.75],'#315f53')
-  s.box([chairX,2.38,-.58],[.87,.67,.085],'#315f53')
-  umpire.cylinder([0,.31,0],.204,.127,.53,staffKit,9)
-  umpire.spectatorHead([0,.71,.023],'#cb9d79','#423b32')
-  for (const side of [-1,1]) {
-    umpire.segment([side*.15,.38,0],[side*.15,.23,.22],.056,staffKit)
-    s.segment([chairX+side*.15,2.04,-.22],[chairX+side*.15,1.91,.24],.086,'#294546')
-    s.segment([chairX+side*.15,1.91,.24],[chairX+side*.15,1.63,.24],.075,'#294546')
-    courtStaff(s,side*8.95,side*1.65,true)
-    shadows.push({x:side*8.95,y:.42,z:side*1.65})
-    for (const z of [-14.45,14.45]) {
-      courtStaff(s,side*8.45,z)
-      shadows.push({x:side*8.45,y:.59,z})
-    }
-    const bx=side*9.15, bz=-side*5.45
-    s.finish = 'wood'
-    s.box([bx,.47,bz],[.67,.09,2.12],'#957a58')
-    s.box([bx+side*.30,.78,bz],[.10,.51,2.12],'#957a58')
-    for (const foot of [-.78,.78]) s.box([bx,.23,bz+foot],[.54,.45,.09],'#4b635e')
-    s.box([bx,.535,bz-.6],[.39,.039,.41],'#f0e2b9')
-    s.cylinder([bx,.59,bz+.62],.045,.047,.17,'#809fad',8)
-    s.cylinder([bx,.686,bz+.62],.034,.037,.026,'#daf0c5',8)
-    s.orb([bx,.23,bz+1.49],[.26,.20,.46],staffKit,9)
-    shadows.push({x:bx,y:.22,z:bz})
-  }
-  shadows.push({x:chairX,y:1.75,z:0})
 }
 
 function trees(s: Shapes, x: number, z: number, height: number, conifer: boolean, shade: number) {
@@ -398,7 +367,6 @@ export function buildArena(sport: SportId) {
   const scenery = new Shapes(sport === 'tennis')
   const crowd = new Shapes(sport === 'tennis')
   const shadowTrees: Vec3[] = []
-  const umpire = sport === 'tennis' ? new Shapes(true) : undefined
   const courtNet = sport === 'tennis' ? new Shapes(true) : undefined
   if (courtNet) tennisNet(courtNet)
   if (sport === 'tennis') {
@@ -406,7 +374,7 @@ export function buildArena(sport: SportId) {
     scenery.box([0,-.31,0],[86,.40,100],'#608479')
     court(scenery,'tennis')
     tennisBowl(scenery,crowd)
-    if (umpire) tennisOfficials(scenery,umpire,shadowTrees)
+    tennisBallKids(scenery,shadowTrees)
     for (const [x,z] of stadiumRing) shadowTrees.push({x,y:.50,z})
   } else if (sport === 'bowling') {
     bowling(scenery)
@@ -425,5 +393,5 @@ export function buildArena(sport: SportId) {
       stands(scenery,crowd,seats*.45+.6,z,seats)
     }
   }
-  return { scenery, crowd, courtNet, shadowTrees, umpire }
+  return { scenery, crowd, courtNet, shadowTrees }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Gauge, Pause, Play, RotateCcw, Trophy } from "lucide-react";
 import { getSport, names, tr } from "../core/catalog";
 import { loadGame } from "../core/loadGame";
@@ -9,6 +9,7 @@ import { Modal } from "./Modal";
 import { tennisResultWon } from "../games/tennisScore";
 import { TennisScoreboard } from "./TennisScoreboard";
 import { TennisDiagnostics } from "./TennisDiagnostics";
+import { usesSplitTennis } from "../render/courtViewports";
 
 interface Props {
   config: GameConfig;
@@ -32,6 +33,7 @@ export function Match({
 }: Props) {
   const t = (es: string, en: string) => (lang === "es" ? es : en);
   const sport = getSport(config.sport);
+  const splitCourt = useSyncExternalStore(room.subscribe, () => usesSplitTennis(config,room.getSnapshot()));
   const [frame, setFrame] = useState<GameFrame>(),
     [error, setError] = useState(false),
     [paused, setPaused] = useState(false),
@@ -43,11 +45,13 @@ export function Match({
     [repeat, setRepeat] = useState(0),
     [replay, setReplay] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null),
-    tennisCall = useRef<HTMLDivElement>(null),
+    arena = useRef<HTMLDivElement>(null),
+    tennisCalls = useRef<(HTMLDivElement | null)[]>([]),
     tennisFade = useRef<HTMLDivElement>(null),
     handler = useRef<(i: number, a: Action) => void>(() => {}),
     pause = useRef(false),
     replaying = useRef(false),
+    split = useRef(splitCourt),
     diagnostics = useRef(false),
     finishRef = useRef(finish);
   useEffect(() => {
@@ -57,6 +61,7 @@ export function Match({
     pause.current = paused;
   }, [paused]);
   useEffect(() => { diagnostics.current = details }, [details]);
+  useEffect(() => { split.current = splitCourt }, [splitCourt]);
   useEffect(() => {
     if (!frame?.finished)
       room.setGame(config.sport, paused ? "paused" : "playing", config.players.map(p => p.id));
@@ -145,14 +150,17 @@ export function Match({
           replayTime = 0;
         }
         const displayed = replaying.current && history.length ? history[replayIndex] : state;
-        renderer.render(displayed, dt, diagnostics.current);
+        renderer.render(displayed, dt, diagnostics.current, split.current);
+        const court = arena.current;
+        if (court && court.dataset.courtLayout !== renderer.courtLayout)
+          court.dataset.courtLayout = renderer.courtLayout;
         const view = state.tennis?.presentation;
         const call = view?.bounceCall;
         if (tennisFade.current)
           tennisFade.current.style.opacity = String(replaying.current ? 0 : (view?.resetFade ?? 0)*.62);
-        const marker = tennisCall.current;
-        if (marker) {
-          const pin = call && !replaying.current ? renderer.tennisPoint(call.at) : undefined;
+        tennisCalls.current.forEach((marker, index) => {
+          if (!marker) return;
+          const pin = call && !replaying.current ? renderer.tennisPoint(call.at,index) : undefined;
           marker.hidden = !pin;
           if (pin) {
             marker.dataset.call = call!.kind;
@@ -160,7 +168,7 @@ export function Match({
             marker.style.left = pin.x + "%";
             marker.style.top = pin.y + "%";
           }
-        }
+        });
         if (now - shown > 95 || shownInPlay !== view?.inPlay) {
           shownInPlay = view?.inPlay;
           setFrame(state);
@@ -211,6 +219,19 @@ export function Match({
     setFrame(undefined);
     setRepeat((r) => r + 1);
   }
+  const bounceMarker = (pane: number) => (
+    <div ref={element => { tennisCalls.current[pane] = element; }} className="tennis-bounce-call"
+      data-testid={pane === 0 ? "tennis-bounce-call" : "tennis-bounce-call-2"} hidden aria-hidden="true">
+      <span data-label="out">OUT</span>
+      <span data-label="doubleBounce">2nd Bounce</span>
+    </div>
+  );
+  const tennisResult = (player: number) => frame?.finished && !replay && (
+    <div className="tennis-result-card" role="status">
+      <strong>{tennisResultWon(frame,player) ? t("VICTORIA","VICTORY") : t("DERROTA","DEFEAT")}</strong>
+      <span>{frame.scores.slice(0,2).map(s=>s.value.split(" · ")[0]).join(" – ")}</span>
+    </div>
+  );
   return (
     <main className="game-shell">
       <div className="game-header">
@@ -240,7 +261,7 @@ export function Match({
           </button>
         </div>
       </div>
-      <div className="arena-wrap">
+      <div ref={arena} className="arena-wrap" data-split={splitCourt} data-testid="match-arena">
         <canvas
           ref={canvas}
           aria-label={t("Escenario deportivo", "Sports arena")}
@@ -249,10 +270,16 @@ export function Match({
         {frame?.tennis?.presentation && <TennisScoreboard score={frame.tennis.presentation}
           hidden={frame.tennis.presentation.inPlay || replay} lang={lang}
           training={config.mode === "training" ? frame.scores[2]?.value : undefined}/>}
-        {config.sport === "tennis" && <div ref={tennisCall} className="tennis-bounce-call" data-testid="tennis-bounce-call" hidden aria-hidden="true">
-          <span data-label="out">OUT</span>
-          <span data-label="doubleBounce">2nd Bounce</span>
+        {splitCourt && <div className="tennis-split-hud">
+          {config.players.map((player,index) => (
+            <section key={player.id} className="tennis-pane" aria-label={t("Vista de ", "View for ")+player.name}>
+              <span className="tennis-pane-name"><i style={{background:player.color}}/>{player.name}</span>
+              {bounceMarker(index)}
+              {tennisResult(index)}
+            </section>
+          ))}
         </div>}
+        {config.sport === "tennis" && !splitCourt && bounceMarker(0)}
         {frame && !frame.tennis?.presentation && (
           <div className="game-scores">
             {frame.scores.map((s, i) => (
@@ -276,10 +303,7 @@ export function Match({
               : t("Preparando la pista…", "Setting up the arena…")}
           </span>
         )}
-        {config.sport === "tennis" && frame?.finished && !replay && <div className="tennis-result-card" role="status">
-          <strong>{tennisResultWon(frame,Math.max(0,local)) ? t("VICTORIA","VICTORY") : t("DERROTA","DEFEAT")}</strong>
-          <span>{frame.scores.slice(0,2).map(s=>s.value.split(" · ")[0]).join(" – ")}</span>
-        </div>}
+        {config.sport === "tennis" && !splitCourt && tennisResult(Math.max(0,local))}
         {replay && (
           <span className="replay-label">{t("Repetición", "Replay")}</span>
         )}

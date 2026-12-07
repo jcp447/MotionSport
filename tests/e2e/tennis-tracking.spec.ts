@@ -45,8 +45,9 @@ async function readPairingCode(page: Page) {
   return page.getByRole('textbox', { name: 'Código completo' }).inputValue()
 }
 
-async function pairPhone(consolePage: Page, phone: Page) {
+async function pairPhone(consolePage: Page, phone: Page, additional = false) {
   await consolePage.getByRole('button', { name: 'Vincular mando' }).click()
+  if (additional) await consolePage.getByRole('button', { name: 'Añadir mando' }).click()
   const invitation = await readPairingCode(consolePage)
   await phone.goto(consolePage.url().split('#')[0] + '#join=' + invitation)
   const answer = await readPairingCode(phone)
@@ -57,6 +58,68 @@ async function pairPhone(consolePage: Page, phone: Page) {
   await expect(consolePage.getByText('Mando vinculado', { exact: true })).toBeVisible()
   await consolePage.getByRole('button', { name: 'Volver a la consola' }).click()
 }
+
+test('two linked tennis phones share one point across separate cameras in both orientations', async ({ browser, page }) => {
+  test.setTimeout(120_000)
+  const first = await browser.newContext({viewport:{width:390,height:844}})
+  const second = await browser.newContext({viewport:{width:390,height:844}})
+  try {
+    const [ana,leo] = await Promise.all([first.newPage(),second.newPage()])
+    await page.setViewportSize({width:1060,height:720})
+    await page.goto('./')
+    await pairPhone(page,ana)
+    await pairPhone(page,leo,true)
+    await ana.getByLabel('Alias',{exact:true}).fill('Ana')
+    await leo.getByLabel('Alias',{exact:true}).fill('Leo')
+    await ana.getByRole('button',{name:'Solo táctil'}).click()
+    await leo.getByRole('button',{name:'Solo táctil'}).click()
+    await page.getByRole('button',{name:'Tenis',exact:true}).click()
+    await expect(page.locator('.lineup')).toContainText('Ana')
+    await expect(page.locator('.lineup')).toContainText('Leo')
+    await page.getByRole('button',{name:'Comenzar partida'}).click()
+
+    const arena = page.getByTestId('match-arena')
+    const left = page.getByRole('region',{name:'Vista de Ana'})
+    const right = page.getByRole('region',{name:'Vista de Leo'})
+    const board = page.getByTestId('tennis-scoreboard')
+    await expect(arena).toHaveAttribute('data-court-layout','columns')
+    await expect(left).toBeVisible()
+    await expect(right).toBeVisible()
+    await expect(board).toHaveCount(1)
+    await expect(arena.locator('canvas')).toHaveCount(1)
+    const canvas = arena.getByLabel('Escenario deportivo')
+    const viewport = () => canvas.evaluate((surface:HTMLCanvasElement) => {
+      const gl = surface.getContext('webgl2')!
+      const [x,y,width,height] = gl.getParameter(gl.VIEWPORT) as Int32Array
+      return {x,y,width,height,fullWidth:surface.width,fullHeight:surface.height}
+    })
+    const landscape = await viewport()
+    expect(landscape.x).toBeGreaterThan(0)
+    expect(landscape.x+landscape.width).toBe(landscape.fullWidth)
+    expect(landscape.height).toBe(landscape.fullHeight)
+
+    await page.setViewportSize({width:550,height:800})
+    await expect(arena).toHaveAttribute('data-court-layout','stacked')
+    const portrait = await viewport()
+    expect(portrait.x).toBe(0)
+    expect(portrait.width).toBe(portrait.fullWidth)
+    expect(Math.abs(portrait.height*2-portrait.fullHeight)).toBeLessThanOrEqual(1)
+
+    await canvas.evaluate((surface:HTMLCanvasElement) => {
+      surface.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
+    })
+    await expect(arena.locator('canvas[aria-hidden="true"]')).toBeVisible()
+    await expect(board).toBeVisible()
+    await ana.getByRole('button',{name:'Sacar',exact:true}).click()
+    await expect(board).toHaveAttribute('data-hidden','true')
+    await expect(left.getByText('2nd Bounce',{exact:true})).toBeVisible()
+    await expect(right.getByText('2nd Bounce',{exact:true})).toBeVisible()
+    await expect(page.getByTestId('tennis-points-0')).toHaveText('15')
+    await second.close()
+    await expect(arena).toHaveAttribute('data-court-layout','single',{timeout:25000})
+    await expect(page.getByTestId('tennis-points-0')).toHaveText('15')
+  } finally { await Promise.all([first.close(),second.close()]) }
+})
 
 async function quaternion(field: Locator) {
   const values = (await field.getAttribute('data-q'))?.split(',').map(Number)

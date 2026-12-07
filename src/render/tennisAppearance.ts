@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import type { Vec3 } from '../motion/types'
 
-export const tennisColors = { lime:'#e9fb67', coral:'#e85843', seam:'#fff4d8' } as const
+export const tennisColors = { lime:'#e9fb67', red:'#bd141a', seam:'#ffffff' } as const
 export const tennisBallRadius = .145
+export const tennisHandleTail = .045
+export const tennisSeatPitch = .89
 export type SunDirection = readonly [number, number, number]
 export const tennisSun = [-6, 11, 5] as const
 const daylight: readonly SunDirection[] = [
@@ -32,11 +34,11 @@ export function tennisCallPosition(ndcX: number, ndcY: number) {
 }
 
 const seamLatitude = (meridian: number) => .70*Math.cos(2*meridian + .4)
-const halfSeam = .045
+const halfSeam = .028
 
 export function tennisBallPanel(x: number, y: number, z: number) {
   const offset = Math.asin(THREE.MathUtils.clamp(z,-1,1)) - seamLatitude(Math.atan2(y,x))
-  return Math.abs(offset) <= halfSeam ? 'seam' : offset > 0 ? 'lime' : 'coral'
+  return Math.abs(offset) <= halfSeam ? 'seam' : offset > 0 ? 'lime' : 'red'
 }
 
 export function tennisBall(material: THREE.Material) {
@@ -45,11 +47,11 @@ export function tennisBall(material: THREE.Material) {
   const positions: number[] = [], normals: number[] = [], colors: number[] = []
   const uv: number[] = [], grain: number[] = [], indices: number[] = []
   const columns = 48
-  for (const [panel, rows] of [['coral',6],['seam',1],['lime',6]] as const) {
+  for (const [panel, rows] of [['red',6],['seam',1],['lime',6]] as const) {
     const start = positions.length/3, rgb = new THREE.Color(tennisColors[panel])
     for (let row=0; row<=rows; row++) for (let col=0; col<=columns; col++) {
       const lon = col/columns*Math.PI*2, seam = seamLatitude(lon)
-      const lo = panel === 'coral' ? -Math.PI/2 : seam+(panel === 'lime' ? halfSeam : -halfSeam)
+      const lo = panel === 'red' ? -Math.PI/2 : seam+(panel === 'lime' ? halfSeam : -halfSeam)
       const hi = panel === 'lime' ? Math.PI/2 : seam+(panel === 'seam' ? halfSeam : -halfSeam)
       const lat = THREE.MathUtils.lerp(lo,hi,row/rows)
       const x = Math.cos(lat)*Math.cos(lon), y = Math.cos(lat)*Math.sin(lon), z = Math.sin(lat)
