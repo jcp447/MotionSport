@@ -3,9 +3,9 @@
 ## Agarre y primer saque
 
 1. Conecta tablet y teléfono a la misma Wi-Fi, abre MotionSport en ambos y vincula el mando desde la tablet. En el teléfono selecciona tu mano dominante y pulsa **Activar sensores**.
-2. Mira hacia la tablet. Sujeta el móvil con la pantalla hacia ti y con su extremo superior apuntando hacia el lado de tu mano dominante, unos 30° por encima de la horizontal. Mantén esa postura un segundo hasta ver **Calibrado**. Esa es la posición de espera. Puedes volver a ella y pulsar **Recalibrar** durante el partido.
+2. Mira hacia la tablet. Coloca el móvil horizontal, pantalla hacia el techo y extremo superior hacia la consola. Mantén esa postura un segundo hasta ver **Calibrado**. Después levántalo y prepara tu golpe. Puedes volver a ella y pulsar **Recalibrar** durante el partido.
 3. Empieza una partida de tenis. Gira lentamente el teléfono sobre su eje largo. Las cuerdas deben abrirse y cerrarse aunque la pelota esté quieta. Haz esta comprobación antes del primer saque.
-4. Como sacador, pulsa **Lanzar la pelota** en el teléfono o levanta la raqueta. Cuando la pelota pase junto a las cuerdas, da un golpe corto hacia la pista. Si dejas caer la pelota sin tocarla, puedes repetir el lanzamiento. Sujeta el teléfono durante todo el movimiento.
+4. Como sacador, pulsa **Lanzar la pelota** en el teléfono o levanta la raqueta. Prepara la raqueta alta por detrás de la cabeza y extiende el brazo hacia arriba y delante para contactar en alto. Acompaña el golpe hacia abajo. Si dejas caer la pelota sin tocarla, puedes repetir el lanzamiento. Sujeta el teléfono durante todo el movimiento.
 5. En el peloteo, prepara la raqueta al lado del cuerpo que vas a usar. El personaje corre por ti. Acompaña la pelota hacia el otro campo cuando llegue a las cuerdas. Abre **Cómo dirigir los golpes** en el teléfono para consultar los gestos. **Solo táctil** cambia a los botones del mando.
 
 ## Colocar la devolución

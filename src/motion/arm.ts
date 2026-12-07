@@ -30,7 +30,9 @@ export function solveArm(pose: ArmInput, grip: Grip = TENNIS_RACKET): ArmPose {
   // Keep the hand ahead of the chest even when the head turns in for a backhand.
   const reach = direction.clone().multiplyScalar(.465).add(new Vector3(0, -.125, .235))
   if (pose.displacement) reach.add(pose.displacement)
-  reach.z = Math.max(.095, reach.z)
+  const overhead = Math.max(0, Math.min(1, (direction.y - .70) / .25))
+  reach.y += .10 * overhead
+  reach.z = Math.max(.095 - .28 * overhead, reach.z)
   const distance = Math.min(upperArm + forearm - .008, Math.max(.15, reach.length()))
   const axis = reach.normalize()
   const wrist = shoulder.clone().addScaledVector(axis, distance)

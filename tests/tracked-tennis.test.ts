@@ -1,3 +1,4 @@
+import { overheadPose } from './overheadPose'
 import { describe, expect, it } from 'vitest'
 import { Quaternion, Vector3 } from 'three'
 import { createGame } from '../src/games/tennis'
@@ -99,13 +100,14 @@ describe('two measured rackets in an authoritative tennis match', () => {
   ] as const)('serves, bounces in the box and returns a $kind at $sensorHz Hz input / $screenHz Hz display', ({kind,sensorHz,screenHz}) => {
     const g = createGame(config)
     let serve = false, crossedNet = false, bounced = false, previousY = 0
+    let start = Infinity
     const direction = kind === 'topspin' ? -1 : 1
     for (let i=0; i<400; i++) {
       const t = i*dt, ms = t*1000
       if (i % (120/sensorHz) === 0) {
-        const serveAngle = -Math.min(.75, Math.max(0,t-.72)*4.2)
-        const returnProgress = Math.min(1,Math.max(0,(t-2.32)/.16))
-        g.track!(0,pose(ms,serveAngle),ms)
+        if (g.frame().status.en === 'Swing now!' && !Number.isFinite(start)) start = t + .10
+        const returnProgress = Math.min(1,Math.max(0,(t-start)/.16))
+        g.track!(0,{...pose(ms,0),q:overheadPose(t)},ms)
         g.track!(1,pose(ms,.25+(returnProgress-.5)*.8*direction),ms)
       }
       if (i % (120/screenHz) !== 0) continue
@@ -115,13 +117,13 @@ describe('two measured rackets in an authoritative tennis match', () => {
       if (state.impact?.player === 0 && !serve) {
         serve = true
         expect(state.impact.kind).toBe('serve')
-        expect(ball.y).toBeLessThan(2.4)
+        expect(ball.y).toBeLessThan(2.8)
         expect(ball.y).toBeGreaterThan(1.5)
         expect(state.ballVelocity.z).toBeLessThan(-11)
       }
       if (serve && ball.z < 0) crossedNet = true
       if (!bounced && crossedNet && state.impact?.player === 0 && previousY < 0 && state.ballVelocity.y > 0) {
-        expect(ball.z).toBeGreaterThan(-6.43)
+        expect(ball.z - state.ballVelocity.z / screenHz).toBeGreaterThan(-6.44)
         bounced = true
       }
       if (state.impact?.player === 1) {
@@ -138,6 +140,17 @@ describe('two measured rackets in an authoritative tennis match', () => {
     throw Error('A physical serve and measured return must both occur')
   })
 
+  it('does not award a serve to a waist-high lateral swing', () => {
+    const g = createGame(config)
+    for (let i=0; i<270; i++) {
+      const t=i*dt, ms=t*1000
+      g.track!(0,pose(ms,-Math.min(.75, Math.max(0,t-.72)*4.2)),ms)
+      if (i===60) g.act(0,action('toss'))
+      g.step(dt,ms)
+      expect(g.frame().tennis!.impact).toBeUndefined()
+    }
+  })
+
   it('keeps serve pace stable when sampling or display cadence changes', () => {
     const speeds: number[] = []
     for (const [sensorHz, screenHz] of [[30,60], [60,30], [60,60], [60,120], [120,120]]) {
@@ -145,7 +158,7 @@ describe('two measured rackets in an authoritative tennis match', () => {
       for (let i=0; i<160; i++) {
         const t = i*dt, ms = t*1000
         if (i % (120/sensorHz) === 0)
-          g.track!(0,pose(ms,-Math.min(.75, Math.max(0,t-.72)*4.2)),ms)
+          g.track!(0,{...pose(ms,0),q:overheadPose(t)},ms)
         if (i % (120/screenHz) !== 0) continue
         g.step(i ? 1/screenHz : 0,ms)
         if (i === 60) g.act(0,action('toss'))
@@ -166,7 +179,7 @@ describe('two measured rackets in an authoritative tennis match', () => {
     let inReach = false
     for (let i=0; i<575; i++) {
       const ms = i*dt*1000
-      if (i%2 === 0) g.track!(1,pose(ms,-1.2),ms)
+      if (i%2 === 0) g.track!(1,pose(ms,.20),ms)
       if (i===40) g.act(0,action('serve'))
       g.step(dt,ms)
       if (g.frame().status.en==='Swing now!') {

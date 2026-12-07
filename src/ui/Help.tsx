@@ -32,8 +32,8 @@ export function Help({ lang }: { lang: Lang }) {
           Smartphone,
           t("Calibra y juega", "Calibrate and play"),
           t(
-            "Permite los sensores desde el mando. Para tenis, selecciona tu mano dominante. Sostén el móvil con la pantalla hacia ti y la parte superior hacia ese lado, unos 30° por encima de la horizontal. Espera a que indique «Calibrado». También puedes usar los controles táctiles del mando.",
-            "Allow sensors from the controller. For tennis, choose your playing hand. Hold the phone with the screen facing you and its top edge toward that side, about 30° above horizontal. Wait for “Calibrated”. The phone also has touch controls.",
+            "Permite los sensores desde el mando. Para tenis, selecciona tu mano dominante. Coloca el móvil horizontal, pantalla hacia el techo y extremo superior hacia la consola. Espera a que indique «Calibrado». También puedes usar los controles táctiles del mando.",
+            "Allow sensors from the controller. For tennis, choose your playing hand. Lay the phone flat, screen up, with the top edge toward the console. Wait for “Calibrated”. The phone also has touch controls.",
           ),
         ],
         [

@@ -1,3 +1,4 @@
+import { overheadPose } from './overheadPose'
 import { Quaternion, Vector3 } from 'three'
 import { expect, it } from 'vitest'
 import type { GameConfig } from '../src/core/types'
@@ -8,7 +9,7 @@ const config: GameConfig = {
   sport: 'tennis', mode: 'quick', difficulty: 'normal', doubles: false,
   players: ['Sol', 'Mar'].map(name => ({ id: name, name, color: '#ffffff' })),
 }
-const up = new Vector3(0, 1, 0), forward = new Vector3(0, 0, 1)
+const up = new Vector3(0, 1, 0)
 const hz = 60
 type Hand = MotionPose['hand']
 
@@ -19,9 +20,8 @@ function phone(player: number, hand: Hand, t: number, start: number, previous: Q
   const sweep = age < 0 ? 0 : age <= .20 ? age * 3.1 : .62 * Math.max(0, 1 - (age - .20) / .23)
   const q = new Quaternion().setFromAxisAngle(up, mirror * (-.22 + sweep))
   if (player === 0 && t < 1.25) {
-    const lift = -Math.min(.75, Math.max(0, t - .72) * 4.2)
-    const toss = new Quaternion().setFromAxisAngle(forward, mirror * lift)
-    q.slerpQuaternions(toss, q, Math.min(1, Math.max(0, (t - .95) / .30)))
+    const toss = overheadPose(t, mirror)
+    q.slerpQuaternions(toss, q, Math.min(1, Math.max(0, (t - 1.06) / .19)))
   }
   const delta = previous.clone().invert().multiply(q)
   const angle = 2 * Math.atan2(Math.hypot(delta.x, delta.y, delta.z), delta.w)

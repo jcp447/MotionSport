@@ -1,3 +1,5 @@
+import { stringsToPhone } from '../motion/grip'
+import { Quaternion } from 'three/src/math/Quaternion.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Action, SportId } from '../core/types'
 import { GripFusion, type ImuReading } from '../motion/fusion'
@@ -26,7 +28,7 @@ interface Tracking {
 
 export function useGestures(sport: SportId, hand: Hand, sensitivity: number, override: string | null, onAction: (action: Action) => void, tracking: Tracking) {
   const [engine] = useState(() => new GestureEngine())
-  const [fusion] = useState(() => new GripFusion())
+  const [fusion] = useState(() => new GripFusion(true))
   const [access, setAccess] = useState<Access>('off')
   const [telemetry, setTelemetry] = useState(emptyTelemetry)
   const [pose, setPose] = useState<MotionPose | null>(null)
@@ -117,7 +119,8 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
         metric.rotation = Math.hypot(omega.x, omega.y, omega.z) * 180 / Math.PI
         metric.acceleration = Math.hypot(a.x, a.y, a.z)
         // Inclination of the phone's screen relative to its neutral plane.
-        metric.tilt = Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (q.x * q.x + q.y * q.y)))) * 180 / Math.PI
+        const device = new Quaternion().copy(q).multiply(stringsToPhone(hand).invert())
+        metric.tilt = Math.acos(Math.max(-1, Math.min(1, 2 * (device.y * device.z - device.w * device.x)))) * 180 / Math.PI
       }
       display(reading.t, metric)
     }

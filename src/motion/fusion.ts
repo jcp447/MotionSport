@@ -2,7 +2,7 @@ import { Euler } from 'three/src/math/Euler.js'
 import { Quaternion } from 'three/src/math/Quaternion.js'
 import { Vector3 } from 'three/src/math/Vector3.js'
 import type { MotionPose, Vec3 } from './types'
-import { phoneToAthlete } from './grip'
+import { flatPhone, stringsToPhone, phoneToAthlete } from './grip'
 
 export interface ImuReading {
   t: number
@@ -40,6 +40,7 @@ function rotationVector(q: Quaternion, dt: number) {
 /** Relative strapdown attitude filter. The state lives in the physical neutral
  * phone basis until emission. UI autorotation never changes physical axes. */
 export class GripFusion {
+  constructor(private readonly flatCalibration = false) {}
   private relative = new Quaternion()
   private anchor: Quaternion | null = null
   private lastAttitude: Quaternion | null = null
@@ -97,7 +98,12 @@ export class GripFusion {
     const gravity = s.gravity ? vec(s.gravity) : null
     if (gravity && s.linear) gravity.sub(s.linear)
     if (!this.ready) {
-      if (size(s.linear) > 1.4 || rate.length() > .13 || measuredSpin.length() > .13 || (gravity && Math.abs(gravity.length() - 9.81) > 2)) {
+      // OS attitude supplies the screen-up sign independently of compass yaw.
+      // Without absolute attitude, use the gravity plane when available.
+      const level = observed ? 1 - 2*(observed.x**2 + observed.y**2)
+        : s.orientation ? Math.cos(s.orientation.beta*deg)*Math.cos(s.orientation.gamma*deg)
+        : gravity && gravity.lengthSq() > 1 ? gravity.z/gravity.length() : 1
+      if ((this.flatCalibration && level < Math.cos(12*deg)) || size(s.linear) > 1.4 || rate.length() > .13 || measuredSpin.length() > .13 || (gravity && Math.abs(gravity.length() - 9.81) > 2)) {
         this.quiet = this.count = this.gravityCount = 0
         this.bias.set(0, 0, 0)
         this.baseGravity.set(0, 0, 0)
@@ -150,14 +156,14 @@ export class GripFusion {
     let linear = new Vector3()
     if (s.linear) linear = vec(s.linear).applyQuaternion(this.relative)
     else if (s.gravity && this.baseGravity.lengthSq() > 1) linear = vec(s.gravity).applyQuaternion(this.relative).sub(this.baseGravity)
-    const mount = mounts[hand]
+    const mount = this.flatCalibration ? flatPhone : mounts[hand]
     this.acceleration.lerp(linear.applyQuaternion(mount), gain(55, dt))
     // Device X points right, Y toward its top and Z out of the screen.
     // Conjugation expresses that same relative rotation in athlete axes.
-    const q = mount.clone().multiply(this.relative).multiply(mount.clone().invert())
+    const q = mount.clone().multiply(this.relative).multiply(this.flatCalibration ? stringsToPhone(hand) : mount.clone().invert())
     return {
       q: { x: q.x, y: q.y, z: q.z, w: q.w },
-      omega: data(this.spin.clone().applyQuaternion(mount).clampLength(0, 45)),
+      omega: data(this.spin.clone().applyQuaternion(this.flatCalibration ? stringsToPhone(hand).invert() : mount).clampLength(0, 45)),
       acceleration: data(this.acceleration.clone().clampLength(0, 100)),
       time: s.t, epoch: this.epoch, hand
     }

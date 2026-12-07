@@ -1,3 +1,4 @@
+import { overheadPose } from './overheadPose'
 import { Quaternion, Vector3 } from 'three'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createGame } from '../src/games/tennis'
@@ -10,7 +11,7 @@ it('plays a measured serve and three returns against the normal solo CPU, then l
   vi.spyOn(Math, 'random').mockReturnValue(.5)
   const game = createGame({ sport: 'tennis', mode: 'quick', difficulty: 'normal', doubles: false,
     players: [{ id: 'phone', name: 'Ana', color: '#ffffff' }] })
-  const hz = 60, up = new Vector3(0, 1, 0), roll = new Vector3(0, 0, 1)
+  const hz = 60, up = new Vector3(0, 1, 0)
   const players: number[] = []
   let swingAt = -10, previousEvent = 0, previous = new Quaternion()
 
@@ -45,11 +46,10 @@ it('plays a measured serve and three returns against the normal solo CPU, then l
     const elapsed = time - swingAt
     const progress = elapsed < .20 ? elapsed / .20 : Math.max(0, 1 - (elapsed - .20) / .23)
     const prepare = Math.min(1, Math.max(0, (time - 1.6) * 2))
-    const tossSwing = -Math.min(.75, Math.max(0, time - .72) * 4.2) * Math.max(0, Math.min(1, (1.6 - time) / .4))
     // Return to the neutral grip after serving. Each forehand is a short
     // 36° arc at the same height, even after the CPU changes to a volley.
     const q = new Quaternion().setFromAxisAngle(up, (-.22 + .62 * progress) * prepare)
-      .multiply(new Quaternion().setFromAxisAngle(roll, tossSwing))
+      .premultiply(overheadPose(time).slerp(new Quaternion(), Math.min(1, Math.max(0, (time - 1.1) / .45))))
     const delta = previous.clone().invert().multiply(q)
     const axis = new Vector3(delta.x, delta.y, delta.z)
     const omega = axis.clone().normalize().multiplyScalar(2 * Math.atan2(axis.length(), delta.w) * hz)

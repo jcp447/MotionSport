@@ -1,5 +1,11 @@
 # Informe de validación
 
+## Preparación, calibración horizontal y saque alto
+
+El ensayo de colocación incluye tres líneas de saque desde ambos extremos de pista, con receptores zurdos y diestros. Cada receptor juega derechas y cambia la preparación a revés después de la salida de la pelota. Con la misma reacción al aviso y cinco variaciones temporales entre −40 y +40 ms, entraron 60/60 derechas y 60/60 reveses sintéticos. El motor mueve los pies con velocidad y aceleración limitadas. La regresión incluye cambios de preparación demasiado tardíos, temblores y movimientos después del paso de la pelota.
+
+Las pruebas de calibración parten de dos rumbos diferentes, rechazan una postura vertical y verifican los ejes de la cara y el mango con siete orientaciones de golpe o espera. El saque usa un lanzamiento vertical y contacto alto tras una preparación hacia atrás. La prueba de saque compara cadencias de captura y pantalla entre 30 y 120 Hz, y comprueba el rechazo del antiguo movimiento lateral bajo. Se conservan las pruebas de remate, efectos, rebotes y dirección. El funcionamiento físico se debe contrastar con teléfono y consola reales.
+
 ## Devoluciones de tenis
 
 Se repitieron 132 jugadas en la tablet simulada con la versión publicada anterior (`954955c`) y el motor de esta entrega. Cada jugada usa la API normal de la partida. El sacador usa el control táctil para repetir exactamente el mismo envío y el receptor envía poses con su reloj de captura. Se cuentan devoluciones después de un bote legal cuyo vector de salida apunta hacia el campo contrario.
