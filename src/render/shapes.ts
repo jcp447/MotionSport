@@ -66,8 +66,13 @@ export class Shapes {
     this.add(new THREE.IcosahedronGeometry(1, detail), color, position, scale)
   }
 
-  spectatorHead(position: Point, skin: Paint, hair: Paint) {
-    this.add(new THREE.IcosahedronGeometry(1,0),skin,position,[.129,.149,.124])
+  card(position: Point, size: [number, number], color: Paint) {
+    this.add(new THREE.PlaneGeometry(1,1),color,position,[...size,1])
+  }
+
+  spectatorHead(position: Point, skin: Paint, hair: Paint, distant = false) {
+    const shape = distant ? new THREE.CircleGeometry(1,7) : new THREE.IcosahedronGeometry(1,0)
+    this.add(shape,skin,position,[.129,.149,.124])
     const mesh = this.parts[this.parts.length-1]
     const positions = mesh.getAttribute('position'), colors = mesh.getAttribute('color')
     const tint = new THREE.Color(hair)

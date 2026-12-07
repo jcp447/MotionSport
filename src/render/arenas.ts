@@ -98,10 +98,13 @@ function tennisBowl(s: Shapes, crowd: Shapes) {
         if ((n+3)%14<=1 || random()<.12) continue
         const col = ((n+.5)/seats-.5)*wide + (random()-.5)*.11
         const rise = .33+random()*.12
+        const shirt = shirts[Math.floor(random()*shirts.length)]
+        const distant = j >= 3
         fans.finish = 'fabric'
-        fans.box([col,y+rise*.42,-depth-.12],[.34,rise,.23],shirts[Math.floor(random()*shirts.length)])
+        if (distant) fans.card([col,y+rise*.42,-depth-.01],[.34,rise],shirt)
+        else fans.box([col,y+rise*.42,-depth-.12],[.34,rise,.23],shirt)
         fans.finish = 'skin'
-        fans.spectatorHead([col,y+rise+.12,-depth-.14],tones[Math.floor(random()*tones.length)],hair[Math.floor(random()*hair.length)])
+        fans.spectatorHead([col,y+rise+.12,-depth-.14],tones[Math.floor(random()*tones.length)],hair[Math.floor(random()*hair.length)],distant)
       }
     }
     section.box([0,6.27,-7.16],[wide+.58,.18,.24],rail)
