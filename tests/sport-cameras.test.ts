@@ -1,3 +1,4 @@
+import { PerspectiveCamera, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import type { GameConfig, GameEngine, SportId } from '../src/core/types'
 import { createGame as golf } from '../src/games/golf'
@@ -59,4 +60,30 @@ describe('sport mechanics and camera phases', () => {
     expect(view.eye).not.toEqual(view.target)
     expect(view.fov).toBeGreaterThan(30)
   })
+})
+
+
+it.each([.80, 1.33, 1.90])('frames each tennis end and deep balls behind the focused player at aspect %s', aspect => {
+  for (const sign of [-1,1]) {
+    const game = golf({...config,sport:'golf'}).frame()
+    game.entities = [
+      {id:'p0',kind:'player',x:0,y:0,z:8,yaw:Math.PI},
+      {id:'p1',kind:'player',x:0,y:0,z:-8,yaw:0},
+    ]
+    const focus = sign === 1 ? 'p0' : 'p1'
+    const player = game.entities.find(e=>e.id===focus)!
+    for (const [px,pz,bx,by,bz] of [[0,12,0,1.4,11.8],[5.5,12,-4,4,-3],[5.5,4,-4,1,13],[-5.5,13,6,1,12],[0,2,0,4,-1]]) {
+      Object.assign(player,{x:px*sign,z:pz*sign})
+      game.entities[2] = {id:'ball',kind:'ball',x:bx*sign,y:by,z:bz*sign}
+      const shot = cameraShot('tennis',game,aspect,11.885,focus)
+      expect(Math.sign(shot.eye[2])).toBe(sign)
+      expect(shot.eye[1]).toBeLessThan(12)
+      const cam = new PerspectiveCamera(shot.fov,aspect,.1,180)
+      cam.position.set(...shot.eye); cam.lookAt(...shot.target); cam.updateMatrixWorld()
+      for (const p of [[player.x,0,player.z],[player.x,1.9,player.z],[bx*sign,by,bz*sign],[-5.48,0,-11.885*sign],[5.48,0,-11.885*sign]]) {
+        const projected = new Vector3(...p).project(cam)
+        expect(Math.max(Math.abs(projected.x),Math.abs(projected.y))).toBeLessThan(1)
+      }
+    }
+  }
 })

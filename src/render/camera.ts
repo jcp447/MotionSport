@@ -5,14 +5,28 @@ interface CameraShot { eye: Position; target: Position; fov: number }
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
 
 /** Positions and lens angles are authored for MotionSport's own stage dimensions. */
-export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, depth: number): CameraShot {
+export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, depth: number, focus = 'p0'): CameraShot {
   const b = frame.entities.find(e => e.id === 'ball')
   const x = b?.x ?? 0, y = b?.y ?? 0, z = b?.z ?? 0
   const portrait = Math.max(0, 1.45 - aspect)
   switch (sport) {
     case 'tennis': {
-      const pan = clamp(x * .20, -1.05, 1.05)
-      return { eye: [1.5 + pan, 13.65 + portrait * 5, 24 + portrait * 5], target: [pan * .74, .55, 1.25 + clamp(z * .10, -1.25, 1.1)], fov: 43 + portrait * 9 }
+      const player = frame.entities.find(e => e.id === focus)
+        ?? frame.entities.find(e => e.kind === 'player')
+      // Keep the chosen end of the court across changes of possession.
+      const side = player?.yaw === 0 || (player?.yaw === undefined && (player?.z ?? 0) < 0) ? -1 : 1
+      const px = player?.x ?? 0, pz = side * (player?.z ?? depth)
+      const deepBall = clamp((z * side - pz - 1) / 8, 0, 1)
+      const pan = clamp(px * (.75 - .17*deepBall) + x * (.25 + .17*deepBall), -5.8, 5.8)
+      const tight = clamp((1.70 - aspect) / .95, 0, 1)
+      const highBall = clamp(y - 2, 0, 5)
+      const eyeZ = Math.max(15.6, pz + 8.5, z * side + 8.5) + tight * 4.5
+      return {
+        eye: [pan, 6.05 + tight * 3.2 + highBall * .23, eyeZ * side],
+        target: [clamp(px * (.31 - .08*deepBall) + x * (.24 + .12*deepBall), -3.2, 3.2), .70 + highBall * .36,
+          side * clamp(pz - 8.9 + z * side * (.12 + .2*deepBall), -6.5, 4.5)],
+        fov: 47 + tight * 11 + highBall * .65,
+      }
     }
     case 'bowling': {
       const progress = clamp((9 - z) / 18, 0, 1)

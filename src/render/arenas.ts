@@ -1,8 +1,10 @@
+import type { Vec3 } from '../motion/types'
 import type { SportId } from '../core/types'
+import { netEnd, netTop, tennisPaint, tennisFrame } from './tennisAppearance'
 import { Shapes, seeded } from './shapes'
 
 export const arenas = {
-  tennis: { width: 5.485, depth: 11.885, sky: '#c4e7df', court: '#c87c54', under: '#80a998', net: 0.914 },
+  tennis: { width: 5.485, depth: 11.885, sky: '#c4e7df', court: tennisPaint, under: '#80a998', net: 0.914 },
   badminton: { width: 3.05, depth: 6.7, sky: '#cce4d8', court: '#419381', under: '#75b3a5', net: 1.55 },
   pingpong: { width: 2, depth: 3.5, sky: '#cce5db', court: '#3e8099', under: '#dca978', net: 0.48 },
   volleyball: { width: 4.5, depth: 9, sky: '#bce6ed', court: '#f0d195', under: '#e4c185', net: 2.43 },
@@ -46,6 +48,27 @@ function net(s: Shapes, w: number, h: number, y: number, fabric: string, bottom:
   s.box([0, y + h, 0], [2 * end, .066, .047], white)
 }
 
+export function tennisNet(s: Shapes) {
+  const netColor = '#395453'
+  for (const x of [-netEnd, netEnd]) {
+    const top = netTop(x)
+    s.cylinder([x,top/2,0],.065,.078,top,ink)
+    s.orb([x,top,0],[.075,.055,.075],lime,8)
+  }
+  for (let x = -netEnd+.16; x < netEnd; x += .26) {
+    const top = netTop(x)
+    s.segment([x,.07,0],[x,top,0],.008,netColor,.008,4)
+  }
+  for (const side of [-1,1]) {
+    const edge = side*netEnd
+    for (let i=1; i<=4; i++) {
+      const t = i/5
+      s.segment([0,netTop(0)*t,0],[edge,netTop(edge)*t,0],.009,netColor,.009,4)
+    }
+    s.segment([0,netTop(0),0],[edge,netTop(edge),0],.033,white,.033,6)
+  }
+}
+
 function trees(s: Shapes, x: number, z: number, height: number, conifer: boolean, shade: number) {
   s.cylinder([x, height * .22, z], height * .045, height * .065, height * .45, bark, 7)
   const hues = ['#7baa79', '#538b77', '#8cae75', '#669e86']
@@ -58,7 +81,7 @@ function trees(s: Shapes, x: number, z: number, height: number, conifer: boolean
   }
 }
 
-function landscape(s: Shapes, sport: SportId) {
+function landscape(s: Shapes, sport: SportId, shadowTrees: Vec3[]) {
   const random = seeded(7321)
   s.box([0, -.62, 1], [155, 1, 150], arenas[sport].under)
   for (let i = 0; i < 13; i++) {
@@ -71,7 +94,9 @@ function landscape(s: Shapes, sport: SportId) {
   }
   for (const side of [-1, 1]) {
     for (let i = 0; i < 7; i++) {
-      trees(s, side * (13 + random() * 7), -16 + i * 4, 3.3 + random() * 3, i % 2 === 0, i % 4)
+      const x = side * (13 + random() * 7), z = -16 + i*4, height = 3.3 + random()*3
+      trees(s,x,z,height,i % 2 === 0,i % 4)
+      if (sport === 'tennis') shadowTrees.push({x,y:height*.65,z})
     }
   }
   for (let i = 0; i < 6; i++) {
@@ -92,9 +117,9 @@ function clubBoard(s: Shapes, x: number, z: number, width: number) {
   }
 }
 
-function stands(s: Shapes, people: Shapes, x: number, z: number, count: number) {
+function stands(s: Shapes, people: Shapes, x: number, z: number, count: number, tennis = false) {
   const rand = seeded(1338 + count)
-  const shirts = [lime, '#5797a3', '#f39b78', '#d4dfca', '#365e67', '#e3b25a']
+  const shirts = tennis ? ['#a7c7a2','#578b87','#c7977d','#cbd4b2','#537b83','#d6ae6e'] : [lime, '#5797a3', '#f39b78', '#d4dfca', '#365e67', '#e3b25a']
   const skin = ['#d39b70', '#a16b4e', '#e6b897', '#895c46']
   const width = count * .86
   for (let row = 0; row < 3; row++) {
@@ -128,8 +153,9 @@ function court(s: Shapes, sport: 'tennis' | 'badminton' | 'pingpong' | 'volleyba
     stripe(s, 0, -d, 0, d, white, y + .014, .04)
   } else {
     const margin = sport === 'tennis' ? 1.8 : 1.4
-    s.box([0, -.075, 0], [w * 2 + 2 * margin, .15, d * 2 + 2 * margin], color)
+    s.box([0, -.075, 0], [w * 2 + 2 * margin, .15, d * 2 + 2 * margin], sport === 'tennis' ? tennisFrame : color)
     if (sport === 'tennis') {
+      s.box([0,-.013,0],[w*2,.03,d*2],color)
       for (const side of [-1, 1]) {
         stripe(s, side * 4.115, -d, side * 4.115, d)
         stripe(s, -4.115, side * 6.4, 4.115, side * 6.4)
@@ -154,7 +180,7 @@ function court(s: Shapes, sport: 'tennis' | 'badminton' | 'pingpong' | 'volleyba
     }
   }
   rectangle(s, w, d, white, y + .019, table ? .046 : .075)
-  net(s, w, h, y, sport === 'volleyball' ? '#b5a87b' : '#5a7770', sport === 'volleyball' ? 1.4 : sport === 'badminton' ? .86 : .045)
+  if (sport !== 'tennis') net(s, w, h, y, sport === 'volleyball' ? '#b5a87b' : '#5a7770', sport === 'volleyball' ? 1.4 : sport === 'badminton' ? .86 : .045)
 }
 
 function boxing(s: Shapes) {
@@ -254,10 +280,13 @@ function baseball(s: Shapes) {
 export function buildArena(sport: SportId) {
   const scenery = new Shapes()
   const crowd = new Shapes()
+  const shadowTrees: Vec3[] = []
+  const courtNet = sport === 'tennis' ? new Shapes() : undefined
+  if (courtNet) tennisNet(courtNet)
   if (sport === 'bowling') {
     bowling(scenery)
   } else {
-    landscape(scenery, sport)
+    landscape(scenery, sport, shadowTrees)
     switch (sport) {
       case 'boxing': boxing(scenery); break
       case 'golf': golf(scenery); break
@@ -267,9 +296,16 @@ export function buildArena(sport: SportId) {
     if (sport !== 'golf') {
       const z = -arenas[sport].depth - (sport === 'baseball' ? 7 : 3.2)
       const seats = sport === 'tennis' || sport === 'baseball' ? 10 : 8
-      stands(scenery, crowd, -seats * .45 - .6, z, seats)
-      stands(scenery, crowd, seats * .45 + .6, z, seats)
+      stands(scenery, crowd, -seats * .45 - .6, z, seats, sport === 'tennis')
+      stands(scenery, crowd, seats * .45 + .6, z, seats, sport === 'tennis')
+      if (sport === 'tennis') {
+        // A smaller stand behind the opposite baseline supports the reverse view.
+        const back = new Shapes(), fans = new Shapes()
+        stands(back,fans,0,z,9,true)
+        scenery.append(back,Math.PI)
+        crowd.append(fans,Math.PI)
+      }
     }
   }
-  return { scenery, crowd }
+  return { scenery, crowd, courtNet, shadowTrees }
 }

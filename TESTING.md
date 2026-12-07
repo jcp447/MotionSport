@@ -1,5 +1,11 @@
 # Informe de validación
 
+## Presentación de la pista de tenis
+
+Las pruebas proyectan la cabeza y los pies del jugador, la pelota y la línea de fondo rival en ambos sentidos de la pista y con proporciones de pantalla de 0,80, 1,33 y 1,90. Incluyen una pelota profunda detrás de un jugador que ha subido a la red. La prueba de animación verifica que un pie permanezca apoyado en la misma coordenada de pista durante pasos laterales, cambios de sentido y una frenada. También se comprueba que la mano y las cuerdas dibujadas coincidan con el gesto medido para ambas manos dominantes y que el color visible de la pelota cambie al girar.
+
+La pista proyecta las sombras hacia el suelo con la dirección de la luz principal. La malla de sombra de la red es estática y las sombras suaves de los objetos se dibujan en una sola llamada agrupada. El modo Canvas usa el mismo encuadre y aplica la proyección a la pelota, jugadores, raquetas y red. Queda por comprobar en los dispositivos físicos la lectura de los golpes con mucho efecto, la comodidad de la cámara, la naturalidad de los apoyos y el rendimiento y la latencia de mano a pantalla.
+
 ## Preparación, calibración horizontal y saque alto
 
 El ensayo de colocación incluye tres líneas de saque desde ambos extremos de pista, con receptores zurdos y diestros. Cada receptor juega derechas y cambia la preparación a revés después de la salida de la pelota. Con la misma reacción al aviso y cinco variaciones temporales entre −40 y +40 ms, entraron 60/60 derechas y 60/60 reveses sintéticos. El motor mueve los pies con velocidad y aceleración limitadas. La regresión incluye cambios de preparación demasiado tardíos, temblores y movimientos después del paso de la pelota.

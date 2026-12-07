@@ -77,6 +77,7 @@ export function Match({
         canvas.current!,
         config.sport,
         low ? "low" : "auto",
+        "p" + Math.max(0, config.players.findIndex(player => player.id === "local")),
       );
       let previous = performance.now(),
         elapsed = 0,
