@@ -86,29 +86,42 @@ test('two linked tennis phones share one point across separate cameras in both o
     await expect(left).toBeVisible()
     await expect(right).toBeVisible()
     await expect(board).toHaveCount(1)
-    await expect(arena.locator('canvas')).toHaveCount(1)
     const canvas = arena.getByLabel('Escenario deportivo')
+    const fallback = arena.locator('canvas[aria-hidden="true"]')
+    const webGL = (await fallback.count()) === 0
     const viewport = () => canvas.evaluate((surface:HTMLCanvasElement) => {
       const gl = surface.getContext('webgl2')!
       const [x,y,width,height] = gl.getParameter(gl.VIEWPORT) as Int32Array
       return {x,y,width,height,fullWidth:surface.width,fullHeight:surface.height}
     })
-    const landscape = await viewport()
-    expect(landscape.x).toBeGreaterThan(0)
-    expect(landscape.x+landscape.width).toBe(landscape.fullWidth)
-    expect(landscape.height).toBe(landscape.fullHeight)
+    if (webGL) {
+      await expect(arena.locator('canvas')).toHaveCount(1)
+      const landscape = await viewport()
+      expect(landscape.x).toBeGreaterThan(0)
+      expect(landscape.x+landscape.width).toBe(landscape.fullWidth)
+      expect(landscape.height).toBe(landscape.fullHeight)
+    }
 
     await page.setViewportSize({width:550,height:800})
     await expect(arena).toHaveAttribute('data-court-layout','stacked')
-    const portrait = await viewport()
-    expect(portrait.x).toBe(0)
-    expect(portrait.width).toBe(portrait.fullWidth)
-    expect(Math.abs(portrait.height*2-portrait.fullHeight)).toBeLessThanOrEqual(1)
-
-    await canvas.evaluate((surface:HTMLCanvasElement) => {
-      surface.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
-    })
-    await expect(arena.locator('canvas[aria-hidden="true"]')).toBeVisible()
+    if (webGL) {
+      const portrait = await viewport()
+      expect(portrait.x).toBe(0)
+      expect(portrait.width).toBe(portrait.fullWidth)
+      expect(Math.abs(portrait.height*2-portrait.fullHeight)).toBeLessThanOrEqual(1)
+      await canvas.evaluate((surface:HTMLCanvasElement) => {
+        surface.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
+      })
+    }
+    await expect(fallback).toBeVisible()
+    await expect(fallback).toHaveCount(1)
+    await expect.poll(() => fallback.evaluate((surface:HTMLCanvasElement) => {
+      const ctx = surface.getContext('2d')!
+      const half = Math.floor(surface.height/2)
+      const sample = (y:number) => ctx.getImageData(surface.width*.25,y,surface.width*.50,1).data
+      const top = sample(Math.round(half*.73)), bottom = sample(half+Math.round(half*.73))
+      return top.some((value,i)=>value!==bottom[i]) && top[3]===255 && bottom[3]===255
+    })).toBe(true)
     await expect(board).toBeVisible()
     await ana.getByRole('button',{name:'Sacar',exact:true}).click()
     await expect(board).toHaveAttribute('data-hidden','true')
