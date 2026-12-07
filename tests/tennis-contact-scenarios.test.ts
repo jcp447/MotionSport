@@ -10,7 +10,7 @@ const config: GameConfig = {
 }
 const dt = 1 / 60
 type Hand = MotionPose['hand']
-type Trace = 'preparedBackhand' | 'swing' | 'opposite' | 'still' | 'tremor' | 'shake'
+type Trace = 'preparedForehand' | 'preparedBackhand' | 'swing' | 'opposite' | 'still' | 'tremor' | 'shake'
 const up = new Vector3(0, 1, 0), forward = new Vector3(0, 0, 1)
 
 function feed(match: GameEngine, server: number, aim: number) {
@@ -45,7 +45,7 @@ function repeatReturn(server: number, hand: Hand, aim: number, offset: number, t
   for (let i = 0; i < 180; i++) {
     const t = i * dt, ms = clock + t * 1000
     // A compact 54° forward arc taking 260ms. For the wrong-side control
-    // the receiver changes to the other side long before the ball arrives.
+    // the receiver changes sides too late for the feet to adjust.
     let angle = -.32 + .95 * progress(t, trigger + offset, .26)
     if (trace === 'preparedBackhand') angle = -.32 + Math.PI * progress(t, .55, .35) - .95 * progress(t, trigger + offset, .26)
     if (trace === 'opposite') angle += Math.PI * progress(t, trigger - .25, .16)
@@ -70,8 +70,8 @@ function repeatReturn(server: number, hand: Hand, aim: number, offset: number, t
     if (incoming && crossed && previousVertical < 0 && state.ballVelocity.y > 0) bounced = true
     previousVertical = state.ballVelocity.y
     // Estimate a reference time from the incoming ball alone, identical on both builds.
-    if (trace === 'preparedBackhand' && !Number.isFinite(trigger) && frame.status.en === 'Swing now!') trigger = t + .085
-    if (trace !== 'preparedBackhand' && !Number.isFinite(trigger) && -end * ball.z > 6.45)
+    if (trace.startsWith('prepared') && !Number.isFinite(trigger) && frame.status.en === 'Swing now!') trigger = t + .085
+    if (!trace.startsWith('prepared') && !Number.isFinite(trigger) && -end * ball.z > 6.45)
       trigger = t + (8.6 + end * ball.z) / Math.abs(state.ballVelocity.z)
     const returned = state.impact?.player === receiver
     if (returned || frame.event?.kind === 'score' || frame.event?.kind === 'miss') {
@@ -91,9 +91,11 @@ describe.each([0, 1])('receiving serves from court end %i', server => {
       for (const aim of aims) for (const delay of offsets)
         expect(repeatReturn(server, hand, aim, delay, 'swing'), `aim ${aim}, onset offset ${delay}s`).toBe(true)
     })
-    it('can change to a backhand preparation after the opponent hits', () => {
-      for (const aim of aims)
-        expect(repeatReturn(server, hand, aim, 0, 'preparedBackhand'), 'prepared backhand, aim ' + aim).toBe(true)
+    it('returns with either preparation and the same reaction time', () => {
+      for (const aim of aims) for (const delay of [-.04,-.02,0,.02,.04]) {
+        for (const style of ['preparedForehand','preparedBackhand'] as const)
+          expect(repeatReturn(server, hand, aim, delay, style), style + ', aim ' + aim + ', delay ' + delay).toBe(true)
+      }
     })
     it('can return with irregular packet arrival', () => {
       for (const aim of aims)

@@ -101,7 +101,8 @@ export class GripFusion {
       // OS attitude supplies the screen-up sign independently of compass yaw.
       // Without absolute attitude, use the gravity plane when available.
       const level = observed ? 1 - 2*(observed.x**2 + observed.y**2)
-        : gravity && gravity.lengthSq() > 1 ? Math.abs(gravity.z)/gravity.length() : 1
+        : s.orientation ? Math.cos(s.orientation.beta*deg)*Math.cos(s.orientation.gamma*deg)
+        : gravity && gravity.lengthSq() > 1 ? gravity.z/gravity.length() : 1
       if ((this.flatCalibration && level < Math.cos(12*deg)) || size(s.linear) > 1.4 || rate.length() > .13 || measuredSpin.length() > .13 || (gravity && Math.abs(gravity.length() - 9.81) > 2)) {
         this.quiet = this.count = this.gravityCount = 0
         this.bias.set(0, 0, 0)
