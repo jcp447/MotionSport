@@ -5,7 +5,8 @@ import { arenas, buildArena } from "./arenas";
 import { FlatView } from "./flat";
 import { cameraShot } from "./camera";
 import { contactColors, drawContactOverlay, type ContactLayer } from "./tennisContactOverlay";
-import { TennisShadows, netEnd, tennisNetShadow, tennisSun } from "./tennisAppearance";
+import { TennisShadows, netEnd, tennisCallPosition, tennisNetShadow, tennisSun, nextTennisSun } from "./tennisAppearance";
+import { tennisMaterial } from "./tennisMaterials";
 import type { Vec3 } from "../motion/types";
 
 class TennisTrace extends THREE.Group {
@@ -89,6 +90,7 @@ export class Renderer {
   private objects = new Map<string, THREE.Object3D>();
   private crowd?: THREE.Mesh;
   private trace?: TennisTrace;
+  private tennisTile?: THREE.DataTexture;
   private tennisShadows?: TennisShadows;
   private tennisNetShadow?: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private environmentShadows: Vec3[] = [];
@@ -109,6 +111,7 @@ export class Renderer {
     private sport: SportId,
     private quality: "auto" | "low",
     private focus = "p0",
+    private sunDirection = sport === "tennis" ? nextTennisSun() : tennisSun,
   ) {
     try {
       this.view = new THREE.WebGLRenderer({
@@ -116,13 +119,14 @@ export class Renderer {
         antialias: quality === "auto",
         powerPreference: "low-power",
       });
+      if (sport === "tennis") this.tennisTile = tennisMaterial(this.material);
       this.view.outputColorSpace = THREE.SRGBColorSpace;
       const { sky, depth } = arenas[sport];
       this.scene.background = new THREE.Color(sky);
       this.scene.fog = new THREE.Fog(sky, depth * 3 + 12, depth * 6 + 28);
       this.scene.add(new THREE.HemisphereLight("#fff8e4", "#567c6b", 2.1));
       const sun = new THREE.DirectionalLight("#fff3cf", 2.0);
-      sun.position.set(...tennisSun);
+      sun.position.set(...this.sunDirection);
       this.scene.add(sun);
       const { scenery, crowd, courtNet, shadowTrees } = buildArena(sport);
       this.crowd = crowd.mesh(this.material);
@@ -130,13 +134,13 @@ export class Renderer {
       if (courtNet) {
         const netMesh = courtNet.mesh(this.material);
         const vertices: number[] = [];
-        tennisNetShadow((a,b) => vertices.push(a.x,a.y,a.z,b.x,b.y,b.z));
+        tennisNetShadow((a,b) => vertices.push(a.x,a.y,a.z,b.x,b.y,b.z), this.sunDirection);
         const geometry = new THREE.BufferGeometry().setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
         this.tennisNetShadow = new THREE.LineSegments(geometry,
           new THREE.LineBasicMaterial({color:"#362e27", transparent:true, opacity:.28, depthWrite:false}));
         this.scene.add(netMesh,this.tennisNetShadow);
         this.environmentShadows = shadowTrees;
-        this.tennisShadows = new TennisShadows();
+        this.tennisShadows = new TennisShadows(this.sunDirection);
         this.scene.add(this.tennisShadows);
       }
       this.ratio = Math.min(
@@ -163,7 +167,7 @@ export class Renderer {
       height: "100%",
     });
     this.canvas.after(this.fallback);
-    this.flat = new FlatView(this.fallback, this.sport, this.focus);
+    this.flat = new FlatView(this.fallback, this.sport, this.focus, this.sunDirection);
   }
   render(frame: GameFrame, dt: number, diagnostics = false) {
     this.time += dt;
@@ -277,6 +281,13 @@ export class Renderer {
     } else if (this.trace) this.trace.visible = false;
     view.render(this.scene, this.camera);
   }
+  tennisPoint(p: Vec3) {
+    if (this.flat) return this.flat.tennisPoint(p);
+    if (!this.cameraReady) return;
+    this.cameraVector.copy(p).project(this.camera);
+    return tennisCallPosition(this.cameraVector.x, this.cameraVector.y);
+  }
+
   dispose() {
     this.destroyed = true;
     this.canvas.removeEventListener("webglcontextlost", this.lost);
@@ -288,6 +299,7 @@ export class Renderer {
     this.tennisNetShadow?.material.dispose();
     this.tennisShadows?.material.dispose();
     this.tennisShadows?.dispose();
+    this.tennisTile?.dispose();
     this.material.dispose();
     this.view?.dispose();
     this.fallback?.remove();

@@ -2,7 +2,7 @@ import { Vector3 } from 'three'
 import type { Action, Entity, GameConfig, GameEngine, GameFrame, LocalText } from '../core/types'
 import { solveArm, TENNIS_RACKET } from '../motion/arm'
 import { PoseTimeline } from '../motion/timeline'
-import type { MotionPose, TennisCollision, TennisTelemetry, Vec3 } from '../motion/types'
+import type { MotionPose, TennisCollision, TennisPresentation, TennisTelemetry, Vec3 } from '../motion/types'
 import { opposite, TennisScore, type Side } from './tennisScore'
 import { aimFlight, ballRadius, bounce, closestOnStrings, fly, launchMeasuredShot, minimumDriveTime, makeBall, readStroke, sweepStrings, worldRacket, xyz,
   type PhysicalShot, type RacketFrame, type StringContact, type StrokeKind } from './tennisPhysics'
@@ -50,6 +50,7 @@ export function createGame(config: GameConfig): GameEngine {
   let intercept: Vector3 | null = null
   let nearestMiss: TennisCollision['miss'], lastMiss: TennisCollision['miss']
   let flightAge = 0
+  let bounceCall: TennisPresentation['bounceCall']
   const emit = (kind: NonNullable<GameFrame['event']>['kind']) => { event = { id: (event?.id ?? 0) + 1, kind } }
   const scatter = () => Math.random() * 2 - 1
   const nextSide = () => opposite(sideOf(hitter))
@@ -57,6 +58,7 @@ export function createGame(config: GameConfig): GameEngine {
   function ready() {
     lastOverheadPreparation = -Infinity
     phase = 'ready'
+    bounceCall = undefined
     timer = 0
     pending = null
     hitter = score.server(count)
@@ -323,11 +325,14 @@ export function createGame(config: GameConfig): GameEngine {
   }
 
   function ground() {
+    function markBounce(kind: NonNullable<TennisPresentation['bounceCall']>['kind']) {
+      bounceCall = { kind, at: {x:pos.x, y:0, z:pos.z} }
+    }
     const localZ = pos.z*signOf(nextSide())
     if (bounces === 0) {
       if (serveInFlight) {
         const boxSign = signOf(sideOf(hitter)) * (score.pointNumber % 2 === 0 ? 1 : -1)
-        if (localZ <= 0 || localZ > serviceLine+.033 || Math.abs(pos.x) > 4.148 || pos.x*boxSign > .033) { fault(); return }
+        if (localZ <= 0 || localZ > serviceLine+.033 || Math.abs(pos.x) > 4.148 || pos.x*boxSign > .033) { markBounce('out'); fault(); return }
         if (netTouch) {
           phase = 'between'
           cue = text('Let · Repite el saque', 'Let · Serve again')
@@ -335,10 +340,15 @@ export function createGame(config: GameConfig): GameEngine {
           return
         }
       } else if (localZ <= 0 || localZ > halfLength+.033 || Math.abs(pos.x) > width+.033) {
+        markBounce('out')
         point(nextSide(), text('Fuera', 'Out'))
         return
       }
-    } else { point(sideOf(hitter), text('Segundo bote', 'Double bounce')); return }
+    } else {
+      markBounce('doubleBounce')
+      point(sideOf(hitter), text('Segundo bote', 'Double bounce'))
+      return
+    }
     bounces++
     flightAge = 0
     bounce(ball)
@@ -547,7 +557,14 @@ export function createGame(config: GameConfig): GameEngine {
         entities:[...players,{id:'ball',kind:'ball',...xyz(pos),rotation:{x,y,z,w}}],
         scores:([0,1] as Side[]).map(side=>({label:teamName(side),value:score.games[side]+' · '+score.label(side)})),
         activePlayer:human(active)?active:-1, status,hint,finished:phase==='finished',event,
-        tennis:{ ballVelocity:xyz(velocity), ballSpin:xyz(ball.spin), impact, trail:trail.slice(), controllers,
+        tennis:{ presentation: {
+            inPlay: phase === 'flight',
+            bounceCall,
+            sides: ([0,1] as Side[]).map(side => ({
+              players: (count === 4 ? [side, side+2] : [side]).map(slot => ({name:name(slot),color:avatars[slot].color!})),
+              points: score.label(side), games: score.games[side],
+            })),
+          }, ballVelocity:xyz(velocity), ballSpin:xyz(ball.spin), impact, trail:trail.slice(), controllers,
           collision:{ ballRadius, miss:lastMiss, rackets:grips.flatMap((g,player) => {
             if (!g.current) return []
             const {x,y,z,w} = g.current.rotation

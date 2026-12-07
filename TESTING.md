@@ -1,5 +1,13 @@
 # Informe de validación
 
+## Marcador, avisos de bote e iluminación
+
+El marcador toma la puntuación y los juegos de los dos lados directamente del estado del partido. Prepara la transición al primer saque, permanece oculto durante el vuelo del punto y vuelve a aparecer al terminar. Las pruebas comprueban cuatro puntos consecutivos, el paso a un juego ganado y el reinicio de la puntuación de puntos. Las pruebas de navegador cubren la desaparición al sacar, el aviso OUT en un servicio fuera y el aviso 2nd Bounce al dejar pasar un saque válido.
+
+Los avisos se anclan en la posición física del bote y duran aproximadamente un segundo. Las pruebas comparan sus coordenadas con las del contacto y verifican la limpieza al preparar el saque siguiente. La flecha queda en el borde visible si el contacto cae fuera de la cámara.
+
+Se probaron partidas consecutivas para comprobar que la dirección de luz cambia dentro de un rango acotado y que se aplica a la sombra de la red y a los objetos móviles. En la escena 3D de dos jugadores, la nueva presentación conserva 22 llamadas de dibujo. Las gradas adicionales y los detalles de modelos elevan la escena de unos 19 200 a 28 000 triángulos. Los materiales de tenis comparten una textura procedural de 128 × 128 con filtrado por niveles de detalle. Se revisó el aspecto en capturas de navegador. El coste real en dispositivos móviles queda por medir.
+
 ## Presentación de la pista de tenis
 
 Las pruebas proyectan la cabeza y los pies del jugador, la pelota y la línea de fondo rival en ambos sentidos de la pista y con proporciones de pantalla de 0,80, 1,33 y 1,90. Incluyen una pelota profunda detrás de un jugador que ha subido a la red. La prueba de animación verifica que un pie permanezca apoyado en la misma coordenada de pista durante pasos laterales, cambios de sentido y una frenada. También se comprueba que la mano y las cuerdas dibujadas coincidan con el gesto medido para ambas manos dominantes y que el color visible de la pelota cambie al girar.

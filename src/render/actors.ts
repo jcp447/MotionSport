@@ -54,12 +54,16 @@ class TrackedRacket extends THREE.Group {
 
   constructor(skinColor: string, material: THREE.Material) {
     super()
-    const hand = new Shapes()
+    const hand = new Shapes(true)
+    hand.finish = 'skin'
     hand.orb([0, 0, 0], [.088, .09, .095], skinColor, 8)
-    const face = new Shapes()
+    const face = new Shapes(true)
+    face.finish = 'hard'
     const grip = -TENNIS_RACKET.gripToCenter
     face.segment([grip, 0, 0], [-TENNIS_RACKET.radiusX * .96, 0, 0], .032, dark, .024)
+    face.finish = 'fabric'
     face.segment([grip - .025, 0, 0], [grip + .12, 0, 0], .041, cream)
+    face.finish = 'hard'
     racketFace(face, 0, 0, 0, TENNIS_RACKET.radiusX / 1.13)
     this.hand = hand.mesh(material)
     this.racket = face.mesh(material)
@@ -98,7 +102,8 @@ export class Athlete extends THREE.Group {
     this.seed = identity(entity.id)
     const n = this.seed
     const jersey = entity.color ?? kit[n]
-    const body = new Shapes()
+    const body = new Shapes(sport === 'tennis')
+    if (sport === 'tennis') body.finish = 'fabric'
     body.cylinder([0, .85, 0], .283, .24, .24, dark)
     body.cylinder([0, 1.145, 0], .33, .244, .49, jersey, 11)
     body.box([0, .94, 0], [.45, .05, .29], cream)
@@ -107,14 +112,33 @@ export class Athlete extends THREE.Group {
       body.box([-.05, 1.20, z], [.062, .27, .034], cream, -.40)
       body.box([.046, 1.22, z], [.035, .20, .036], dark, -.40)
     }
+    if (sport === 'tennis') {
+      body.cylinder([0,1.399,0],.158,.183,.031,dark,12)
+      body.box([0,1.31,.286],[.028,.105,.018],cream)
+      body.box([.143,1.245,.264],[.095,.043,.019],dark)
+      body.box([.143,1.245,.276],[.050,.013,.006],'#e8eecb')
+      for (const side of [-1,1]) {
+        body.box([side*.232,1.295,.146],[.048,.13,.034],cream,side*.26)
+        body.box([side*.205,.81,-.119],[.051,.095,.037],'#729486')
+      }
+      body.finish = 'skin'
+    }
     body.cylinder([0, 1.405, 0], .125, .13, .17, skin[n])
     body.orb([0, 1.60, .017], [.235, .265, .225], skin[n], 12)
+    if (sport === 'tennis') body.finish = 'hard'
     body.orb([0, 1.74, -.024], [.243, .17, .219], hair[n], 11)
     body.orb([-.165, 1.69, .102], [.079, .123, .088], hair[n], 9)
+    if (sport === 'tennis') body.finish = 'skin'
     body.orb([0, 1.65, .219], [.047, .049, .036], skin[n], 7)
     for (const side of [-1, 1]) {
       body.orb([side * .087, 1.67, .206], [.019, .025, .013], dark, 6)
       body.orb([side * .234, 1.60, .003], [.043, .063, .04], skin[n], 7)
+    }
+    if (sport === 'tennis') {
+      body.segment([-.041,1.537,.231],[.041,1.537,.231],.008,'#624539',.008,5)
+      for (const side of [-1,1])
+        body.segment([side*.063,1.709,.208],[side*.12,1.71,.19],.012,hair[n],.010,5)
+      body.finish = 'fabric'
     }
     if (sport === 'baseball' || sport === 'golf') {
       body.orb([0, 1.79, 0], [.255, .135, .23], jersey, 12)
@@ -125,12 +149,13 @@ export class Athlete extends THREE.Group {
     this.trunk.add(body.mesh(material))
     this.add(this.trunk)
     for (const side of [-1, 1]) {
-      const arm = new Shapes()
+      const arm = new Shapes(sport === 'tennis')
       if (sport !== 'tennis') {
         arm.orb([side * .02, -.035, 0], [.145, .15, .137], jersey)
         arm.segment([0, -.048, 0], [side * .14, -.28, .04], .106, skin[n], .088)
         arm.segment([side * .14, -.28, .04], [side * .19, -.40, .22], .09, skin[n], .074)
       }
+      if (sport === 'tennis') arm.finish = 'skin'
       arm.orb([side * .19, -.41, .231], [.088, .09, .095], skin[n], 8)
       if (sport === 'boxing') {
         arm.orb([side * .19, -.41, .25], [.154, .143, .166], jersey, 11)
@@ -152,7 +177,8 @@ export class Athlete extends THREE.Group {
       this.trunk.add(node)
       this.arms.push(node)
       if (sport === 'tennis' && side > 0) {
-        const prop = new Shapes()
+        const prop = new Shapes(sport === 'tennis')
+        prop.finish = 'hard'
         racket(prop, sport)
         this.fallbackRacket = prop.mesh(material)
         this.fallbackRacket.geometry.translate(-.74,.49,-.27)
@@ -164,10 +190,13 @@ export class Athlete extends THREE.Group {
         this.add(this.tracked)
       }
 
-      const leg = new Shapes()
+      const leg = new Shapes(sport === 'tennis')
+      if (sport === 'tennis') leg.finish = 'fabric'
       leg.segment([0, 0, 0], [side * .05, -.29, .052], .136, dark, .115)
+      if (sport === 'tennis') leg.finish = 'skin'
       leg.segment([side * .05, -.25, .051], [side * .08, -.57, -.06], .103, skin[n], .075)
-      const shoe = sport === 'tennis' ? new Shapes() : leg
+      const shoe = sport === 'tennis' ? new Shapes(sport === 'tennis') : leg
+      if (sport === 'tennis') shoe.finish = 'fabric'
       shoe.cylinder([side * .08, -.57, -.05], .084, .083, .17, cream)
       shoe.orb([side * .08, -.69, .008], [.115, .101, .183], jersey, 10)
       shoe.orb([side * .08, -.732, .015], [.117, .057, .184], cream, 10)
