@@ -2,6 +2,7 @@ import type { Entity, GameFrame, SportId } from '../core/types'
 import { arenas } from './arenas'
 import { Vector3 } from 'three'
 import { TENNIS_RACKET } from '../motion/arm'
+import { contactColors, drawContactOverlay } from './tennisContactOverlay'
 import type { ArmPose, Vec3 } from '../motion/types'
 
 type V = [number, number, number]
@@ -128,7 +129,10 @@ export class FlatView {
     }
   }
 
-  private drawTennisTrace(tennis: NonNullable<GameFrame['tennis']>) {
+  private drawTennisTrace(tennis: NonNullable<GameFrame['tennis']>, ball?: Vec3) {
+    drawContactOverlay(tennis, ball, (layer, a, b) => {
+      this.line(vec(a), vec(b), contactColors[layer], layer === 'margin' ? 1 : 1.8)
+    })
     const trail = tennis.trail
     for (let i = 1; i < trail.length; i++) this.line(vec(trail[i-1]), vec(trail[i]), '#fff2a1', 1.8)
     if (tennis.impact) {
@@ -203,6 +207,6 @@ export class FlatView {
     c.fillStyle = arenas[this.sport].under; c.fillRect(0,h*.145,w,h*.855)
     this.court()
     for (const entity of [...frame.entities].sort((a,b) => a.z-b.z)) this.drawEntity(entity,time)
-    if (diagnostics && frame.tennis) this.drawTennisTrace(frame.tennis)
+    if (diagnostics && frame.tennis) this.drawTennisTrace(frame.tennis, frame.entities.find(e => e.id === 'ball'))
   }
 }
