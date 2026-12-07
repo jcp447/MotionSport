@@ -5,7 +5,7 @@ import { netEnd, netTop, tennisPaint, tennisFrame } from './tennisAppearance'
 import { Shapes, seeded } from './shapes'
 
 export const arenas = {
-  tennis: { width: 5.485, depth: 11.885, sky: '#c4e7df', court: tennisPaint, under: '#80a998', net: 0.914 },
+  tennis: { width: 5.485, depth: 11.885, sky: '#294846', court: tennisPaint, under: '#80a998', net: 0.914 },
   badminton: { width: 3.05, depth: 6.7, sky: '#cce4d8', court: '#419381', under: '#75b3a5', net: 1.55 },
   pingpong: { width: 2, depth: 3.5, sky: '#cce5db', court: '#3e8099', under: '#dca978', net: 0.48 },
   volleyball: { width: 4.5, depth: 9, sky: '#bce6ed', court: '#f0d195', under: '#e4c185', net: 2.43 },
@@ -89,12 +89,13 @@ function tennisBowl(s: Shapes, crowd: Shapes) {
     section.finish = 'hard'
     section.box([0,.54,-.20],[wide+.38,1.08,.46],rail)
     section.box([0,1.10,-.18],[wide+.31,.09,.50],'#d2d7a4')
-    for (let j=0; j<4; j++) {
-      const depth = .80+j*.90, y = 1.20+j*.48
+    for (let j=0; j<8; j++) {
+      const depth = .80+j*.86, y = 1.20+j*.62
       section.box([0,y/2,-depth],[wide+.60,y,.96],step)
       section.box([0,y-.045,-depth+.29],[wide+.58,.105,.17],'#aab49b')
-      const seats = Math.floor(wide/1.05)
+      const seats = Math.floor(wide/1.24)
       for (let n=0; n<seats; n++) {
+        if ((n+3)%14<=1 || random()<.12) continue
         const col = ((n+.5)/seats-.5)*wide + (random()-.5)*.11
         const rise = .33+random()*.12
         fans.finish = 'fabric'
@@ -103,10 +104,68 @@ function tennisBowl(s: Shapes, crowd: Shapes) {
         fans.spectatorHead([col,y+rise+.12,-depth-.14],tones[Math.floor(random()*tones.length)],hair[Math.floor(random()*hair.length)])
       }
     }
-    section.box([0,3.10,-4.24],[wide+.55,.18,.18],rail)
+    section.box([0,6.27,-7.16],[wide+.58,.18,.24],rail)
+    section.box([0,8.35,-7.7],[wide+3.1,4.0,.38],'#3e5b55')
+    section.box([0,10.45,-7.38],[wide+3.2,.37,1.14],'#293f3c')
+    section.box([0,7.23,-7.47],[wide+2.7,.12,.17],'#c4cfa7')
+    for (let col=-wide/2+.24; col<wide/2; col+=4.5)
+      section.box([col,8.55,-7.48],[.19,3.72,.24],'#6c8275')
     s.append(section,yaw,midX,midZ)
     crowd.append(fans,yaw,midX,midZ)
   }
+}
+
+const staffKit = '#315f69'
+function courtStaff(s: Shapes, x: number, z: number, low = false) {
+  const waist = low ? .69 : .91
+  s.finish = 'fabric'
+  for (const side of [-1,1]) {
+    s.segment([x+side*.12,.07,z+.05],[x+side*.17,waist,z-.06],.067,'#263f43',.083,7)
+    s.box([x+side*.12,.06,z+.095],[.15,.095,.24],'#dddcba')
+  }
+  s.cylinder([x,waist+.21,z-.05],.197,.141,.43,staffKit,9)
+  for (const side of [-1,1]) {
+    s.segment([x+side*.171,waist+.33,z-.03],[x+side*.196,waist+.06,z+.105],.052,staffKit,.052,6)
+    s.orb([x+side*.196,waist+.04,z+.108],[.058,.064,.058],'#c48f71',7)
+  }
+  s.spectatorHead([x,waist+.55,z-.036],'#c48f71','#4b4740')
+}
+function tennisOfficials(s: Shapes, umpire: Shapes, shadows: Vec3[]) {
+  const chairX = 8.80
+  s.finish = 'hard'
+  for (const side of [-1,1]) {
+    const x = chairX + side*.42
+    s.segment([x,0,.92],[x,1.98,-.23],.047,'#a5b8b2',.039,6)
+    s.segment([x,0,-.69],[x,1.98,-.24],.045,'#a5b8b2',.039,6)
+  }
+  for (let i=1;i<=6;i++)
+    s.box([chairX,i*.30,.92-i*.172],[.88,.047,.16],'#a2b3aa')
+  s.box([chairX,1.98,-.24],[.94,.09,.75],'#315f53')
+  s.box([chairX,2.38,-.58],[.87,.67,.085],'#315f53')
+  umpire.cylinder([0,.31,0],.204,.127,.53,staffKit,9)
+  umpire.spectatorHead([0,.71,.023],'#cb9d79','#423b32')
+  for (const side of [-1,1]) {
+    umpire.segment([side*.15,.38,0],[side*.15,.23,.22],.056,staffKit)
+    s.segment([chairX+side*.15,2.04,-.22],[chairX+side*.15,1.91,.24],.086,'#294546')
+    s.segment([chairX+side*.15,1.91,.24],[chairX+side*.15,1.63,.24],.075,'#294546')
+    courtStaff(s,side*8.95,side*1.65,true)
+    shadows.push({x:side*8.95,y:.42,z:side*1.65})
+    for (const z of [-14.45,14.45]) {
+      courtStaff(s,side*8.45,z)
+      shadows.push({x:side*8.45,y:.59,z})
+    }
+    const bx=side*9.15, bz=-side*5.45
+    s.finish = 'wood'
+    s.box([bx,.47,bz],[.67,.09,2.12],'#957a58')
+    s.box([bx+side*.30,.78,bz],[.10,.51,2.12],'#957a58')
+    for (const foot of [-.78,.78]) s.box([bx,.23,bz+foot],[.54,.45,.09],'#4b635e')
+    s.box([bx,.535,bz-.6],[.39,.039,.41],'#f0e2b9')
+    s.cylinder([bx,.59,bz+.62],.045,.047,.17,'#809fad',8)
+    s.cylinder([bx,.686,bz+.62],.034,.037,.026,'#daf0c5',8)
+    s.orb([bx,.23,bz+1.49],[.26,.20,.46],staffKit,9)
+    shadows.push({x:bx,y:.22,z:bz})
+  }
+  shadows.push({x:chairX,y:1.75,z:0})
 }
 
 function trees(s: Shapes, x: number, z: number, height: number, conifer: boolean, shade: number) {
@@ -336,6 +395,7 @@ export function buildArena(sport: SportId) {
   const scenery = new Shapes(sport === 'tennis')
   const crowd = new Shapes(sport === 'tennis')
   const shadowTrees: Vec3[] = []
+  const umpire = sport === 'tennis' ? new Shapes(true) : undefined
   const courtNet = sport === 'tennis' ? new Shapes(true) : undefined
   if (courtNet) tennisNet(courtNet)
   if (sport === 'tennis') {
@@ -343,6 +403,7 @@ export function buildArena(sport: SportId) {
     scenery.box([0,-.31,0],[86,.40,100],'#608479')
     court(scenery,'tennis')
     tennisBowl(scenery,crowd)
+    if (umpire) tennisOfficials(scenery,umpire,shadowTrees)
     for (const [x,z] of stadiumRing) shadowTrees.push({x,y:.50,z})
   } else if (sport === 'bowling') {
     bowling(scenery)
@@ -361,5 +422,5 @@ export function buildArena(sport: SportId) {
       stands(scenery,crowd,seats*.45+.6,z,seats)
     }
   }
-  return { scenery, crowd, courtNet, shadowTrees }
+  return { scenery, crowd, courtNet, shadowTrees, umpire }
 }

@@ -1,3 +1,4 @@
+import { Vector3 } from 'three'
 import type { Entity } from '../core/types'
 
 type Step = { x: number; z: number; lift: number; fromX: number; fromZ: number; toX: number; toZ: number }
@@ -47,11 +48,47 @@ export class TennisLocomotion {
       }
     }
     const foot = this.feet[this.swing]
-    this.phase = Math.min(1,this.phase + Math.max(dt*5.5,distance/.74))
+    this.phase = Math.min(1,this.phase + Math.max(dt*5.5,distance/.65))
     const t = ease(this.phase)
     foot.x = foot.fromX + (foot.toX-foot.fromX)*t
     foot.z = foot.fromZ + (foot.toZ-foot.fromZ)*t
     foot.lift = .15 * Math.sin(Math.PI*this.phase)
     this.height = foot.lift * .22
   }
+}
+
+export const thighLength = .375
+export const calfLength = .345
+const maxReach = thighLength+calfLength-.006
+
+export function solveTennisLegs(e: Entity, walk: TennisLocomotion) {
+  const yaw = e.yaw ?? (e.z>=0 ? Math.PI : 0), cos = Math.cos(yaw), sin = Math.sin(yaw)
+  const ankles = walk.feet.map(foot=>{
+    const x = foot.x-e.x, z = foot.z-e.z
+    return new Vector3(cos*x-sin*z,foot.lift+.115,sin*x+cos*z)
+  })
+  const hips = ankles.map((_,i)=>new Vector3((i-.5)*.294,.763+walk.height,0))
+  const offset = ankles[0].clone().add(ankles[1]).multiplyScalar(.5)
+  offset.y = 0
+  offset.clampLength(0,.35).multiplyScalar(.84)
+  let hipHeight = hips[0].y
+  for (let i=0;i<2;i++) {
+    const horizontal = Math.hypot(hips[i].x+offset.x-ankles[i].x,offset.z-ankles[i].z)
+    hipHeight = Math.min(hipHeight,ankles[i].y+Math.sqrt(Math.max(.18**2,maxReach**2-horizontal**2)))
+  }
+  offset.y = hipHeight-.763
+  const legs = hips.map((hip,i)=>{
+    hip.setY(.763).add(offset)
+    const ankle = ankles[i], axis = ankle.clone().sub(hip)
+    const reach = Math.min(maxReach,Math.max(.055,axis.length()))
+    axis.normalize()
+    ankle.copy(hip).addScaledVector(axis,reach)
+    const pole = new Vector3((i-.5)*.30,0,1)
+    pole.addScaledVector(axis,-pole.dot(axis)).normalize()
+    const mid = (thighLength**2+reach**2-calfLength**2)/(2*reach)
+    const knee = hip.clone().addScaledVector(axis,mid)
+      .addScaledVector(pole,Math.sqrt(Math.max(0,thighLength**2-mid**2)))
+    return {hip,knee,ankle}
+  })
+  return {offset,legs}
 }

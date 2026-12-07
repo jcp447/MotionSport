@@ -30,6 +30,7 @@ export function Setup({
   const [mode, sm] = useState<Mode>("quick"),
     [difficulty, sd] = useState<Difficulty>("normal"),
     [doubles, ss] = useState(false),
+    [tennisGames, setTennisGames] = useState(6),
     [local, sl] = useState(peers.every((p) => !p.connected));
   const t = (es: string, en: string) => (lang === "es" ? es : en);
   const remotes = peers.filter((p) => p.connected);
@@ -120,6 +121,12 @@ export function Setup({
           onChange={(e) => sl(e.target.checked)}
         />
       </label>
+      {sport.id === "tennis" && mode !== "training" &&
+        <label className="check"><span>{t("Juegos para ganar", "Games to win")}</span>
+          <select value={tennisGames} onChange={(event) => setTennisGames(Number(event.target.value))}>
+            {[1,2,3,4,5,6].map(games => <option key={games} value={games}>{games}</option>)}
+          </select>
+        </label>}
       <div className="lineup">
         {players.map((p) => (
           <span key={p.id}>
@@ -150,6 +157,7 @@ export function Setup({
             mode,
             difficulty,
             doubles: isDoubles && (doubles || players.length > 2),
+            tennisGames: sport.id === "tennis" ? tennisGames : undefined,
             players,
           })
         }

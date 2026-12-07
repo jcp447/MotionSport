@@ -1071,3 +1071,24 @@ legend,
 @media (prefers-reduced-motion: reduce) {
   .tennis-reset-fade { display: none; }
 }
+
+.tennis-result-card {
+  position: absolute;
+  left: 50%;
+  bottom: 6%;
+  display: grid;
+  justify-items: center;
+  padding: .5em 1.1em;
+  color: #fff3da;
+  background: #193e37ef;
+  border: 1px solid #d5efcc80;
+  border-radius: 12px;
+  transform: translateX(-50%);
+  font-family: var(--display);
+  pointer-events: none;
+  animation: tennis-result-in .48s ease both;
+}
+.tennis-result-card strong { font-size: clamp(24px,6vw,63px); line-height: 1; }
+.tennis-result-card span { font-size: clamp(16px,3vw,26px); font-weight: 750; }
+@keyframes tennis-result-in { from { opacity:0; transform:translate(-50%,10px); } to { opacity:1; transform:translate(-50%,0); } }
+@media (prefers-reduced-motion: reduce) { .tennis-result-card { animation:none; } }

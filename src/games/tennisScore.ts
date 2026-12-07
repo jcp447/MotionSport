@@ -1,14 +1,20 @@
+import type { GameFrame } from '../core/types'
+
 export type Side = 0 | 1
 export const opposite = (side: Side): Side => side === 0 ? 1 : 0
 
-/** A single regulation set, with a seven-point tiebreak at six games all. */
+/** A set with a two-game margin and a seven-point tiebreak, or one regular game. */
 export class TennisScore {
+  readonly target: number
+  constructor(target = 6) {
+    this.target = Number.isInteger(target) && target >= 1 && target <= 6 ? target : 6
+  }
   points: [number, number] = [0, 0]
   games: [number, number] = [0, 0]
   winner: Side | null = null
 
   get tiebreak() {
-    return this.games[0] === 6 && this.games[1] === 6
+    return this.target > 1 && this.games.every(games => games === this.target)
   }
 
   get pointNumber() {
@@ -30,7 +36,7 @@ export class TennisScore {
     const tiebreakWon = this.tiebreak
     this.games[side]++
     this.points = [0, 0]
-    if (tiebreakWon || (this.games[side] >= 6 && this.games[side] - this.games[other] >= 2)) {
+    if (tiebreakWon || (this.games[side] >= this.target && this.games[side] - this.games[other] >= (this.target === 1 ? 1 : 2))) {
       this.winner = side
     }
   }
@@ -40,4 +46,9 @@ export class TennisScore {
     if (Math.min(...this.points) >= 3) return this.points[side] > this.points[opposite(side)] ? 'AD' : '40'
     return ['0', '15', '30', '40'][Math.min(3, this.points[side])]
   }
+}
+
+export function tennisResultWon(frame: GameFrame, slot: number) {
+  const side = frame.tennis?.presentation?.winner
+  return side !== undefined ? side === slot%2 : frame.winner !== undefined && frame.winner >= 0 && frame.winner%2 === slot%2
 }

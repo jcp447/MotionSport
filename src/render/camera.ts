@@ -17,6 +17,14 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
       // Keep the chosen end of the court across changes of possession.
       const side = player?.yaw === 0 || (player?.yaw === undefined && (player?.z ?? 0) < 0) ? -1 : 1
       const px = player?.x ?? 0, pz = side * (player?.z ?? depth)
+      if (player && frame.finished) {
+        const tight = clamp((1.5-aspect)*1.8,0,1)
+        return {
+          eye:[px-1.6*side,2.50+tight,player.z-side*(5.2+tight*2.2)],
+          target:[px,.96,player.z],
+          fov:40+tight*10,
+        }
+      }
       const deepBall = clamp((z * side - pz - 1) / 8, 0, 1)
       const pan = clamp(px * (.75 - .17*deepBall) + x * (.25 + .17*deepBall), -5.8, 5.8)
       const tight = clamp((1.70 - aspect) / .95, 0, 1)

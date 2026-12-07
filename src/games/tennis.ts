@@ -1,3 +1,4 @@
+import { robotPose, robotReach, type RobotPlan, type RobotStroke } from './tennisRobot'
 import { reboundInStadium, resetFadeSeconds, tennisCallSeconds } from './tennisCourt'
 import { Vector3 } from 'three'
 import type { Action, Entity, GameConfig, GameEngine, GameFrame, LocalText } from '../core/types'
@@ -5,7 +6,7 @@ import { solveArm, TENNIS_RACKET } from '../motion/arm'
 import { PoseTimeline } from '../motion/timeline'
 import type { MotionPose, TennisCollision, TennisPresentation, TennisTelemetry, Vec3 } from '../motion/types'
 import { opposite, TennisScore, type Side } from './tennisScore'
-import { aimFlight, ballRadius, bounce, closestOnStrings, fly, launchMeasuredShot, minimumDriveTime, makeBall, readStroke, sweepStrings, worldRacket, xyz,
+import { aimFlight, ballRadius, bounce, closestOnStrings, fly, launchMeasuredShot, makeBall, readStroke, sweepStrings, worldRacket, xyz,
   type PhysicalShot, type RacketFrame, type StringContact, type StrokeKind } from './tennisPhysics'
 
 import { assistedSweep, playingStroke, rallyMargin, StrokeHistory } from './tennisContact'
@@ -49,7 +50,7 @@ export function createGame(config: GameConfig): GameEngine {
   const count = config.doubles || config.players.length > 2 ? 4 : 2
   const width = count === 4 ? 5.485 : 4.115
   const runout = width + 2.85
-  const score = new TennisScore()
+  const score = new TennisScore(config.tennisGames)
   const opponents = selectOpponents(config,count)
   const colors = ['#d3fa5c', '#ff8152', '#4ad5bc', '#efbe69']
   const avatars: Avatar[] = Array.from({ length: count }, (_, n) => ({
@@ -65,13 +66,15 @@ export function createGame(config: GameConfig): GameEngine {
   let lastOverheadPreparation = -Infinity
   let phase: Phase = 'ready', hitter = 0, receiver = 1, faults = 0, bounces = 0
   let serveInFlight = false, netTouch = false, timer = 0, accumulator = 0, clock = 0, practice = 0
-  let expectedX = 0, cpuWillSwing = true, cue = text('Primer servicio', 'First serve')
+  let expectedX = 0, cue = text('Primer servicio', 'First serve')
   let pending: { player: number; command: Action; time: number } | null = null
   let event: GameFrame['event'], impact: TennisTelemetry['impact']
   let trail: Vec3[] = [], trailTime = 0
   let intercept: Vector3 | null = null
   let nearestMiss: TennisCollision['miss'], lastMiss: TennisCollision['miss']
   let flightAge = 0
+  const robotPlans: (RobotPlan | undefined)[] = new Array(count)
+  let tickTime = 0
   let resetFade = 0
   let bounceCall: TennisPresentation['bounceCall']
   const emit = (kind: NonNullable<GameFrame['event']>['kind']) => { event = { id: (event?.id ?? 0) + 1, kind } }
@@ -96,6 +99,7 @@ export function createGame(config: GameConfig): GameEngine {
       p.x = deep ? (serverTeam ? boxSign * 2.5 : -boxSign * 2.6) : (serverTeam ? -boxSign : boxSign) * 2.1
       p.z = signOf(sideOf(i)) * (deep ? halfLength + (i === hitter ? 0.4 : 0.65) : 3.8)
       stride[i].x = stride[i].z = 0
+      robotPlans[i] = undefined
       grips[i].previous = grips[i].current = undefined
       grips[i].restingY = undefined
     })
@@ -146,7 +150,57 @@ export function createGame(config: GameConfig): GameEngine {
   // Pick a playable waist-to-chest-high intercept along the actual trajectory. The feet move
   // toward a fixed location for this shot: turning the wrist never drags the ball or the feet.
   let preparedX = 0, preparedY = 0, nextPreparationCheck = 0
+  function planRobotReturn() {
+    const s = signOf(nextSide()), player = avatars[receiver]
+    const difficulty = {easy:.22,normal:.10,hard:.035}[config.difficulty]
+    robotPlans[receiver] = undefined
+    intercept = null
+    if (config.mode !== 'training' && Math.random() < difficulty) return
+    const opponent = avatars[hitter]
+    const aim = clamp((opponent.x - .3*player.x)*1.8+scatter()*7,-11,11)*s
+    const strokes: RobotStroke[] = ['flat','backhand','topspin','slice','lob','drop','volley','backVolley','smash']
+    const options = strokes.flatMap(kind=>(kind === 'smash' ? [0] : [0,18,32,-17]).map(tilt=>{
+      const center = robotReach(kind,aim,tilt)
+      const tactical = kind === 'lob' ? (Math.abs(opponent.z)<5.2 ? -.52 : .6)
+        : kind === 'drop' ? (Math.abs(opponent.z)>8 && Math.abs(player.z)<7.8 ? -.19 : .85)
+          : kind === 'smash' ? -.19 : 0
+      return { kind, tilt, center, variety:scatter()*.31 + tactical + Math.abs(tilt)*.004 }
+    }))
+    const probe = makeBall()
+    probe.position.copy(pos); probe.velocity.copy(velocity); probe.spin.copy(ball.spin)
+    let bounced = bounces>0, best = Infinity
+    for (let frame=1; frame<=192; frame++) {
+      const t = frame/60
+      fly(probe,1/60,false)
+      const b = probe.position
+      if (b.y<=ballRadius && probe.velocity.y<0) {
+        if (bounced || b.z*s<=0 || Math.abs(b.x)>width+.04 || Math.abs(b.z)>halfLength+.04) break
+        bounced = true
+        bounce(probe)
+      }
+      if (b.z*s<1 || t<.24 || (serveInFlight && !bounced)) continue
+      for (const {kind,tilt,center,variety} of options) {
+        const volley = kind === 'volley' || kind === 'backVolley'
+        if ((bounced && volley) || (!bounced && !volley && kind !== 'smash')) continue
+        if (kind === 'smash' && (b.y<1.88 || probe.velocity.y>1.3)) continue
+        const x = b.x+s*center.x, z = b.z+s*center.z
+        if (Math.abs(x)>runout) continue
+        const dx = Math.abs(x-player.x), dz = Math.abs(z-player.z)
+        const arrival = Math.hypot(Math.max(0,dx-6*(t-.11)),Math.max(0,dz-5.7*(t-.11)))
+        const height = Math.abs(b.y-center.y)
+        if (height>.34 || arrival>.75) continue
+        const netRush = !bounced && Math.abs(player.z)>serviceLine ? .8 : 0
+        const cost = height*6 + arrival*5 + Math.hypot(dx,dz)*.11 + netRush + t*.14 + variety
+        if (cost >= best) continue
+        best = cost
+        intercept = new Vector3(x,b.y,z)
+        robotPlans[receiver] = {kind,aim,tilt,impactAt:tickTime+t*1000}
+      }
+    }
+  }
+
   function findIntercept() {
+    if (!human(receiver)) return planRobotReturn()
     const probe = makeBall(), p = avatars[receiver], s = signOf(nextSide())
     probe.position.copy(pos); probe.velocity.copy(velocity); probe.spin.copy(ball.spin)
     let bounced = bounces > 0, best = Infinity
@@ -219,11 +273,7 @@ export function createGame(config: GameConfig): GameEngine {
       const distance = Math.hypot(targetX-pos.x, targetZ-pos.z)
       const pace = serving ? 13+power*8 : (10+12*power)*(.73+.27*clean)
       ball.spin.set(forward*brush*110, command.spin*forward*32, forward*brush*aim*26)
-      let duration = Math.max(volley ? .59 : .71, distance / pace)
-      // Feed an ordinary playable bounce when the CPU faces a real racket.
-      // Its difficulty, pace, placement and spin still choose the challenge.
-      if (!serving && !human(player) && grips.some((g,i) => g.enabled && sideOf(i) !== sideOf(player)))
-        duration = Math.max(duration, minimumDriveTime(pos.y, 0))
+      const duration = Math.max(volley ? .59 : .71, distance / pace)
       aimFlight(ball, new Vector3(targetX, ballRadius, targetZ), duration)
     }
     nearestMiss = undefined
@@ -240,8 +290,6 @@ export function createGame(config: GameConfig): GameEngine {
     findIntercept()
     phase = 'flight'
     pending = null
-    const missChance = { easy: .27, normal: .14, hard: .055 }[config.difficulty]
-    cpuWillSwing = config.mode === 'training' || Math.random() >= missChance*(.65+power*.6)
     if (!shot) { avatars[player].action = kind; avatars[player].flash = .4 }
     cue = strokeNames[kind]
     if (!serving && human(player) && Math.abs(timing) > .49 && !shot)
@@ -382,7 +430,7 @@ export function createGame(config: GameConfig): GameEngine {
   function positionPlayers(dt: number) {
     const side = nextSide(), s = signOf(side)
     const receiverArm = avatars[receiver].arm
-    if (receiverArm && intercept && clock >= nextPreparationCheck) {
+    if (human(receiver) && receiverArm && intercept && clock >= nextPreparationCheck) {
       nextPreparationCheck = clock + 100
       const secondsLeft = (intercept.z - pos.z) / velocity.z
       const changedSide = Math.abs(-s*receiverArm.center.x - preparedX) > .45
@@ -476,6 +524,17 @@ export function createGame(config: GameConfig): GameEngine {
   }
 
   function tick(dt: number, now: number) {
+    tickTime = now
+    for (let i=0; i<count; i++) {
+      if (human(i)) continue
+      // The AI enters the same timed pose buffer as a handset. It cannot
+      // request a shot or supply a ball trajectory.
+      const grip = grips[i]
+      grip.enabled = true
+      const pose = robotPose(robotPlans[i],now)
+      if (grip.timeline.push(pose,now) === 'reset') grip.stroke.clear()
+      grip.stroke.push(pose)
+    }
     avatars.forEach(p => { if ((p.flash -= dt) <= 0) p.action = undefined })
     if (phase === 'flight') { flightAge += dt; positionPlayers(dt) }
     updateGrips(now)
@@ -512,14 +571,16 @@ export function createGame(config: GameConfig): GameEngine {
     if (phase === 'ready') {
       timer += dt
       const g = grips[hitter]
-      if (g.pose && g.current) {
+      if (human(hitter) && g.pose && g.current) {
         placeTossBall()
         const y = g.current.center.y
         g.restingY = Math.min(g.restingY ?? y, y)
         if (g.previous && timer > .16 && y > g.restingY+.11 && (y-g.previous.center.y)/dt > .55) toss()
       }
-      if (!human(hitter) && timer >= 1.35)
-        strike(hitter, { kind:'serve', power:.64+Math.random()*.2, aim:scatter()*.65, spin:scatter()*.22 })
+      if (!human(hitter) && timer >= .85) {
+        robotPlans[hitter] = {kind:'serve',aim:scatter()*3,impactAt:now+510}
+        toss()
+      }
       return
     }
 
@@ -565,9 +626,7 @@ export function createGame(config: GameConfig): GameEngine {
       if (reachable(pending.player)) { strike(pending.player,pending.command); return }
       if (pending.time <= 0) pending = null
     }
-    if (!human(receiver) && cpuWillSwing && reachable(receiver) && (bounces || Math.abs(pos.z-avatars[receiver].z)<1.8)) {
-      strike(receiver,{ kind:scatter()<0?'backhand':'forehand', power:.48+Math.random()*.43, aim:scatter()*.85, spin:scatter()*.6 })
-    }
+
   }
 
   ready()
@@ -598,7 +657,7 @@ export function createGame(config: GameConfig): GameEngine {
         if (!pose) { p.arm = undefined; return p }
         // The measured arm is already solved if there was no prediction on this frame.
         p.arm = pose === g.pose && p.arm ? p.arm : solveArm(pose)
-        controllers.push({ player, pose, racket: p.arm.rotation })
+        if (human(player)) controllers.push({ player, pose, racket: p.arm.rotation })
         return p
       })
       const {x,y,z,w} = ball.rotation
@@ -609,6 +668,7 @@ export function createGame(config: GameConfig): GameEngine {
         tennis:{ presentation: {
             inPlay: phase === 'flight',
             bounceCall,
+            targetGames: score.target,
             winner: score.winner ?? undefined,
             resetFade: bounceCall && score.winner === null
               ? clamp(1-timer/resetFadeSeconds,0,1) : resetFade/resetFadeSeconds,
