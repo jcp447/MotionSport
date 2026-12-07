@@ -62,6 +62,11 @@ export class Shapes {
       new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)))
   }
 
+  append(group: Shapes, yaw: number) {
+    for (const part of group.parts) this.parts.push(part.rotateY(yaw))
+    group.parts = []
+  }
+
   mesh(material: THREE.Material) {
     const geometry = this.parts.length ? mergeGeometries(this.parts) : new THREE.BufferGeometry()
     for (const part of this.parts) part.dispose()

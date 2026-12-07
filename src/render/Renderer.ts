@@ -5,6 +5,7 @@ import { arenas, buildArena } from "./arenas";
 import { FlatView } from "./flat";
 import { cameraShot } from "./camera";
 import { contactColors, drawContactOverlay, type ContactLayer } from "./tennisContactOverlay";
+import { TennisShadows, netEnd, tennisNetShadow, tennisSun } from "./tennisAppearance";
 import type { Vec3 } from "../motion/types";
 
 class TennisTrace extends THREE.Group {
@@ -88,6 +89,11 @@ export class Renderer {
   private objects = new Map<string, THREE.Object3D>();
   private crowd?: THREE.Mesh;
   private trace?: TennisTrace;
+  private tennisShadows?: TennisShadows;
+  private tennisNetShadow?: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  private environmentShadows: Vec3[] = [];
+  private shadowPoint = new THREE.Vector3();
+  private shadowAxis = new THREE.Vector3();
   private time = 0;
   private elapsed = 0;
   private samples = 0;
@@ -102,6 +108,7 @@ export class Renderer {
     private canvas: HTMLCanvasElement,
     private sport: SportId,
     private quality: "auto" | "low",
+    private focus = "p0",
   ) {
     try {
       this.view = new THREE.WebGLRenderer({
@@ -115,11 +122,23 @@ export class Renderer {
       this.scene.fog = new THREE.Fog(sky, depth * 3 + 12, depth * 6 + 28);
       this.scene.add(new THREE.HemisphereLight("#fff8e4", "#567c6b", 2.1));
       const sun = new THREE.DirectionalLight("#fff3cf", 2.0);
-      sun.position.set(-6, 11, 5);
+      sun.position.set(...tennisSun);
       this.scene.add(sun);
-      const { scenery, crowd } = buildArena(sport);
+      const { scenery, crowd, courtNet, shadowTrees } = buildArena(sport);
       this.crowd = crowd.mesh(this.material);
       this.scene.add(scenery.mesh(this.material), this.crowd);
+      if (courtNet) {
+        const netMesh = courtNet.mesh(this.material);
+        const vertices: number[] = [];
+        tennisNetShadow((a,b) => vertices.push(a.x,a.y,a.z,b.x,b.y,b.z));
+        const geometry = new THREE.BufferGeometry().setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+        this.tennisNetShadow = new THREE.LineSegments(geometry,
+          new THREE.LineBasicMaterial({color:"#362e27", transparent:true, opacity:.28, depthWrite:false}));
+        this.scene.add(netMesh,this.tennisNetShadow);
+        this.environmentShadows = shadowTrees;
+        this.tennisShadows = new TennisShadows();
+        this.scene.add(this.tennisShadows);
+      }
       this.ratio = Math.min(
         devicePixelRatio || 1,
         quality === "auto" ? 1.5 : 1,
@@ -144,7 +163,7 @@ export class Renderer {
       height: "100%",
     });
     this.canvas.after(this.fallback);
-    this.flat = new FlatView(this.fallback, this.sport);
+    this.flat = new FlatView(this.fallback, this.sport, this.focus);
   }
   render(frame: GameFrame, dt: number, diagnostics = false) {
     this.time += dt;
@@ -178,8 +197,8 @@ export class Renderer {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
     }
-    const shot = cameraShot(this.sport, frame, w / h, area.depth);
-    const easing = this.cameraReady ? 1 - Math.exp(-7 * dt) : 1;
+    const shot = cameraShot(this.sport, frame, w / h, area.depth, this.focus);
+    const easing = this.cameraReady ? 1 - Math.exp(-(this.sport === "tennis" ? 4.7 : 7) * dt) : 1;
     this.cameraReady = true;
     this.camera.position.lerp(this.cameraVector.set(...shot.eye), easing);
     this.target.lerp(this.cameraVector.set(...shot.target), easing);
@@ -188,8 +207,14 @@ export class Renderer {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, shot.fov, easing);
       this.camera.updateProjectionMatrix();
     }
-    if (this.crowd && this.quality !== "low")
+    if (this.crowd && this.quality !== "low" && this.sport !== "tennis")
       this.crowd.position.y = Math.sin(this.time * 5) * 0.045;
+    const shadows = this.tennisShadows;
+    if (shadows) {
+      shadows.count = 0;
+      for (const tree of this.environmentShadows) shadows.addShadow(tree,tree.y*.42,tree.y*.34,.29);
+      for (const x of [-netEnd,netEnd]) shadows.addShadow({x,y:.22,z:0},.20,.17,.27);
+    }
     for (const object of this.objects.values()) object.visible = false;
     for (const entity of frame.entities) {
       let object = this.objects.get(entity.id);
@@ -221,6 +246,27 @@ export class Renderer {
         }
       }
     }
+    if (shadows) {
+      for (const e of frame.entities) {
+        if (e.kind === "ball") {
+          const height = Math.min(7,e.y);
+          shadows.addShadow(e,.19+height*.026,.16+height*.021,.61-height*.032);
+        }
+        if (e.kind !== "player") continue;
+        shadows.addShadow(this.shadowPoint.set(e.x,.62,e.z),.59,.48,.39);
+        const actor = this.objects.get(e.id)!;
+        const racket = actor.getObjectByName(e.arm ? "tracked-racket" : "action-racket")!;
+        if (e.arm) {
+          this.shadowAxis.set(1,0,0).applyQuaternion(e.arm.rotation).applyAxisAngle(THREE.Object3D.DEFAULT_UP,actor.rotation.y);
+          const angle = Math.atan2(-this.shadowAxis.z,this.shadowAxis.x);
+          shadows.addShadow(racket.getWorldPosition(this.shadowPoint),.32,.128,.26,angle);
+        } else {
+          racket.getWorldPosition(this.shadowPoint);
+          shadows.addShadow(this.shadowPoint,.28,.13,.23);
+        }
+      }
+      shadows.refresh();
+    }
     if (diagnostics && frame.tennis) {
       if (!this.trace) {
         this.trace = new TennisTrace();
@@ -238,6 +284,10 @@ export class Renderer {
     this.scene.traverse((object) => {
       if (object instanceof THREE.Mesh) object.geometry.dispose();
     });
+    this.tennisNetShadow?.geometry.dispose();
+    this.tennisNetShadow?.material.dispose();
+    this.tennisShadows?.material.dispose();
+    this.tennisShadows?.dispose();
     this.material.dispose();
     this.view?.dispose();
     this.fallback?.remove();

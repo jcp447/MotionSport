@@ -1,6 +1,8 @@
+import { projectTennisShadow, tennisColors } from '../src/render/tennisAppearance'
+import { TennisLocomotion } from '../src/render/tennisLocomotion'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Euler, Material, Quaternion, Vector3 } from 'three'
-import { Athlete } from '../src/render/actors'
+import { Color, Euler, Material, Quaternion, Vector3 } from 'three'
+import { Athlete, sportsProp } from '../src/render/actors'
 import { FlatView } from '../src/render/flat'
 import type { Entity, GameFrame } from '../src/core/types'
 import { solveArm } from '../src/motion/arm'
@@ -17,6 +19,7 @@ describe('tracked tennis model', () => {
     const entity: Entity = { kind: 'player', id: 'p0', x: 1, y: 0, z: 8, yaw }
     const athlete = new Athlete('tennis', entity, new Material())
     const racket = athlete.getObjectByName('tracked-racket')!
+    expect(racket.parent!.children).toHaveLength(2)
     const handMesh = athlete.getObjectByName('tracked-hand')!
     const fallback = athlete.getObjectByName('action-racket')!
     const worldYaw = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw)
@@ -61,5 +64,57 @@ describe('tracked Canvas court', () => {
     view.render(frame, 0, true)
     expect(ctx.lineTo.mock.calls.slice(-6)).not.toEqual(firstStrings)
     expect(ctx.arc).toHaveBeenCalledOnce()
+  })
+})
+
+describe('tennis presentation', () => {
+  it('projects shadows in the same direction as height increases', () => {
+    const near = projectTennisShadow({ x:1, y:.145, z:7 })
+    const high = projectTennisShadow({ x:1, y:3.145, z:7 })
+    expect(high.x-near.x).toBeCloseTo(18/11)
+    expect(high.z-near.z).toBeCloseTo(-15/11)
+    expect(projectTennisShadow({x:1,y:0,z:7})).toEqual({x:1,z:7})
+  })
+
+  it('uses separate fixed colors within the ball geometry so they rotate with the world pose', () => {
+    const mesh = sportsProp('tennis',{ id:'ball', kind:'ball', x:0, y:1, z:2 },new Material())
+    const colors = mesh.geometry.getAttribute('color')
+    const positions = mesh.geometry.getAttribute('position')
+    const lime = new Color(tennisColors.lime), coral = new Color(tennisColors.coral)
+    const observer = new Vector3(0,0,1)
+    const point = new Vector3()
+    const sample = () => {
+      let front = 0, back = 0
+      for (let i=0; i<positions.count; i++) {
+        const color = new Color().fromBufferAttribute(colors,i)
+        if (point.fromBufferAttribute(positions,i).applyQuaternion(mesh.quaternion).dot(observer)<.05) continue
+        if (Math.abs(color.g-lime.g)<.001) front++
+        if (Math.abs(color.g-coral.g)<.001) back++
+      }
+      return [front, back]
+    }
+    const before = sample()
+    expect(before[0]).toBeGreaterThan(before[1]+40)
+    mesh.rotateY(Math.PI)
+    expect(sample()).toEqual([before[1],before[0]])
+  })
+
+  it.each([0,Math.PI])('keeps a support foot fixed through a lateral run, reversal and stop (%s)', yaw => {
+    const gait = new TennisLocomotion()
+    const e: Entity = {id:'p0',kind:'player',yaw,x:0,y:0,z:8}
+    const dt = 1/60
+    gait.update(e,dt)
+    let steps = 0
+    for (let i=0; i<95; i++) {
+      const previous = gait.feet.map(f => ({x:f.x,z:f.z,lift:f.lift}))
+      if (i<30) e.x+=.075
+      else if (i<58) e.x-=.081
+      gait.update(e,dt)
+      expect(gait.feet.some((foot,index) => foot.x===previous[index].x && foot.z===previous[index].z)).toBe(true)
+      if (gait.feet.some(f => f.lift>.03)) steps++
+    }
+    expect(steps).toBeGreaterThan(30)
+    expect(gait.feet.every(f => f.lift<1e-6)).toBe(true)
+    expect(Math.abs(gait.lateral)).toBeLessThan(.02)
   })
 })
