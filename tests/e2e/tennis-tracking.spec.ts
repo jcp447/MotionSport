@@ -111,7 +111,7 @@ test('a calibrated phone turns the tennis racket at rest over WebRTC and can ret
     const shaft = (q: number[]) => new Vector3(1, 0, 0).applyQuaternion(new Quaternion().fromArray(q))
     expect(shaft(original.racket).angleTo(shaft(turned.racket))).toBeLessThan(3 * Math.PI / 180)
     await expect(impact).toHaveAttribute('data-kind', '')
-    await expect(page.locator('.game-scores')).toContainText('0 · 0')
+    await expect(page.getByTestId('tennis-points-0')).toHaveText('0')
 
     // Hold the new grip still, then make it the neutral orientation. The
     // virtual racket should return to its initial pose without hitting a ball.
@@ -162,10 +162,16 @@ test('a paired receiver can let a serve pass and return the next one with a meas
     // even auto-positioning and a passing ball must not cause a return.
     await phone.evaluate(() => { window.tennisImu.targetSwing = -18 })
     await phone.waitForFunction(() => window.tennisImu.swing === -18)
+    const scoreboard = page.getByTestId('tennis-scoreboard')
+    const call = page.getByTestId('tennis-bounce-call')
+    await expect(scoreboard).toBeVisible()
     await serve.click()
+    await expect(scoreboard).toHaveAttribute('data-hidden','true')
+    await expect(call.getByText('2nd Bounce', {exact:true})).toBeVisible()
+    await expect(scoreboard).toHaveAttribute('data-hidden','false')
     await expect(miss).toContainText('Movimiento insuficiente')
     await expect(impact).toHaveAttribute('data-kind', 'serve')
-    await expect(page.locator('.game-scores')).toContainText('15')
+    await expect(page.getByTestId('tennis-points-0')).toHaveText('15')
     await info.attach('stationary-receiver', { body: await miss.innerText(), contentType: 'text/plain' })
     await expect(status).toContainText('Primer servicio')
 

@@ -4,13 +4,34 @@ import type { Vec3 } from '../motion/types'
 
 export const tennisColors = { lime:'#e9fb67', coral:'#e85843', seam:'#fff4d8' } as const
 export const tennisBallRadius = .145
-// Matches the position of the directional light used on the tennis court.
+export type SunDirection = readonly [number, number, number]
 export const tennisSun = [-6, 11, 5] as const
+const daylight: readonly SunDirection[] = [
+  tennisSun, [-3.1,12,6.6], [3.7,11,6.2], [6.8,12,3.8], [-1.4,11.8,7.3],
+]
+let daylightIndex: number | undefined
+
+export function nextTennisSun(): SunDirection {
+  const [sample] = crypto.getRandomValues(new Uint32Array(1))
+  daylightIndex = daylightIndex === undefined ? sample % daylight.length
+    : (daylightIndex+1+sample%(daylight.length-1)) % daylight.length
+  return daylight[daylightIndex]
+}
+
+export const tennisTerraces = [-1,1].flatMap(side => [-5,5].map(z => ({ side, x:side*12.35, z })))
 export const tennisPaint = '#b5694e'
 export const tennisFrame = '#5e887b'
 export const netEnd = 6.395
 export const netCenter = .914
 export const netTop = (x: number) => netCenter + .156 * Math.abs(x) / netEnd
+
+// Keep the call visible at the nearest edge for a bounce beyond the camera.
+export function tennisCallPosition(ndcX: number, ndcY: number) {
+  return {
+    x: THREE.MathUtils.clamp((ndcX+1)*50, 2, 98),
+    y: THREE.MathUtils.clamp((1-ndcY)*50, 12, 98),
+  }
+}
 
 export function tennisBall(material: THREE.Material) {
   // Hard color boundaries follow the rotating mesh. A narrow, skewed seam
@@ -33,19 +54,23 @@ export function tennisBall(material: THREE.Material) {
   for (let i=0; i<strip.length; i+=3) cream.toArray(strip,i)
   seam.setAttribute('color',new THREE.BufferAttribute(strip,3))
   geometry.push(seam)
-  const mesh = new THREE.Mesh(mergeGeometries(geometry),material)
+  const ball = mergeGeometries(geometry)
+  const grain = new Float32Array(ball.getAttribute('position').count*4)
+  for (let i=2; i<grain.length; i+=4) grain[i] = .25
+  ball.setAttribute('grain',new THREE.BufferAttribute(grain,4))
+  const mesh = new THREE.Mesh(ball,material)
   for (const piece of geometry) piece.dispose()
   return mesh
 }
 
-export function projectTennisShadow(p: Vec3) {
-  const scale = Math.max(0,p.y)/tennisSun[1]
-  return {x:p.x - tennisSun[0]*scale, z:p.z - tennisSun[2]*scale}
+export function projectTennisShadow(p: Vec3, sun: SunDirection = tennisSun) {
+  const scale = Math.max(0,p.y)/sun[1]
+  return {x:p.x - sun[0]*scale, z:p.z - sun[2]*scale}
 }
 
-export function tennisNetShadow(segment: (a: Vec3,b: Vec3) => void) {
+export function tennisNetShadow(segment: (a: Vec3,b: Vec3) => void, sun: SunDirection = tennisSun) {
   function project(x: number, y: number) {
-    return { ...projectTennisShadow({x,y,z:0}), y:.010 }
+    return { ...projectTennisShadow({x,y,z:0},sun), y:.010 }
   }
   for (let x = -netEnd+.16; x < netEnd; x += .26)
     segment(project(x,.07),project(x,netTop(x)))
@@ -60,7 +85,7 @@ export function tennisNetShadow(segment: (a: Vec3,b: Vec3) => void) {
 export class TennisShadows extends THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
   private transform = new THREE.Object3D()
   private opacity = new THREE.InstancedBufferAttribute(new Float32Array(64),1)
-  constructor() {
+  constructor(private sun: SunDirection = tennisSun) {
     super(new THREE.PlaneGeometry(2,2), new THREE.ShaderMaterial({
       transparent:true, depthWrite:false,
       uniforms:{ tint:{value:new THREE.Color('#362e27')} },
@@ -91,7 +116,7 @@ export class TennisShadows extends THREE.InstancedMesh<THREE.PlaneGeometry, THRE
   }
 
   addShadow(p: Vec3, width: number, length: number, opacity: number, angle = 0) {
-    const at = projectTennisShadow(p), t = this.transform
+    const at = projectTennisShadow(p,this.sun), t = this.transform
     t.position.set(at.x,.012,at.z)
     t.rotation.z = angle
     t.scale.set(width,length,1)

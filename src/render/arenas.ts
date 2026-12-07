@@ -1,6 +1,6 @@
 import type { Vec3 } from '../motion/types'
 import type { SportId } from '../core/types'
-import { netEnd, netTop, tennisPaint, tennisFrame } from './tennisAppearance'
+import { netEnd, netTop, tennisPaint, tennisFrame, tennisTerraces } from './tennisAppearance'
 import { Shapes, seeded } from './shapes'
 
 export const arenas = {
@@ -49,6 +49,7 @@ function net(s: Shapes, w: number, h: number, y: number, fabric: string, bottom:
 }
 
 export function tennisNet(s: Shapes) {
+  s.finish = 'fabric'
   const netColor = '#395453'
   for (const x of [-netEnd, netEnd]) {
     const top = netTop(x)
@@ -70,7 +71,10 @@ export function tennisNet(s: Shapes) {
 }
 
 function trees(s: Shapes, x: number, z: number, height: number, conifer: boolean, shade: number) {
+  const textured = s.finish !== 'smooth'
+  if (textured) s.finish = 'wood'
   s.cylinder([x, height * .22, z], height * .045, height * .065, height * .45, bark, 7)
+  if (textured) s.finish = 'leaves'
   const hues = ['#7baa79', '#538b77', '#8cae75', '#669e86']
   if (conifer) {
     s.cylinder([x, height * .57, z], 0, height * .26, height * .51, hues[shade], 7)
@@ -83,7 +87,9 @@ function trees(s: Shapes, x: number, z: number, height: number, conifer: boolean
 
 function landscape(s: Shapes, sport: SportId, shadowTrees: Vec3[]) {
   const random = seeded(7321)
+  if (sport === 'tennis') s.finish = 'turf'
   s.box([0, -.62, 1], [155, 1, 150], arenas[sport].under)
+  if (sport === 'tennis') s.finish = 'leaves'
   for (let i = 0; i < 13; i++) {
     const x = -75 + i * 12
     s.rock([x, -2.4, -38 - random() * 12], [12 + random() * 14, 6 + random() * 9, 12], i % 2 ? '#a4bf9e' : '#9ebdae', 1)
@@ -94,11 +100,12 @@ function landscape(s: Shapes, sport: SportId, shadowTrees: Vec3[]) {
   }
   for (const side of [-1, 1]) {
     for (let i = 0; i < 7; i++) {
-      const x = side * (13 + random() * 7), z = -16 + i*4, height = 3.3 + random()*3
+      const x = side * ((sport === 'tennis' ? 17 : 13) + random() * 7), z = -16 + i*4, height = 3.3 + random()*3
       trees(s,x,z,height,i % 2 === 0,i % 4)
       if (sport === 'tennis') shadowTrees.push({x,y:height*.65,z})
     }
   }
+  s.finish = 'smooth'
   for (let i = 0; i < 6; i++) {
     const x = -40 + i * 16
     s.orb([x, 13 + random() * 4, -54], [4, .8, 1.1], '#edf4da')
@@ -122,6 +129,7 @@ function stands(s: Shapes, people: Shapes, x: number, z: number, count: number, 
   const shirts = tennis ? ['#a7c7a2','#578b87','#c7977d','#cbd4b2','#537b83','#d6ae6e'] : [lime, '#5797a3', '#f39b78', '#d4dfca', '#365e67', '#e3b25a']
   const skin = ['#d39b70', '#a16b4e', '#e6b897', '#895c46']
   const width = count * .86
+  if (tennis) s.finish = 'hard'
   for (let row = 0; row < 3; row++) {
     const rz = z - row * .82
     const base = (row + 1) * .43
@@ -131,7 +139,9 @@ function stands(s: Shapes, people: Shapes, x: number, z: number, count: number, 
       if (rand() > .83) continue
       const px = x - width / 2 + (col + .5) * .86
       const height = .7 + rand() * .28
+      if (tennis) people.finish = 'fabric'
       people.cylinder([px, base + height * .35, rz + .11], .17, .205, height * .56, shirts[Math.floor(rand() * shirts.length)], 7)
+      if (tennis) people.finish = 'skin'
       people.orb([px, base + height * .76, rz + .09], [.155, .17, .15], skin[Math.floor(rand() * skin.length)], 7)
       if (col % 3 !== 2) people.orb([px, base + height * .84, rz + .06], [.159, .105, .159], '#4c4a3e', 7)
     }
@@ -152,10 +162,13 @@ function court(s: Shapes, sport: 'tennis' | 'badminton' | 'pingpong' | 'volleyba
     }
     stripe(s, 0, -d, 0, d, white, y + .014, .04)
   } else {
-    const margin = sport === 'tennis' ? 1.8 : 1.4
+    const margin = sport === 'tennis' ? 3.1 : 1.4
+    if (sport === 'tennis') s.finish = 'hard'
     s.box([0, -.075, 0], [w * 2 + 2 * margin, .15, d * 2 + 2 * margin], sport === 'tennis' ? tennisFrame : color)
     if (sport === 'tennis') {
+      s.finish = 'clay'
       s.box([0,-.013,0],[w*2,.03,d*2],color)
+      s.finish = 'smooth'
       for (const side of [-1, 1]) {
         stripe(s, side * 4.115, -d, side * 4.115, d)
         stripe(s, -4.115, side * 6.4, 4.115, side * 6.4)
@@ -278,10 +291,10 @@ function baseball(s: Shapes) {
 }
 
 export function buildArena(sport: SportId) {
-  const scenery = new Shapes()
-  const crowd = new Shapes()
+  const scenery = new Shapes(sport === 'tennis')
+  const crowd = new Shapes(sport === 'tennis')
   const shadowTrees: Vec3[] = []
-  const courtNet = sport === 'tennis' ? new Shapes() : undefined
+  const courtNet = sport === 'tennis' ? new Shapes(true) : undefined
   if (courtNet) tennisNet(courtNet)
   if (sport === 'bowling') {
     bowling(scenery)
@@ -294,16 +307,23 @@ export function buildArena(sport: SportId) {
       default: court(scenery, sport)
     }
     if (sport !== 'golf') {
-      const z = -arenas[sport].depth - (sport === 'baseball' ? 7 : 3.2)
+      const z = -arenas[sport].depth - (sport === 'baseball' ? 7 : sport === 'tennis' ? 5.2 : 3.2)
       const seats = sport === 'tennis' || sport === 'baseball' ? 10 : 8
       stands(scenery, crowd, -seats * .45 - .6, z, seats, sport === 'tennis')
       stands(scenery, crowd, seats * .45 + .6, z, seats, sport === 'tennis')
       if (sport === 'tennis') {
         // A smaller stand behind the opposite baseline supports the reverse view.
-        const back = new Shapes(), fans = new Shapes()
+        const back = new Shapes(true), fans = new Shapes(true)
         stands(back,fans,0,z,9,true)
         scenery.append(back,Math.PI)
         crowd.append(fans,Math.PI)
+        for (const {side,x,z} of tennisTerraces) {
+          const terrace = new Shapes(true), spectators = new Shapes(true)
+          stands(terrace,spectators,0,0,9,true)
+          scenery.append(terrace,-side*Math.PI/2,x,z)
+          crowd.append(spectators,-side*Math.PI/2,x,z)
+          shadowTrees.push({x,y:.45,z})
+        }
       }
     }
   }

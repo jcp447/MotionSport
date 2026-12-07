@@ -5,16 +5,22 @@ type Point = [number, number, number]
 type Paint = string | number
 const origin: Point = [0, 0, 0]
 const unit: Point = [1, 1, 1]
+const finishes = {
+  smooth: [0,0,0,0], clay: [.52,0,0,0], turf: [0,.62,0,0],
+  fabric: [0,0,.42,0], skin: [0,0,.095,0], wood: [0,0,0,.38],
+  hard: [.12,0,.08,0], leaves: [0,.23,0,0],
+} as const
 const yAxis = new THREE.Vector3(0, 1, 0)
 
 /** Bake colored primitives into one mesh per animated joint or static scenery group. */
 export class Shapes {
   private parts: THREE.BufferGeometry[] = []
+  finish: keyof typeof finishes = 'smooth'
+  constructor(private textured = false) {}
 
   private add(geometry: THREE.BufferGeometry, color: Paint, position: Point, scale: Point, rotation?: THREE.Quaternion) {
     const unindexed = geometry.index ? geometry.toNonIndexed() : geometry
     if (unindexed !== geometry) geometry.dispose()
-    unindexed.deleteAttribute('uv')
     const matrix = new THREE.Matrix4().compose(
       new THREE.Vector3(...position), rotation ?? new THREE.Quaternion(), new THREE.Vector3(...scale),
     )
@@ -27,6 +33,23 @@ export class Shapes {
       colors[i + 2] = rgb.b
     }
     unindexed.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    if (!this.textured) {
+      unindexed.deleteAttribute('uv')
+      this.parts.push(unindexed)
+      return
+    }
+    const grain = new Float32Array(unindexed.getAttribute('position').count * 4)
+    if (this.finish !== 'smooth') {
+      const weights = finishes[this.finish]
+      const uv = unindexed.getAttribute('uv'), points = unindexed.getAttribute('position')
+      for (let i=0; i<points.count; i++) {
+        grain.set(weights,i*4)
+        if (this.finish === 'clay' || this.finish === 'turf')
+          uv.setXY(i,points.getX(i)*.27,points.getZ(i)*.27)
+        else uv.setXY(i,uv.getX(i)*1.5,uv.getY(i)*1.5)
+      }
+    }
+    unindexed.setAttribute('grain',new THREE.BufferAttribute(grain,4))
     this.parts.push(unindexed)
   }
 
@@ -62,8 +85,8 @@ export class Shapes {
       new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)))
   }
 
-  append(group: Shapes, yaw: number) {
-    for (const part of group.parts) this.parts.push(part.rotateY(yaw))
+  append(group: Shapes, yaw: number, x = 0, z = 0) {
+    for (const part of group.parts) this.parts.push(part.rotateY(yaw).translate(x,0,z))
     group.parts = []
   }
 

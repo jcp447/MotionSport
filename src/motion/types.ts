@@ -32,7 +32,14 @@ export interface TennisCollision {
   miss?: { player: number; ball: Vec3; strings: Vec3; gap: number; reason: 'reach' | 'motion' | 'late' }
 }
 
+export interface TennisPresentation {
+  inPlay: boolean
+  sides: { players: { name: string; color: string }[]; points: string; games: number }[]
+  bounceCall?: { kind: 'out' | 'doubleBounce'; at: Vec3 }
+}
+
 export interface TennisTelemetry {
+  presentation?: TennisPresentation
   ballVelocity: Vec3
   ballSpin: Vec3
   trail: Vec3[]

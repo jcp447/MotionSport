@@ -6,6 +6,7 @@ import { playTone } from "../core/audio";
 import type { Action, GameConfig, GameFrame, Lang } from "../core/types";
 import type { HostRoom } from "../net/host";
 import { Modal } from "./Modal";
+import { TennisScoreboard } from "./TennisScoreboard";
 import { TennisDiagnostics } from "./TennisDiagnostics";
 
 interface Props {
@@ -41,6 +42,7 @@ export function Match({
     [repeat, setRepeat] = useState(0),
     [replay, setReplay] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null),
+    tennisCall = useRef<HTMLDivElement>(null),
     handler = useRef<(i: number, a: Action) => void>(() => {}),
     pause = useRef(false),
     replaying = useRef(false),
@@ -90,6 +92,9 @@ export function Match({
         logAt = 0,
         replayIndex = 0,
         replayTime = 0;
+      let shownInPlay: boolean | undefined;
+      let priorCall: "out" | "doubleBounce" | undefined;
+      let callUntil = 0;
       const history: GameFrame[] = [];
       const act = (i: number, a: Action) => {
         if (i >= 0 && !pause.current && !done &&
@@ -140,7 +145,25 @@ export function Match({
         }
         const displayed = replaying.current && history.length ? history[replayIndex] : state;
         renderer.render(displayed, dt, diagnostics.current);
-        if (now - shown > 95) {
+        const view = state.tennis?.presentation;
+        const call = view?.bounceCall;
+        if (call?.kind !== priorCall) {
+          priorCall = call?.kind;
+          callUntil = now + 1050;
+        }
+        const marker = tennisCall.current;
+        if (marker) {
+          const pin = call && now < callUntil && !replaying.current ? renderer.tennisPoint(call.at) : undefined;
+          marker.hidden = !pin;
+          if (pin) {
+            marker.dataset.call = call!.kind;
+            marker.dataset.edge = pin.x < 17 ? "left" : pin.x > 83 ? "right" : "";
+            marker.style.left = pin.x + "%";
+            marker.style.top = pin.y + "%";
+          }
+        }
+        if (now - shown > 95 || shownInPlay !== view?.inPlay) {
+          shownInPlay = view?.inPlay;
           setFrame(state);
           shown = now;
         }
@@ -223,7 +246,14 @@ export function Match({
           ref={canvas}
           aria-label={t("Escenario deportivo", "Sports arena")}
         />
-        {frame && (
+        {frame?.tennis?.presentation && <TennisScoreboard score={frame.tennis.presentation}
+          hidden={frame.tennis.presentation.inPlay || replay} lang={lang}
+          training={config.mode === "training" ? frame.scores[2]?.value : undefined}/>}
+        {config.sport === "tennis" && <div ref={tennisCall} className="tennis-bounce-call" data-testid="tennis-bounce-call" hidden aria-hidden="true">
+          <span data-label="out">OUT</span>
+          <span data-label="doubleBounce">2nd Bounce</span>
+        </div>}
+        {frame && !frame.tennis?.presentation && (
           <div className="game-scores">
             {frame.scores.map((s, i) => (
               <div key={i}>

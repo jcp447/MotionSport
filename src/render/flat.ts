@@ -2,7 +2,7 @@ import type { Entity, GameFrame, SportId } from '../core/types'
 import { arenas } from './arenas'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { cameraShot } from './camera'
-import { netEnd, netTop, projectTennisShadow, tennisBallRadius, tennisColors, tennisFrame, tennisNetShadow } from './tennisAppearance'
+import { netEnd, netTop, projectTennisShadow, tennisBallRadius, tennisColors, tennisFrame, tennisNetShadow, tennisCallPosition, tennisSun, tennisTerraces, type SunDirection } from './tennisAppearance'
 import { TennisLocomotion } from './tennisLocomotion'
 import { TENNIS_RACKET } from '../motion/arm'
 import { contactColors, drawContactOverlay } from './tennisContactOverlay'
@@ -28,7 +28,8 @@ export class FlatView {
   private cameraTime?: number
   private footsteps = new Map<string,TennisLocomotion>()
 
-  constructor(private canvas: HTMLCanvasElement, private sport: SportId, private focus = 'p0') {
+  constructor(private canvas: HTMLCanvasElement, private sport: SportId, private focus = 'p0',
+    private sun: SunDirection = tennisSun) {
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('Canvas 2D unavailable')
     this.ctx = ctx
@@ -50,6 +51,12 @@ export class FlatView {
     const perspective = .65 + t * .46
     return { x: this.width / 2 + x * scale * perspective, y: this.height * (.19 + t * .66) - y * scale * perspective, scale: scale * perspective }
   }
+  tennisPoint(at: Vec3) {
+    if (!this.tennisCamera || !this.width) return
+    const p = this.sample.copy(at).project(this.tennisCamera)
+    return tennisCallPosition(p.x,p.y)
+  }
+
   private line(a: V, b: V, color: string, width = 1.5) {
     const c = this.ctx, p = this.project(...a), q = this.project(...b)
     c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y)
@@ -103,7 +110,7 @@ export class FlatView {
       this.polygon([[0,0,6.6],[5,0,2],[0,0,-3.3],[-5,0,2]], '#c99570')
       corners.forEach((v,i) => { this.line(v,corners[(i+1)%4],white); const p = this.project(...v); c.fillStyle = white; c.fillRect(p.x-3,p.y-2,6,4) })
     } else {
-      if (this.sport === 'tennis') this.quad(-w-1.8,-d-1.8,w+1.8,d+1.8,tennisFrame)
+      if (this.sport === 'tennis') this.quad(-w-3.1,-d-3.1,w+3.1,d+3.1,tennisFrame)
       this.quad(-w-(y ? .08 : this.tennisCamera ? 0 : 1),-d-(y ? .08 : this.tennisCamera ? 0 : 1),w+(y ? .08 : this.tennisCamera ? 0 : 1),d+(y ? .08 : this.tennisCamera ? 0 : 1),color,y)
       bounds(w,d)
       if (this.sport === 'tennis' || this.sport === 'badminton') {
@@ -168,6 +175,22 @@ export class FlatView {
     }
   }
 
+  private drawTennisTerraces() {
+    for (const {side,x,z} of tennisTerraces) {
+      this.quad(x-1.6,z-3.85,x+1.6,z+3.85,'#749188')
+      for (let row=2; row>=0; row--) {
+        const seat = x+side*(row*.78-.7), height = .40*(row+1)
+        this.polygon([[seat,0,z-3.8],[seat,0,z+3.8],[seat,height,z+3.8],[seat,height,z-3.8]],'#819b90')
+        this.line([seat,height,z-3.8],[seat,height,z+3.8],'#c0c6a9',2)
+        for (let i=0; i<9; i++) {
+          const p = this.project(seat,height+.3,z+(i-4)*.79)
+          this.oval(p.x,p.y,.17*p.scale,.24*p.scale,i%2 ? '#527785' : '#ba9b69')
+          this.oval(p.x,p.y-.25*p.scale,.123*p.scale,.128*p.scale,'#c79878')
+        }
+      }
+    }
+  }
+
   private drawTennisNet() {
     for (let x = -netEnd+.16; x < netEnd; x += .26)
       this.line([x,.07,0],[x,netTop(x),0],'rgba(37,63,59,.68)',.8)
@@ -180,7 +203,7 @@ export class FlatView {
   }
 
   private shadow(p: Vec3, width: number, along: number, alpha: number) {
-    const {x,z} = projectTennisShadow(p)
+    const {x,z} = projectTennisShadow(p,this.sun)
     const center = this.project(x,0,z)
     const top = this.project(x,0,z+along), bottom = this.project(x,0,z-along)
     const ry = Math.abs(top.y-bottom.y)/2
@@ -314,11 +337,12 @@ export class FlatView {
     const horizon = this.tennisCamera ? Math.max(0,this.project(0,0,-140*Math.sign(this.tennisCamera.position.z)).y) : h*.145
     c.fillStyle = arenas[this.sport].sky; c.fillRect(0,0,w,h)
     c.fillStyle = arenas[this.sport].under; c.fillRect(0,horizon,w,h-horizon)
+    if (this.tennisCamera) this.drawTennisTerraces()
     this.court()
     const side = Math.sign(this.tennisCamera?.position.z ?? 1)
     const ordered = [...frame.entities].sort((a,b) => side*(a.z-b.z))
     if (this.tennisCamera) {
-      tennisNetShadow((a,b) => this.line(vec(a),vec(b),'rgba(47,36,32,.25)',.75))
+      tennisNetShadow((a,b) => this.line(vec(a),vec(b),'rgba(47,36,32,.25)',.75),this.sun)
       for (const e of ordered) {
         if (e.kind === 'ball') this.shadow(e,.19+Math.min(e.y,7)*.026,.17+Math.min(e.y,7)*.021,.64-Math.min(e.y,7)*.035)
         if (e.kind !== 'player') continue
