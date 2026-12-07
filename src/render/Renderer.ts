@@ -4,6 +4,8 @@ import { Athlete, sportsProp } from "./actors";
 import { arenas, buildArena } from "./arenas";
 import { FlatView } from "./flat";
 import { cameraShot } from "./camera";
+import { contactColors, drawContactOverlay, type ContactLayer } from "./tennisContactOverlay";
+import type { Vec3 } from "../motion/types";
 
 class TennisTrace extends THREE.Group {
   private positions = new THREE.BufferAttribute(new Float32Array(256 * 3), 3).setUsage(THREE.DynamicDrawUsage);
@@ -13,15 +15,39 @@ class TennisTrace extends THREE.Group {
     new THREE.MeshBasicMaterial({ color: "#ff714f", side: THREE.DoubleSide, depthTest: false }),
   );
 
+  // Four rackets with their margins, three ball rings, vectors and a miss marker.
+  private overlayPosition = new THREE.BufferAttribute(new Float32Array(1024 * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  private overlayColor = new THREE.BufferAttribute(new Float32Array(1024 * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  private overlay = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false }));
+  private colors = new Map(Object.entries(contactColors).map(([layer, color]) => [layer, new THREE.Color(color)]));
+  private vertex = 0;
+  private segment = (layer: ContactLayer, from: Vec3, to: Vec3) => {
+    const color = this.colors.get(layer)!;
+    this.overlayPosition.setXYZ(this.vertex, from.x, from.y, from.z);
+    this.overlayPosition.setXYZ(this.vertex + 1, to.x, to.y, to.z);
+    this.overlayColor.setXYZ(this.vertex, color.r, color.g, color.b);
+    this.overlayColor.setXYZ(this.vertex + 1, color.r, color.g, color.b);
+    this.vertex += 2;
+  };
+
   constructor() {
     super();
+    this.overlay.geometry.setAttribute("position", this.overlayPosition);
+    this.overlay.geometry.setAttribute("color", this.overlayColor);
+    this.overlay.frustumCulled = false;
+    this.overlay.renderOrder = 1;
+    this.add(this.overlay);
     this.trail.geometry.setAttribute("position", this.positions);
     this.trail.frustumCulled = false;
     this.contact.renderOrder = 2;
     this.add(this.trail, this.contact);
   }
 
-  update(tennis: NonNullable<GameFrame["tennis"]>, camera: THREE.Camera) {
+  update(tennis: NonNullable<GameFrame["tennis"]>, camera: THREE.Camera, ball?: Vec3) {
+    this.vertex = 0;
+    drawContactOverlay(tennis, ball, this.segment);
+    this.overlayPosition.needsUpdate = this.overlayColor.needsUpdate = true;
+    this.overlay.geometry.setDrawRange(0, this.vertex);
     const points = tennis.trail;
     const count = Math.min(points.length, this.positions.count);
     const start = points.length - count;
@@ -39,6 +65,8 @@ class TennisTrace extends THREE.Group {
   }
 
   dispose() {
+    this.overlay.geometry.dispose();
+    this.overlay.material.dispose();
     this.trail.geometry.dispose();
     this.trail.material.dispose();
     this.contact.geometry.dispose();
@@ -199,7 +227,7 @@ export class Renderer {
         this.scene.add(this.trace);
       }
       this.trace.visible = true;
-      this.trace.update(frame.tennis, this.camera);
+      this.trace.update(frame.tennis, this.camera, frame.entities.find(e => e.id === "ball"));
     } else if (this.trace) this.trace.visible = false;
     view.render(this.scene, this.camera);
   }

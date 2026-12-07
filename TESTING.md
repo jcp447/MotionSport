@@ -1,5 +1,25 @@
 # Informe de validación
 
+## Devoluciones de tenis
+
+Se repitieron 132 jugadas en la tablet simulada con la versión publicada anterior (`954955c`) y el motor de esta entrega. Cada jugada usa la API normal de la partida. El sacador usa el control táctil para repetir exactamente el mismo envío y el receptor envía poses con su reloj de captura. Se cuentan devoluciones después de un bote legal cuyo vector de salida apunta hacia el campo contrario.
+
+| Ensayo | Versión anterior | Esta entrega |
+| --- | ---: | ---: |
+| Golpes intencionados que devolvieron la pelota | 26/60 | 60/60 |
+| Golpes intencionados que entraron con llegada irregular de los paquetes | 4/12 | 12/12 |
+| Contactos indebidos al dejarla pasar, temblar, sacudir, golpear tarde o por el lado contrario | 26/60 | 0/60 |
+
+El gesto intencionado es un arco de 54° en 260 ms, con tres direcciones de saque, ambas manos y ambos extremos de pista. Se desplaza el inicio del arco en −100, −50, 0, +50 y +100 ms respecto a una referencia de la trayectoria entrante. Son cinco instantes de inicio de ese gesto completo. En el ensayo de red, algunos paquetes llegan un fotograma más tarde a 60 Hz. Entre los controles negativos están una sacudida de ±5° a 12 Hz y un movimiento iniciado 650 ms tarde. Para reproducir las jugadas, ejecuta `npx vitest run tests/tennis-contact-scenarios.test.ts`.
+
+Las pruebas de golpes calculan el contacto y siguen la pelota hasta el suelo con la física del partido. Comprueban dirección al botar, altura sobre la red, potencia, tiempo de vuelo, efecto y rebote. Incluyen derechas y reveses paralelos, centrales y cruzados, voleas, globos ofensivos y defensivos, liftados, cortados, dejadas, remates y saques en ambos cuadros. Se repiten con ambas manos y desde ambos extremos. Para el remate, la dejada y el revés también se alimenta el modelo del brazo con giros de teléfono a 60 Hz. [Pruebas de golpes](tests/tennis-shots.test.ts)
+
+Dos mandos simulados consiguieron un saque y trece devoluciones consecutivas en cada una de las cuatro combinaciones de mano dominante. En individual, un mando con agarre neutro devolvió tres bolas consecutivas a la IA del partido y perdió el punto al dejar pasar la cuarta. El ensayo de navegador usa WebRTC entre dos contextos, una pelota de servicio legal y un solo gesto sintético del receptor. Comprueba el fallo con la raqueta quieta, el impacto al moverla y la inversión de la velocidad después del impacto. [Peloteos con dos mandos](tests/tennis-rallies.test.ts) · [Individual contra la IA](tests/tennis-solo-rally.test.ts) · [Mando conectado por WebRTC](tests/e2e/tennis-tracking.spec.ts)
+
+Pasaron 187 pruebas de Vitest y la comprobación de TypeScript en Linux cloud. En una medición local de 23 040 fotogramas simulados por versión, el percentil 95 del tiempo de CPU para recibir dos poses, avanzar la física y producir el estado de pantalla fue 0,009 ms en la versión anterior y 0,012 ms en esta. Se descartaron 30 partidas de calentamiento. Esta medición se reproduce con `npm exec vite-node -- scripts/bench-tennis.ts`. El dibujo, la captura del sensor y WebRTC quedan fuera de ese cronómetro.
+
+Para comprobar la experiencia física, actualiza ambos dispositivos y entra en **Tenis → Entrenamiento**. Intenta primero un intercambio de derechas. Repite con reveses, alterna un paralelo y un cruzado, y deja pasar una pelota con el móvil quieto. Si falla un movimiento que parecía alcanzable, **Diagnóstico → Contacto** muestra la separación registrada y los vectores del último impacto. Los ensayos cloud usan sensores sintéticos; la tasa de aciertos con jugadores, la comodidad y la latencia de mano a pantalla requieren el teléfono, la red y la tablet físicos.
+
 ## Tenis por movimiento · diciembre de 2026
 
 Las pruebas de esta versión usan sensores sintéticos con gravedad y rotación coherentes, dos navegadores enlazados por WebRTC y la autoridad de partido de la tablet. Las siguientes comprobaciones se pueden reproducir con `npm test` y `npm run test:e2e` después de compilar la PWA.

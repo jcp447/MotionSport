@@ -231,9 +231,15 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
           <p>{t('Mantén pulsado, balancea el móvil suavemente y suelta solo el botón. El giro de muñeca da efecto a la bola.', 'Hold the button, swing the phone gently and release only the button. A wrist turn adds spin.')}</p>
         </div>}
         {tracked && <div className="ctrl-bowling">
-          <p>{t('Gira la muñeca para orientar la raqueta. En el saque, lanza la pelota y mueve la raqueta para tocarla. Abre la cara y sube la mano para un globo.', 'Turn your wrist to angle the racket. To serve, toss the ball and move the racket to meet it. Open the face and lift your hand for a lob.')}</p>
+          <p>{t('Lanza la pelota para sacar. Al recibir, prepara la raqueta por el lado que vas a usar y acompaña la pelota hacia donde quieras enviarla.', 'Toss the ball to serve. On a return, prepare the racket on your chosen side and swing through the ball toward your target.')}</p>
           {inGame && <button className="ctrl-solid" type="button" disabled={!metric.ready || motion.access !== 'listening' || state.status === 'paused'}
             onClick={() => perform({ kind: 'toss', power: 0, aim: 0, spin: 0 })}>{t('Lanzar la pelota', 'Toss ball')}</button>}
+          <details>
+            <summary>{t('Cómo dirigir los golpes', 'How to place your shots')}</summary>
+            <p>{t('Para ir paralelo, orienta las cuerdas a lo largo de la línea. Para cruzar, gíralas hacia la otra esquina. Contactar más delante o más cerca del cuerpo también cambia el ángulo.', 'For a down-the-line shot, face the strings along the sideline. For crosscourt, turn them toward the far corner. Meeting the ball farther in front or closer to your body also changes the angle.')}</p>
+            <p>{t('Cepilla hacia arriba para liftar y hacia abajo para cortar. Con la cara abierta, eleva la mano para un globo defensivo o empuja también hacia delante para un globo ofensivo.', 'Brush up for topspin or down for slice. With an open face, lift for a defensive lob or add forward drive for an attacking lob.')}</p>
+            <p>{t('Antes del bote, acorta el gesto para volear. Amortigua con la cara abierta para una dejada. Para rematar una pelota alta, mueve la raqueta hacia delante y abajo.', 'Before the bounce, use a short stroke to volley. Cushion with an open face for a drop shot. To smash a high ball, swing forward and down.')}</p>
+          </details>
         </div>}
         {!tracked && <div className="ctrl-actions">{sportActions[sport].map((kind, i) => <button key={kind} className={i === 0 ? 'primary-action' : ''} type="button" onClick={() => sendTouch(kind)}>{i === 0 && <Zap size={18}/>} {actionName(kind, lang)}</button>)}</div>}
         <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), ...(last.action.kind === 'toss' ? [] : [Math.round(last.action.power * 100) + '%']), last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : tracked ? t('La raqueta sigue la orientación del móvil al calibrarse.', 'The racket follows phone orientation after calibration.') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>

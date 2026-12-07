@@ -6,11 +6,25 @@
 2. Mira hacia la tablet. Sujeta el móvil con la pantalla hacia ti y con su extremo superior apuntando hacia el lado de tu mano dominante, unos 30° por encima de la horizontal. Mantén esa postura un segundo hasta ver **Calibrado**. Esa es la posición de espera. Puedes volver a ella y pulsar **Recalibrar** durante el partido.
 3. Empieza una partida de tenis. Gira lentamente el teléfono sobre su eje largo. Las cuerdas deben abrirse y cerrarse aunque la pelota esté quieta. Haz esta comprobación antes del primer saque.
 4. Como sacador, pulsa **Lanzar la pelota** en el teléfono o levanta la raqueta. Cuando la pelota pase junto a las cuerdas, da un golpe corto hacia la pista. Si dejas caer la pelota sin tocarla, puedes repetir el lanzamiento. Sujeta el teléfono durante todo el movimiento.
-5. En el peloteo, el personaje se coloca para recibir. Golpea delante del cuerpo. Un barrido ascendente sobre la pelota produce liftado, uno descendente produce cortado y una cara abierta que sube puede producir un globo. También puedes dejar la cara preparada para una volea. **Solo táctil** cambia a los botones del mando.
+5. En el peloteo, prepara la raqueta al lado del cuerpo que vas a usar. El personaje corre por ti. Acompaña la pelota hacia el otro campo cuando llegue a las cuerdas. Abre **Cómo dirigir los golpes** en el teléfono para consultar los gestos. **Solo táctil** cambia a los botones del mando.
 
-## Por qué cambiaba tarde la raqueta
+## Colocar la devolución
 
-En la versión anterior el teléfono esperaba a reconocer un impulso y enviaba una acción con potencia, dirección y efecto. La tablet la admitía dentro de una zona alrededor del jugador. El dibujo del brazo avanzaba una animación de 0,35 segundos. Esa ruta perdía la orientación de la mano antes, durante y después del golpe.
+| Golpe | Movimiento del móvil |
+| --- | --- |
+| Paralelo, centro y cruzado | Desde un lateral, apunta la cara a lo largo de la línea, hacia el centro de la pista rival o hacia la esquina opuesta. Acompaña en esa dirección. El punto de contacto delante del cuerpo modifica el ángulo final. Funciona de derecha y de revés. |
+| Liftado y cortado | Cepilla la pelota hacia arriba para liftar o hacia abajo para cortar. La velocidad tangencial de las cuerdas determina cuánto gira. |
+| Volea | Antes del primer bote, adelanta la cara con un gesto corto. Puedes preparar una derecha o un revés. El resto del saque exige un bote en el cuadro. |
+| Globo | Abre la cara y eleva la mano. Un gesto predominante hacia arriba da más altura y tiempo de recuperación. Si además atraviesas la pelota hacia delante, el globo sale más bajo y rápido. |
+| Remate | Recibe una pelota alta con la raqueta preparada arriba. Atraviesa la pelota hacia delante y hacia abajo. |
+| Dejada | Abre ligeramente la cara, amortigua la pelota con un gesto corto, suave y casi horizontal o descendente. |
+| Saque | Orienta las cuerdas dentro del cuadro diagonal. La rapidez del gesto cambia la velocidad y la profundidad del saque. |
+
+## Por qué podía fallar una devolución
+
+En el saque, la tablet lanza la pelota junto a la mano dominante. En el intercambio, la versión anterior elegía dónde poner los pies según la dirección de llegada. Esto podía dejar las cuerdas al lado opuesto de la pelota incluso cuando la raqueta seguía bien al móvil. La tablet ahora calcula una posición alcanzable para los pies a partir de la postura de preparación, el tiempo de llegada y la trayectoria prevista con su bote.
+
+La tablet busca el contacto directo entre el volumen de la pelota y las cuerdas en movimiento durante cada paso físico. En el peloteo permite una pequeña separación espacial y temporal si la mano describe un golpe compatible. El margen se limita también en metros y respeta la red y los botes. La carrera automática por sí sola permite llegar al sitio, pero hace falta mover la mano para devolver la pelota.
 
 Del tenis original de Wii Sports tomamos el desplazamiento automático del jugador y la posibilidad de cambiar la dirección adelantando o retrasando el golpe. La referencia de MotionPlus en Wii Sports Resort es el tenis de mesa. Su equipo describe cómo una pequeña torsión de muñeca permite cambiar la cara de la pala y elegir entre corte y golpe ofensivo. En MotionSport el criterio observable es poder detener la muñeca, mantener la raqueta inclinada y aprovechar después esa orientación en el contacto. [Manual de Wii Sports](https://csassets.nintendo.com/noaext/image/private/t_KA_PDF/Wii_Wii_Sports?_a=DATAg1AAZAA0) · [Entrevista de Nintendo sobre Wii Sports Resort](https://www.nintendo.com/en-gb/Iwata-Asks/Iwata-Asks-Wii-Sports-Resort/Wii-Sports-Resort/5-Putting-Tennis-On-The-Table/5-Putting-Tennis-On-The-Table-220402.html)
 
@@ -31,6 +45,8 @@ Un solo teléfono mide la orientación y la aceleración de la mano. Varias posi
 
 Pulsa **Diagnóstico** en la tablet durante una partida. Puedes comparar el cuaternión del teléfono con el de la raqueta, ver el giro y la aceleración por eje y leer el RTT del mando. Los cuaterniones tienen una rotación fija de montaje diferente en reposo. Al girar el móvil 30°, la raqueta debe cambiar de orientación esos mismos 30°. El giro alrededor del eje largo debe conservar la dirección del mango y cambiar la cara de las cuerdas.
 
-La línea dibujada en la pista es el recorrido reciente de la pelota. El anillo señala el último impacto. Debajo se muestran sus coordenadas, la velocidad de la pelota y su rotación en radianes por segundo. El RTT mide una ida y vuelta por la red. Para medir el retardo completo de mano a pantalla hace falta observar físicamente ambos dispositivos.
+La línea de la pista dibuja el recorrido reciente de la pelota. El anillo señala el último impacto. En **Contacto**, las cuerdas aparecen en turquesa y la ayuda espacial en ámbar. Las flechas muestran la velocidad de entrada en azul, la de salida en verde, el movimiento de las cuerdas en violeta y la perpendicular a la cara en blanco. La marca rosa señala un fallo registrado. Junto al nombre del jugador aparecen la distancia y el motivo estimado. Si la raqueta pasó cerca, puedes distinguir un gesto insuficiente de una pelota que quedó fuera de alcance.
+
+El panel indica si el último contacto medido fue directo o asistido. También muestra la velocidad y la rotación de la pelota. El RTT mide una ida y vuelta por la red. Para medir el retardo completo de mano a pantalla hace falta observar físicamente ambos dispositivos.
 
 Los pasos anteriores también permiten comprobar en dispositivos reales el agarre de cada mano, la estabilidad con la muñeca quieta, el intervalo de golpe válido y la comodidad del saque. Los resultados de la automatización se registran en [el informe de pruebas](../TESTING.md).

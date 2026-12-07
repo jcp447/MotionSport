@@ -76,7 +76,7 @@ function angle(a: number[], b: number[]) {
   return 2 * Math.acos(Math.min(1, dot)) * 180 / Math.PI
 }
 
-async function startTrackedTennis(page: Page, phone: Page) {
+async function startTrackedTennis(page: Page, phone: Page, consolePlayer = false) {
   await page.setViewportSize({ width: 1024, height: 768 })
   await installSyntheticPhone(phone)
   await page.goto('./')
@@ -84,6 +84,7 @@ async function startTrackedTennis(page: Page, phone: Page) {
   await phone.getByRole('button', { name: 'Activar sensores' }).click()
   await expect(phone.getByText('Calibrado', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Tenis', exact: true }).click()
+  if (consolePlayer) await page.getByLabel('Jugar con la pantalla de la consola').check()
   await page.getByRole('button', { name: 'Comenzar partida' }).click()
   await page.getByRole('button', { name: 'Diagnóstico' }).click()
 }
@@ -137,6 +138,65 @@ test('a calibrated phone turns the tennis racket at rest over WebRTC and can ret
     await expect(page.getByTestId('racket-tracking-status')).toContainText('Sin movimiento recibido')
     await phone.getByRole('button', { name: 'Sacar', exact: true }).click()
     await expect(page.locator('.game-status')).toContainText('Devuelve la pelota')
+  } finally { await mobile.close() }
+})
+
+test('a paired receiver can let a serve pass and return the next one with a measured swing', async ({ browser, page }, info) => {
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  try {
+    const phone = await mobile.newPage()
+    await startTrackedTennis(page, phone, true)
+    await page.getByLabel('Escenario deportivo').evaluate((canvas: HTMLCanvasElement) => {
+      canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
+    })
+    await expect(page.locator('.arena-wrap canvas[aria-hidden="true"]')).toBeVisible()
+
+    const diagnostics = page.getByTestId('tennis-diagnostics')
+    const field = (label: string) => diagnostics.getByText(label, { exact: true }).locator('+ dd')
+    const miss = diagnostics.getByTestId('tennis-miss')
+    const impact = diagnostics.getByTestId('tennis-impact')
+    const serve = page.getByRole('button', { name: 'Saque', exact: true })
+    const status = page.locator('.game-status')
+    await expect(diagnostics.getByTestId('phone-quaternion')).toBeVisible()
+    await expect(miss).toHaveText('—')
+    await expect(field('Radio de la pelota')).toContainText('cm')
+
+    // Both players are human. While the receiver holds a ready position,
+    // even auto-positioning and a passing ball must not cause a return.
+    await phone.evaluate(() => { window.tennisImu.targetSwing = -18 })
+    await phone.waitForFunction(() => window.tennisImu.swing === -18)
+    await serve.click()
+    await expect(miss).toContainText('Movimiento insuficiente')
+    await expect(impact).toHaveAttribute('data-kind', 'serve')
+    await expect(page.locator('.game-scores')).toContainText('15')
+    await info.attach('stationary-receiver', { body: await miss.innerText(), contentType: 'text/plain' })
+    await expect(status).toContainText('Primer servicio')
+
+    // Observe the console's measured flight. A positive assist margin is
+    // only available after the legal service bounce. Start a single wrist
+    // stroke as the ball slows near its apex on the receiver's side.
+    const rising = diagnostics.evaluate(panel => new Promise<void>(resolve => {
+      function value(label: string) {
+        return Array.from(panel.querySelectorAll('dt')).find(dt => dt.textContent === label)?.nextElementSibling?.textContent ?? ''
+      }
+      const observer = new MutationObserver(() => {
+        const [, vertical, forward] = value('Velocidad XYZ (m/s)').trim().split(/\s+/).map(Number)
+        if (parseFloat(value('Margen de asistencia')) > 0 && forward < -3 && vertical <= 1.8) {
+          observer.disconnect()
+          resolve()
+        }
+      })
+      observer.observe(panel, { childList: true, subtree: true, characterData: true })
+    }))
+    await Promise.all([rising, serve.click()])
+    await phone.evaluate(() => { window.tennisImu.targetSwing = 33 })
+    await expect(impact).toHaveAttribute('data-kind', /^(forehand|topspin)$/)
+    await expect(field('Detección del último impacto')).toHaveText(/^(Con asistencia|Contacto directo)$/)
+    const vector = async (label: string) => (await field(label).innerText()).trim().split(/\s+/).map(Number)
+    expect((await vector('Entrada XYZ (m/s)'))[2]).toBeLessThan(-2)
+    expect((await vector('Salida XYZ (m/s)'))[2]).toBeGreaterThan(2)
+    expect(Math.hypot(...await vector('Cuerdas en el impacto XYZ (m/s)'))).toBeGreaterThan(.2)
+    await info.attach('paired-receiver-stroke', { body: await diagnostics.innerText(), contentType: 'text/plain' })
   } finally { await mobile.close() }
 })
 

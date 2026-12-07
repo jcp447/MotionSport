@@ -1,11 +1,13 @@
 import { Vector3 } from 'three'
 import type { Action, Entity, GameConfig, GameEngine, GameFrame, LocalText } from '../core/types'
-import { solveArm } from '../motion/arm'
+import { solveArm, TENNIS_RACKET } from '../motion/arm'
 import { PoseTimeline } from '../motion/timeline'
-import type { MotionPose, TennisTelemetry, Vec3 } from '../motion/types'
+import type { MotionPose, TennisCollision, TennisTelemetry, Vec3 } from '../motion/types'
 import { opposite, TennisScore, type Side } from './tennisScore'
-import { aimFlight, ballRadius, bounce, fly, makeBall, readStroke, sweepStrings, worldRacket, xyz,
+import { aimFlight, ballRadius, bounce, closestOnStrings, fly, launchMeasuredShot, minimumDriveTime, makeBall, readStroke, sweepStrings, worldRacket, xyz,
   type PhysicalShot, type RacketFrame, type StringContact, type StrokeKind } from './tennisPhysics'
+
+import { assistedSweep, playingStroke, rallyMargin, StrokeHistory } from './tennisContact'
 
 const halfLength = 11.885, serviceLine = 6.4, fixedStep = 1 / 120
 const text = (es: string, en: string): LocalText => ({ es, en })
@@ -14,23 +16,25 @@ const sideOf = (slot: number) => (slot % 2) as Side
 const signOf = (side: Side) => side === 0 ? 1 : -1
 type Avatar = Entity & { flash: number }
 type Phase = 'ready' | 'toss' | 'flight' | 'between' | 'finished'
-type Grip = { timeline: PoseTimeline; enabled: boolean; previous?: RacketFrame; current?: RacketFrame;
-  pose?: MotionPose; restingY?: number; footVelocity: Vector3 }
+type Grip = { timeline: PoseTimeline; stroke: StrokeHistory; enabled: boolean; previous?: RacketFrame; current?: RacketFrame;
+  pose?: MotionPose; restingY?: number }
 const strokeNames: Record<StrokeKind, LocalText> = {
   serve: text('Saque', 'Serve'), volley: text('Volea', 'Volley'), forehand: text('Derecha', 'Forehand'),
+  smash: text('Remate', 'Smash'), drop: text('Dejada', 'Drop shot'),
   backhand: text('Revés', 'Backhand'), lob: text('Globo', 'Lob'), topspin: text('Liftado', 'Topspin'), slice: text('Cortado', 'Slice'),
 }
 
 export function createGame(config: GameConfig): GameEngine {
   const count = config.doubles || config.players.length > 2 ? 4 : 2
   const width = count === 4 ? 5.485 : 4.115
+  const runout = width + 2.85
   const score = new TennisScore()
   const colors = ['#d3fa5c', '#ff8152', '#4ad5bc', '#efbe69']
   const avatars: Avatar[] = Array.from({ length: count }, (_, n) => ({
     id: 'p' + n, kind: 'player', x: 0, y: 0, z: 0, yaw: sideOf(n) ? 0 : Math.PI,
     color: config.players[n]?.color || colors[n], flash: 0
   }))
-  const grips: Grip[] = avatars.map(() => ({ timeline: new PoseTimeline(), enabled: false, footVelocity: new Vector3() }))
+  const grips: Grip[] = avatars.map(() => ({ timeline: new PoseTimeline(), stroke: new StrokeHistory(), enabled: false }))
   const name = (slot: number) => config.players[slot]?.name ?? 'CPU ' + String(slot + 1)
   const teamName = (side: Side) => count === 2 ? name(side) : name(side) + ' / ' + name(side + 2)
   const human = (slot: number) => Boolean(config.players[slot])
@@ -41,7 +45,9 @@ export function createGame(config: GameConfig): GameEngine {
   let pending: { player: number; command: Action; time: number } | null = null
   let event: GameFrame['event'], impact: TennisTelemetry['impact']
   let trail: Vec3[] = [], trailTime = 0
-  let intercept: Vector3 | null = null, contactOffsetX = 0
+  let intercept: Vector3 | null = null
+  let nearestMiss: TennisCollision['miss'], lastMiss: TennisCollision['miss']
+  let flightAge = 0
   const emit = (kind: NonNullable<GameFrame['event']>['kind']) => { event = { id: (event?.id ?? 0) + 1, kind } }
   const scatter = () => Math.random() * 2 - 1
   const nextSide = () => opposite(sideOf(hitter))
@@ -68,10 +74,12 @@ export function createGame(config: GameConfig): GameEngine {
     ball.spin.set(0, 0, 0)
     trail = []
     intercept = null
+    nearestMiss = undefined
     cue = faults === 0 ? text('Primer servicio', 'First serve') : text('Segundo servicio', 'Second serve')
   }
 
   function point(side: Side, reason: LocalText) {
+    if (phase === 'flight' && side === sideOf(hitter) && nearestMiss) lastMiss = nearestMiss
     score.award(side)
     faults = 0
     pending = null
@@ -111,31 +119,43 @@ export function createGame(config: GameConfig): GameEngine {
     const probe = makeBall(), p = avatars[receiver], s = signOf(nextSide())
     probe.position.copy(pos); probe.velocity.copy(velocity); probe.spin.copy(ball.spin)
     let bounced = false, best = Infinity
+    const grip = grips[receiver]
+    // Base the preferred contact side on the player's actual ready position. Picking
+    // the opposite side from the ball's x-coordinate used to put the strings beyond reach.
+    const hand = grip.pose?.hand === 'left' ? -1 : 1
+    const lateral = p.arm ? -s*p.arm.center.x : s*hand*.85
+    const offsetX = clamp(lateral, -1.02, 1.02)
+    const offsetZ = clamp(p.arm?.center.z ?? .42, .20, .68)
+    // Prepare for travel through the ball; the feet do not follow a swinging wrist.
+    const overhead = !serveInFlight && (p.arm?.center.y ?? 0) > 1.90 && pos.y > 1 && velocity.y > 4
+    const height = overhead ? 2.03 : 1.42
     intercept = null
-    for (let i = 1; i <= 105; i++) {
-      fly(probe, 1 / 36, false)
+    for (let i = 1; i <= 192; i++) {
+      fly(probe, 1 / 60, false)
       const v = probe.position
       if (v.y <= ballRadius && probe.velocity.y < 0) {
         if (bounced) break
         bounced = true
         bounce(probe)
       }
-      if (s*v.z < 1 || v.y < .57 || v.y > 2.15 || (serveInFlight && !bounced)) continue
-      const time = i / 36
-      const travel = Math.hypot(v.x-p.x, v.z-p.z)
-      const score = Math.abs(v.y-1.42)*2.1 + travel*.12 + Math.max(0, travel-5.8*time)*2.6
-      if (score < best) { best = score; intercept = v.clone() }
-    }
-    if (intercept) {
-      const grip = grips[receiver], dominant = s * (grip.pose?.hand === 'left' ? -1 : 1)
-      // A ball heading across the body invites a backhand. A player already holding the
-      // racket across the chest can also choose that side on a ball near the middle.
-      const across = (intercept.x-p.x)*dominant < -1.35 || (p.arm && -s*p.arm.center.x*dominant < -.16)
-      contactOffsetX = dominant * (across ? -.48 : .78)
+      if (s*v.z < 1 || v.y < .57 || v.y > 2.25 || (serveInFlight && !bounced)) continue
+      const x = clamp(v.x-offsetX,-runout,runout), z = v.z+s*offsetZ
+      const time = i / 60
+      const travel = Math.hypot(x-p.x, z-p.z)
+      const unreached = Math.hypot(Math.max(0, Math.abs(x-p.x)-6*time), Math.max(0, Math.abs(z-p.z)-5.7*time))
+      const outside = Math.abs(v.x - (x + offsetX))
+      // A baseline player prepares a groundstroke when both contacts are
+      // playable. A net player can cut it off early, including in doubles.
+      const volleyCost = !bounced && !overhead && Math.abs(p.z) > serviceLine ? 1.25 : 0
+      const cost = Math.abs(v.y-height)*2.1 + travel*.12 + unreached*2.6 + outside*2.6 + volleyCost
+      if (cost < best) {
+        best = cost
+        intercept = new Vector3(x, v.y, z)
+      }
     }
   }
 
-  function strike(player: number, command: Action, contact?: { shot: PhysicalShot; point: Vector3 }) {
+  function strike(player: number, command: Action, contact?: { shot: PhysicalShot; hit: StringContact; assisted: boolean }) {
     const serving = phase === 'ready' || phase === 'toss'
     const s = signOf(sideOf(player)), forward = -s
     const shot = contact?.shot
@@ -147,27 +167,35 @@ export function createGame(config: GameConfig): GameEngine {
     const clean = 1 - Math.abs(timing)
     const backhand = shot?.backhand ?? command.kind === 'backhand'
     const kind = shot?.kind ?? (serving ? 'serve' : volley ? 'volley' : backhand ? 'backhand' : 'forehand')
+    const incoming = xyz(velocity)
     let targetX: number, targetZ: number
-    if (serving) {
-      if (!shot) pos.set(avatars[player].x, 2.58, avatars[player].z)
-      const boxSign = Math.sign(avatars[player].x)
-      targetX = -boxSign*2.1 + aim*2.45
-      targetZ = forward*(2.4 + power*3.9)
+    if (shot) {
+      const target = launchMeasuredShot(ball, shot, forward, width, Math.sign(avatars[player].x))
+      targetX = target.x
+      targetZ = target.z
     } else {
-      const pull = timing * (backhand ? 1 : -1) * s
-      targetX = aim*(width-.32) + (shot ? 0 : pull*(1.14+power*1.24))
-      targetZ = forward*(volley ? 3.4+power*7.4 : 5.2+power*7)*(shot ? .96 : .73+clean*.27)
+      if (serving) {
+        pos.set(avatars[player].x, 2.58, avatars[player].z)
+        targetX = -Math.sign(avatars[player].x)*2.1 + aim*2.45
+        targetZ = forward*(2.4 + power*3.9)
+      } else {
+        const pull = timing * (backhand ? 1 : -1) * s
+        targetX = aim*(width-.32) + pull*(1.14+power*1.24)
+        targetZ = forward*(volley ? 3.4+power*7.4 : 5.2+power*7)*(.73+clean*.27)
+      }
+      const distance = Math.hypot(targetX-pos.x, targetZ-pos.z)
+      const pace = serving ? 13+power*8 : (10+12*power)*(.73+.27*clean)
+      ball.spin.set(forward*brush*110, command.spin*forward*32, forward*brush*aim*26)
+      let duration = Math.max(volley ? .59 : .71, distance / pace)
+      // Feed an ordinary playable bounce when the CPU faces a real racket.
+      // Its difficulty, pace, placement and spin still choose the challenge.
+      if (!serving && !human(player) && grips.some((g,i) => g.enabled && sideOf(i) !== sideOf(player)))
+        duration = Math.max(duration, minimumDriveTime(pos.y, 0))
+      aimFlight(ball, new Vector3(targetX, ballRadius, targetZ), duration)
     }
-    const distance = Math.hypot(targetX-pos.x, targetZ-pos.z)
-    const pace = serving ? 13+power*8 : (10+12*power)*(shot ? 1 : .73+.27*clean)
-    let duration = Math.max(volley ? .59 : .71, distance / pace)
-    if (shot) duration *= 1 + clamp(shot.openness, -.65, .70)*.24
-    if (kind === 'lob') duration = Math.max(1.75, duration*1.45)
-    // Keep an ordinary, clean swing playable. A poor face angle can still miss the box.
-    if (serving && shot) duration = Math.max(1.12, duration)
-    ball.spin.set(forward*brush*110, shot ? shot.sideSpin*92 : command.spin*forward*32,
-      forward*brush*aim*26)
-    aimFlight(ball, new Vector3(targetX, ballRadius, targetZ), duration)
+    nearestMiss = undefined
+    if (!serving && contact) lastMiss = undefined
+    flightAge = 0
     expectedX = targetX
     hitter = player
     bounces = 0
@@ -183,7 +211,13 @@ export function createGame(config: GameConfig): GameEngine {
     cue = strokeNames[kind]
     if (!serving && human(player) && Math.abs(timing) > .49 && !shot)
       cue = timing > 0 ? text(cue.es+' · Temprano', cue.en+' · Early') : text(cue.es+' · Tarde', cue.en+' · Late')
-    impact = { position: xyz(contact?.point ?? pos), player, kind }
+    if (shot?.kind === 'volley')
+      cue = shot.backhand ? text('Volea de revés','Backhand volley') : text('Volea de derecha','Forehand volley')
+    if (shot?.lobStyle)
+      cue = shot.lobStyle === 'attacking' ? text('Globo ofensivo','Attacking lob') : text('Globo defensivo','Defensive lob')
+    impact = { position: xyz(contact?.hit.point ?? pos), player, kind, incoming, outgoing: xyz(velocity),
+      ...(contact && {assisted: contact.assisted, normal: xyz(contact.hit.normal), racketVelocity: xyz(contact.hit.velocity),
+        backhand: contact.shot.backhand, lobStyle: contact.shot.lobStyle}) }
     trail = [xyz(pos)]
     trailTime = 0
     emit('hit')
@@ -198,6 +232,22 @@ export function createGame(config: GameConfig): GameEngine {
     if (sideOf(player) !== nextSide() || (serveInFlight && (player !== receiver || !bounces))) return false
     const p = avatars[player], facing = signOf(sideOf(player))
     return pos.z*facing >= 1 && pos.y >= .13 && pos.y <= 3 && Math.abs(pos.x-p.x) <= 1.95 && Math.abs(pos.z-p.z) <= 3.45
+  }
+
+  function swingCue(player: number) {
+    const g = grips[player]
+    if (!g.enabled) return reachable(player)
+    const side = signOf(sideOf(player))
+    if (!g.current || side*pos.z <= 0 || side*velocity.z <= 0 ||
+        (serveInFlight && (player !== receiver || !bounces))) return false
+    const center = g.current.center
+    const eta = (center.z - pos.z) / velocity.z
+    // Allow time to see the cue and perform a compact stroke. The trigger is
+    // based on arrival at the measured racket, including its side and height.
+    if (eta < -.044 || eta > .24) return false
+    const t = Math.max(0, eta)
+    const x = pos.x + velocity.x*t, y = pos.y + velocity.y*t - 4.905*t*t
+    return Math.abs(x-center.x) < 1.02 && Math.abs(y-center.y) < 1.05 && y > ballRadius
   }
 
   function placeTossBall() {
@@ -235,11 +285,14 @@ export function createGame(config: GameConfig): GameEngine {
     if (pose) {
       const state = g.timeline.push(pose, receivedMs)
       if (state === 'ignored') return
+      if (state === 'reset') g.stroke.clear()
+      g.stroke.push(pose)
       g.enabled = true
       if (pending?.player === player) pending = null
       if (state !== 'reset') return
     } else {
       g.timeline.clear()
+      g.stroke.clear()
       g.enabled = false
       avatars[player].arm = undefined
     }
@@ -278,6 +331,7 @@ export function createGame(config: GameConfig): GameEngine {
       }
     } else { point(sideOf(hitter), text('Segundo bote', 'Double bounce')); return }
     bounces++
+    flightAge = 0
     bounce(ball)
   }
 
@@ -290,62 +344,76 @@ export function createGame(config: GameConfig): GameEngine {
       let z = s*(closest ? (serveInFlight ? 8.7 : count === 4 && Math.abs(p.z)<6 ? 4.3 : 9.6) : 4)
       let run = 3.4
       if (closest && grips[i].enabled && intercept) {
-        x = intercept.x - contactOffsetX
-        z = intercept.z + s*.42
+        x = intercept.x
+        z = intercept.z
         run = 5.7
       }
-      const dx = clamp(clamp(x,-width-1.5,width+1.5)-p.x,-6*dt,6*dt)
+      const limit = closest && grips[i].enabled ? runout : width + 1.5
+      const dx = clamp(clamp(x,-limit,limit)-p.x,-6*dt,6*dt)
       const dz = clamp(z-p.z,-run*dt,run*dt)
       p.x += dx
       p.z += dz
-      grips[i].footVelocity.set(dx/dt, 0, dz/dt)
     })
   }
 
   const from = new Vector3(), to = new Vector3()
   function trackedContact(dt: number, before: number, now: number, start = 0) {
     const serving = phase === 'toss'
-    let best: { player: number; contact: StringContact } | undefined
+    let best: { player: number; contact: StringContact; assisted: boolean } | undefined
     for (let i = 0; i < count; i++) {
       const g = grips[i]
       if (!g.pose || !g.previous || !g.current) continue
+      const side = signOf(sideOf(i)), forward = -side
       if (serving ? (i !== hitter || timer < .13) :
-        (sideOf(i) !== nextSide() || (serveInFlight && (i !== receiver || !bounces)))) continue
+        (sideOf(i) !== nextSide() || side*to.z <= 0 || (serveInFlight && (i !== receiver || !bounces)))) continue
       const previous = start ? {
         center: g.previous.center.clone().lerp(g.current.center, start),
         rotation: g.previous.rotation.clone().slerp(g.current.rotation, start),
       } : g.previous
-      const c = sweepStrings(from, to, previous, g.current, dt)
-      if (!c || c.fraction > before || (best && c.fraction >= best.contact.fraction)) continue
-      // A held 30 Hz sample can advance several physics ticks at once on arrival.
-      // Measure the speed of THIS string in sender time, independently of display cadence.
+      // Broad-phase guard covers string radius, ball, assistance and the entire local sweep.
+      const distance = to.distanceTo(g.current.center)
+      const close = distance < 1.9 + from.distanceTo(to) + previous.center.distanceTo(g.current.center)
+      // A receiver who swung well outside lateral reach should still see the
+      // separation when the ball passed. Only the near pair needs a swept test.
+      if (!serving && !close && (i !== receiver || Math.abs(to.z-g.current.center.z) > .85)) continue
+      const exact = (serving || close) ? sweepStrings(from, to, previous, g.current, dt) : null
+      const assisted = !exact || exact.fraction > before
+      const hit = assisted ? (!serving && close && assistedSweep(from, to, previous, g.current, dt, before, side, flightAge)) : exact
+      if (!serving && i === receiver && distance < (nearestMiss?.gap ?? Infinity) + .55) {
+        const strings = closestOnStrings(to, g.current)
+        const gap = Math.max(0, strings.distanceTo(to) - ballRadius)
+        if (!nearestMiss || gap < nearestMiss.gap) {
+          nearestMiss = {player:i, ball:xyz(to), strings:xyz(strings), gap,
+            reason: hit ? 'motion' : (side*(to.z-g.current.center.z) > .25 ? 'late' : 'reach')}
+        }
+      }
+      if (!hit) continue
+      // Sender-time velocity is independent of 30/60/120 Hz display cadence. Calculate it
+      // in the athlete's frame first: assisted footsteps cannot count as a player's swing.
       const earlier = g.timeline.sample(now - 33, false)
       const seconds = earlier ? (g.pose.time - earlier.time) / 1000 : 0
-      if (earlier && seconds > .004 && seconds < .081) {
-        const previousGrip = worldRacket(solveArm(earlier), avatars[i], avatars[i].yaw!)
-        const was = c.string.clone().applyQuaternion(previousGrip.rotation).add(previousGrip.center)
-        c.velocity.copy(c.string).applyQuaternion(g.current.rotation).add(g.current.center)
-          .sub(was).divideScalar(seconds).add(g.footVelocity)
-      } else {
-        c.velocity.copy(g.footVelocity)
-      }
-      if (serving && c.velocity.length() < .72) continue
-      best = { player: i, contact: c }
+      if (!earlier || seconds <= .004 || seconds >= .081) continue
+      const old = worldRacket(solveArm(earlier), avatars[i], avatars[i].yaw!)
+      const was = hit.string.clone().applyQuaternion(old.rotation).add(old.center)
+      hit.velocity.copy(hit.string).applyQuaternion(g.current.rotation).add(g.current.center).sub(was).divideScalar(seconds)
+      if (serving ? hit.velocity.length() < .72 : !playingStroke(hit.velocity, seconds, hit.normal, forward, assisted)) continue
+      if (!serving && g.stroke.oscillating(g.pose.time)) continue
+      if (best && (best.assisted !== assisted ? !best.assisted : best.contact.fraction <= hit.fraction)) continue
+      best = { player: i, contact: hit, assisted }
     }
     if (!best) return false
-    const { player, contact } = best
+    const { player, contact, assisted } = best
     pos.lerpVectors(from, to, contact.fraction)
     const hand = grips[player].pose!.hand
-    const shot = readStroke(contact, ball, avatars[player], hand, -signOf(sideOf(player)), serving, !bounces)
-    strike(player, { kind: shot.kind, aim: shot.aim, power: shot.power, spin: shot.brush }, { shot, point: contact.point })
+    const shot = readStroke(contact, ball, avatars[player], hand, -signOf(sideOf(player)), serving, !bounces, grips[player].pose, pos)
+    strike(player, { kind: shot.kind, aim: shot.aim, power: shot.power, spin: shot.brush }, { shot, hit: contact, assisted })
     if (phase === 'flight') fly(ball, dt*(1-contact.fraction))
     return true
   }
 
   function tick(dt: number, now: number) {
     avatars.forEach(p => { if ((p.flash -= dt) <= 0) p.action = undefined })
-    for (const g of grips) g.footVelocity.set(0,0,0)
-    if (phase === 'flight') positionPlayers(dt)
+    if (phase === 'flight') { flightAge += dt; positionPlayers(dt) }
     updateGrips(now)
     if (phase === 'finished') return
     if (phase === 'between') { if ((timer -= dt) <= 0) ready(); return }
@@ -423,7 +491,7 @@ export function createGame(config: GameConfig): GameEngine {
     }, act, track,
     frame() {
       const active = phase === 'ready' || phase === 'toss' ? hitter : receiver
-      const nearBall = phase === 'flight' && reachable(receiver)
+      const nearBall = phase === 'flight' && swingCue(receiver)
       const status = nearBall && human(receiver) ? text('¡Golpea ahora!', 'Swing now!') : cue
       const hint = phase === 'ready' ? (grips[hitter].enabled
         ? text('Levanta la raqueta o pulsa Lanzar pelota. Golpea la pelota en el aire.', 'Raise the racket or tap Toss ball. Swing at the ball in the air.')
@@ -446,7 +514,14 @@ export function createGame(config: GameConfig): GameEngine {
         entities:[...players,{id:'ball',kind:'ball',...xyz(pos),rotation:{x,y,z,w}}],
         scores:([0,1] as Side[]).map(side=>({label:teamName(side),value:score.games[side]+' · '+score.label(side)})),
         activePlayer:human(active)?active:-1, status,hint,finished:phase==='finished',event,
-        tennis:{ ballVelocity:xyz(velocity), ballSpin:xyz(ball.spin), impact, trail:trail.slice(), controllers }
+        tennis:{ ballVelocity:xyz(velocity), ballSpin:xyz(ball.spin), impact, trail:trail.slice(), controllers,
+          collision:{ ballRadius, miss:lastMiss, rackets:grips.flatMap((g,player) => {
+            if (!g.current) return []
+            const {x,y,z,w} = g.current.rotation
+            const returning = phase === 'flight' && sideOf(player) === nextSide() && (!serveInFlight || (receiver === player && bounces > 0))
+            return [{player, center:xyz(g.current.center), rotation:{x,y,z,w}, radiusX:TENNIS_RACKET.radiusX,
+              radiusY:TENNIS_RACKET.radiusY, margin:returning ? rallyMargin : 0}]
+          }) } }
       }
       if (config.mode === 'training') frame.scores.push({label:'🎯',value:practice+'/8'})
       if (score.winner !== null) frame.winner = config.players.findIndex((_,i)=>sideOf(i)===score.winner)
