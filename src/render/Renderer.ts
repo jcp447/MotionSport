@@ -7,6 +7,8 @@ import { cameraShot } from "./camera";
 import { contactColors, drawContactOverlay, type ContactLayer } from "./tennisContactOverlay";
 import { TennisShadows, netEnd, tennisCallPosition, tennisNetShadow, tennisSun, nextTennisSun } from "./tennisAppearance";
 import { tennisMaterial } from "./tennisMaterials";
+import { tennisResultWon } from "../games/tennisScore";
+import { animateTennisResult } from "./tennisResult";
 import type { Vec3 } from "../motion/types";
 
 class TennisTrace extends THREE.Group {
@@ -89,6 +91,7 @@ export class Renderer {
   });
   private objects = new Map<string, THREE.Object3D>();
   private crowd?: THREE.Mesh;
+  private umpire?: THREE.Mesh;
   private trace?: TennisTrace;
   private tennisTile?: THREE.DataTexture;
   private tennisShadows?: TennisShadows;
@@ -97,6 +100,8 @@ export class Renderer {
   private shadowPoint = new THREE.Vector3();
   private shadowAxis = new THREE.Vector3();
   private time = 0;
+  private resultTime = 0;
+  private resultVariant = crypto.getRandomValues(new Uint8Array(1))[0]%3;
   private elapsed = 0;
   private samples = 0;
   private ratio = 1;
@@ -128,9 +133,15 @@ export class Renderer {
       const sun = new THREE.DirectionalLight("#fff3cf", 2.0);
       sun.position.set(...this.sunDirection);
       this.scene.add(sun);
-      const { scenery, crowd, courtNet, shadowTrees } = buildArena(sport);
+      const { scenery, crowd, courtNet, shadowTrees, umpire } = buildArena(sport);
       this.crowd = crowd.mesh(this.material);
       this.scene.add(scenery.mesh(this.material), this.crowd);
+      if (umpire) {
+        this.umpire = umpire.mesh(this.material);
+        this.umpire.position.set(8.8,2.01,-.14);
+        this.umpire.rotation.y = -Math.PI/2;
+        this.scene.add(this.umpire);
+      }
       if (courtNet) {
         const netMesh = courtNet.mesh(this.material);
         const vertices: number[] = [];
@@ -171,6 +182,10 @@ export class Renderer {
   }
   render(frame: GameFrame, dt: number, diagnostics = false) {
     this.time += dt;
+    if (this.sport === "tennis") {
+      this.resultTime = frame.finished ? this.resultTime+dt : 0;
+      if (frame.finished) frame = animateTennisResult(frame,this.resultTime,this.resultVariant);
+    }
     if (this.flat) {
       this.flat.render(frame, this.time, diagnostics);
       return;
@@ -211,8 +226,15 @@ export class Renderer {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, shot.fov, easing);
       this.camera.updateProjectionMatrix();
     }
-    if (this.crowd && this.quality !== "low" && this.sport !== "tennis")
-      this.crowd.position.y = Math.sin(this.time * 5) * 0.045;
+    if (this.crowd && this.quality !== "low") {
+      const winning = frame.finished && tennisResultWon(frame,Number(this.focus.slice(1)));
+      this.crowd.position.y = this.sport !== "tennis" || winning
+        ? Math.sin(this.time*5)*.045 : 0;
+    }
+    if (this.umpire) {
+      this.umpire.rotation.y = -Math.PI/2 + Math.sin(this.time*.86)*.13;
+      this.umpire.rotation.z = Math.sin(this.time*1.3)*.035;
+    }
     const shadows = this.tennisShadows;
     if (shadows) {
       shadows.count = 0;

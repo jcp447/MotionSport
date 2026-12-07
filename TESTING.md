@@ -1,5 +1,15 @@
 # Informe de validación
 
+## IA por poses, piernas articuladas, sets y vinculación compacta
+
+La IA planifica una intercepción y envía poses por el mismo búfer temporal que un mando. Las pruebas verifican contacto de cuerdas para derecha, revés, liftado, cortado, globo, dejada, ambas voleas y remate. Un partido simulado comprueba también el saque por encima de la cabeza de la IA y el resultado final. Las longitudes de muslo y pantorrilla son constantes y las pruebas comprueban frenadas, cambios de sentido y apoyo sin estiramiento en ambos extremos de la pista.
+
+La configuración permite un juego normal a cuatro puntos con ventaja. Los sets de dos a seis conservan la diferencia de dos juegos y el desempate de siete puntos con diferencia de dos al igualar el objetivo. Se comprueba cada opción, incluido el caso de ventaja en el desempate. Las poses de resultado son decorativas y las pruebas comprueban variantes de celebración y de derrota.
+
+Antes de cambiar el QR revisamos que la invitación añade la URL a un bloque codificado en bytes y que el ancho de presentación podía bajar a 190 píxeles. La nueva codificación conserva los mismos datos comprimidos y la corrección M. Usa el modo alfanumérico para el bloque variable, negro sobre blanco, seis módulos de margen y escalado entero por módulo. Las pruebas comparan versiones del QR, reconstruyen fragmentos y decodifican imágenes de oferta y respuesta, incluido el QR dibujado por los tres navegadores. Las pruebas de red se ejecutan con navegadores de escritorio, no con cámaras, iOS o Android físicos.
+
+Las gradas y el personal se incorporan a un escenario de geometría agrupada. La fluidez, la comodidad de la cámara de resultado y el alcance de lectura con teléfonos físicos requieren una prueba del equipo del usuario.
+
 ## Estadio cerrado, personajes y final de punto
 
 Las pruebas de representación verifican que la costura siga una curva en ambos sentidos sobre la esfera y que cambie el color visible al girarla. Los perfiles de mando admiten ambos personajes y mantienen compatibilidad con mensajes anteriores. Las pruebas de extremo a extremo cambian el personaje en el mando conectado y comprueban que la consola recoja la elección antes de iniciar la partida.

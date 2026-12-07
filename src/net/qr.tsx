@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { qrOptions, qrSegments } from './qrSymbol'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Clipboard, ClipboardCopy, Pause, Play, RotateCcw, ScanLine } from 'lucide-react'
 import type { Lang } from '../core/types'
-import { FrameReader, frames, LinkError, type NetError, type SignalKind } from './signal'
+import { FrameReader, qrFrames, LinkError, type NetError, type SignalKind } from './signal'
 
 const errors: Record<NetError, [string, string]> = {
   invalid: ['Código incompleto o incorrecto. Comprueba que pertenece a este paso.', 'Invalid or incomplete code. Check that it belongs to this step.'],
@@ -19,15 +20,25 @@ const joinUrl = () => new URL(import.meta.env.BASE_URL, location.origin).href
 
 export function QRView({ code, kind, lang }: { code: string; kind: SignalKind; lang: Lang }) {
   const es = lang === 'es'
-  const pages = frames(code, kind, joinUrl())
+  const pages = useMemo(() => qrFrames(code, kind, joinUrl()), [code,kind])
   const [index, setIndex] = useState(0), [cycle, setCycle] = useState(false)
-  const [url, setUrl] = useState(''), [copied, setCopied] = useState(false), [error, setError] = useState('')
+  const [image, setImage] = useState<{url:string; modules:number}>(), [width, setWidth] = useState(0), [copied, setCopied] = useState(false), [error, setError] = useState('')
+  const surface = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!surface.current) return
+    const resize = new ResizeObserver(entries=>setWidth(Math.floor(entries[0].contentRect.width)))
+    resize.observe(surface.current)
+    return () => resize.disconnect()
+  }, [])
   const field = useRef<HTMLTextAreaElement>(null)
   const value = pages[index % pages.length]
   useEffect(() => {
     let alive = true
-    import('qrcode').then(q => q.toDataURL(value, { width: 540, margin: 4, errorCorrectionLevel: 'M', color: { dark: '#12251eff', light: '#ffffffff' } }))
-      .then(data => { if (alive) setUrl(data) }).catch(() => { if (alive) setError(netError(new LinkError('invalid'), lang)) })
+    import('qrcode').then(async q => {
+      const input = qrSegments(value)
+      return {url:await q.toDataURL(input,qrOptions),modules:q.create(input,qrOptions).modules.size+12}
+    })
+      .then(data => { if (alive) setImage(data) }).catch(() => { if (alive) setError(netError(new LinkError('invalid'), lang)) })
     return () => { alive = false }
   }, [value, lang])
   useEffect(() => {
@@ -40,7 +51,9 @@ export function QRView({ code, kind, lang }: { code: string; kind: SignalKind; l
     catch { field.current?.focus(); field.current?.select(); setError(netError(new LinkError('clipboard'), lang)) }
   }
   return <div className="ms-qr-output">
-    <div className="ms-qr-surface">{url ? <img src={url} alt={es ? 'Código QR de vinculación' : 'Pairing QR code'} /> : <ScanLine size={44} />}</div>
+    <div className="ms-qr-surface" ref={surface}>{image ? <img src={image.url}
+      style={{width:width >= image.modules ? Math.floor(width/image.modules)*image.modules : '100%'}}
+      alt={es ? 'Código QR de vinculación' : 'Pairing QR code'} /> : <ScanLine size={44} />}</div>
     {pages.length > 1 && <div className="ms-qr-pages">
       <button type="button" className="ms-icon" onClick={() => setIndex(i => (i - 1 + pages.length) % pages.length)} aria-label={es ? 'QR anterior' : 'Previous QR'}><ChevronLeft size={18}/></button>
       <span>QR {index + 1} / {pages.length}</span>
@@ -74,7 +87,7 @@ function Scanner({ lang, onValue, onError }: { lang: Lang; onValue: (text: strin
       const scan = () => {
         if (stopped) return
         if (currentVideo.readyState >= 2 && currentVideo.videoWidth) {
-          const scale = Math.min(1, 800 / Math.max(currentVideo.videoWidth, currentVideo.videoHeight))
+          const scale = Math.min(1, 1152 / Math.max(currentVideo.videoWidth, currentVideo.videoHeight))
           const w = Math.round(currentVideo.videoWidth * scale), h = Math.round(currentVideo.videoHeight * scale)
           if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
           ctx.drawImage(currentVideo, 0, 0, w, h)

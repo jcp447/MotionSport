@@ -4,7 +4,7 @@ import { PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import { cameraShot } from './camera'
 import { stadiumRing } from '../games/tennisCourt'
 import { netEnd, netTop, projectTennisShadow, tennisBallRadius, tennisColors, tennisBallPanel, tennisFrame, tennisNetShadow, tennisCallPosition, tennisSun, type SunDirection } from './tennisAppearance'
-import { TennisLocomotion } from './tennisLocomotion'
+import { TennisLocomotion, solveTennisLegs } from './tennisLocomotion'
 import { TENNIS_RACKET } from '../motion/arm'
 import { contactColors, drawContactOverlay } from './tennisContactOverlay'
 import type { ArmPose, Vec3 } from '../motion/types'
@@ -190,11 +190,12 @@ export class FlatView {
       if (depth < 5 || this.viewForward.dot(new Vector3(x,0,z).sub(cam.position)) < 1 ||
           this.viewForward.dot(new Vector3(x+dx,0,z+dz).sub(cam.position)) < 1) continue
       const point = (t: number,y: number,offset: number): V => [x+dx*t+dz/wide*offset,y,z+dz*t-dx/wide*offset]
-      for (let row=3; row>=0; row--) {
-        const seat = .80+row*.90, height = 1.20+row*.48
+      this.polygon([point(0,5.6,7.5),point(1,5.6,7.5),point(1,12,7.5),point(0,12,7.5)],'#3e5b55')
+      for (let row=7; row>=0; row--) {
+        const seat = .80+row*.90, height = 1.20+row*.62
         this.polygon([point(0,height-.31,seat),point(1,height-.31,seat),
           point(1,height,seat),point(0,height,seat)],'#aab49b')
-        const count = Math.floor(wide/1.1)
+        const count = Math.floor(wide/1.26)
         for (let i=0;i<count;i++) {
           const t = (i+.5)/count
           const p = this.project(...point(t,height+.21,seat))
@@ -206,6 +207,33 @@ export class FlatView {
       this.polygon([point(0,0,0),point(1,0,0),point(1,1.08,0),point(0,1.08,0)],'#254e46')
       this.line(point(0,1.09,0),point(1,1.09,0),'#d2d7a4',2)
     }
+  }
+
+  private drawTennisStaff(near: boolean, side: number) {
+    for (const s of [-1,1]) {
+      const z = s*1.65, x = s*8.95
+      if ((z*side>=0) === near) this.official(x,z,.69)
+      const sz = s*14.45
+      if ((sz*side>=0) === near) for (const lx of [-8.45,8.45]) this.official(lx,sz,.91)
+      const benchZ = -s*5.45, benchX=s*9.15
+      if ((benchZ*side>=0) === near) {
+        this.line([benchX,.47,benchZ-1.05],[benchX,.47,benchZ+1.05],'#b99b6f',6)
+        for (const dz of [-.8,.8]) this.line([benchX,.0,benchZ+dz],[benchX,.47,benchZ+dz],ink,2)
+      }
+    }
+    if (!near) return
+    const x = 8.8
+    for (const side of [-1,1]) this.line([x+side*.42,0,.92],[x+side*.42,1.98,-.23],'#b4c9bd',2.4)
+    for (let i=1;i<=6;i++) this.line([x-.42,i*.3,.92-i*.172],[x+.42,i*.3,.92-i*.172],'#b4c9bd',1.8)
+    this.line([x-.47,1.98,-.24],[x+.47,1.98,-.24],ink,4)
+    this.official(x,-.14,2.06)
+  }
+
+  private official(x: number,z: number,base: number) {
+    const p = this.project(x,base+.24,z)
+    this.oval(p.x,p.y,.183*p.scale,.24*p.scale,'#315f69')
+    const h = this.project(x,base+.56,z)
+    this.oval(h.x,h.y,.124*p.scale,.137*p.scale,'#cb9d79')
   }
 
   private drawTennisNet() {
@@ -273,16 +301,17 @@ export class FlatView {
           let gait = this.footsteps.get(e.id)
           if (!gait) { gait = new TennisLocomotion(); this.footsteps.set(e.id,gait) }
           gait.update(e,dt)
-          const yaw = e.yaw ?? Math.PI
-          for (let i=0; i<2; i++) {
-            const foot = gait.feet[i], side = i === 0 ? -.16 : .16
-            this.line([e.x+Math.cos(yaw)*side,e.y+.77+gait.height,e.z-Math.sin(yaw)*side],
-              [foot.x,e.y+.13+foot.lift,foot.z],ink,scale*.17)
-            const f = this.project(foot.x,e.y+.085+foot.lift,foot.z)
+          const yaw = e.yaw ?? Math.PI, cos = Math.cos(yaw), sin = Math.sin(yaw)
+          const local = (v: Vec3): V => [e.x+cos*v.x+sin*v.z,e.y+v.y,e.z-sin*v.x+cos*v.z]
+          const {offset,legs} = solveTennisLegs(e,gait)
+          for (const {hip,knee,ankle} of legs) {
+            this.line(local(hip),local(knee),ink,scale*.19)
+            this.line(local(knee),local(ankle),ink,scale*.16)
+            const f = this.project(...local(ankle))
             this.oval(f.x,f.y,.14*f.scale,.078*f.scale,ink)
           }
-          const torso = this.project(e.x,e.y+1.11+gait.height,e.z)
-          const face = this.project(e.x,e.y+1.64+gait.height,e.z)
+          const torso = this.project(...local({x:offset.x,y:1.11+offset.y,z:offset.z}))
+          const face = this.project(...local({x:offset.x,y:1.64+offset.y,z:offset.z}))
           const shift = e.avatar === 'woman'
           const top = .30*scale, bottom = .36*scale
           this.ctx.beginPath()
@@ -389,8 +418,10 @@ export class FlatView {
         this.shadow(pose ? {x:e.x+pose.x*Math.cos(yaw)+pose.z*Math.sin(yaw), y:e.y+pose.y,
           z:e.z-pose.x*Math.sin(yaw)+pose.z*Math.cos(yaw)} : {x:e.x+.91*Math.cos(yaw),y:e.y+(e.action?1.64:1.04),z:e.z},.30,.14,.29)
       }
+      this.drawTennisStaff(false,side)
       for (const entity of ordered) if (entity.z*side < 0) this.drawEntity(entity,time,dt)
       this.drawTennisNet()
+      this.drawTennisStaff(true,side)
       for (const entity of ordered) if (entity.z*side >= 0) this.drawEntity(entity,time,dt)
     } else for (const entity of ordered) this.drawEntity(entity,time,dt)
     if (diagnostics && frame.tennis) this.drawTennisTrace(frame.tennis, frame.entities.find(e => e.id === 'ball'))

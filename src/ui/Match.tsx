@@ -6,6 +6,7 @@ import { playTone } from "../core/audio";
 import type { Action, GameConfig, GameFrame, Lang } from "../core/types";
 import type { HostRoom } from "../net/host";
 import { Modal } from "./Modal";
+import { tennisResultWon } from "../games/tennisScore";
 import { TennisScoreboard } from "./TennisScoreboard";
 import { TennisDiagnostics } from "./TennisDiagnostics";
 
@@ -275,6 +276,10 @@ export function Match({
               : t("Preparando la pista…", "Setting up the arena…")}
           </span>
         )}
+        {config.sport === "tennis" && frame?.finished && !replay && <div className="tennis-result-card" role="status">
+          <strong>{tennisResultWon(frame,Math.max(0,local)) ? t("VICTORIA","VICTORY") : t("DERROTA","DEFEAT")}</strong>
+          <span>{frame.scores.slice(0,2).map(s=>s.value.split(" · ")[0]).join(" – ")}</span>
+        </div>}
         {replay && (
           <span className="replay-label">{t("Repetición", "Replay")}</span>
         )}

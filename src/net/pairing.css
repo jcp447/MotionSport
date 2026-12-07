@@ -23,8 +23,8 @@
 .ms-net-modal .ms-main:hover { background:#cffa5c }
 .ms-net-modal .ms-sub { color:#254534; background:#edf2e7; border:1px solid #dce4d4; }
 .ms-net-modal .ms-quiet { color:#455a4a; display:block; margin:12px auto 0; border:0; background:transparent; font-size:12px; text-decoration:underline; text-underline-offset:2px }
-.ms-qr-surface { display:grid; place-items:center; background:white; aspect-ratio:1; width:min(255px,70vw); margin:0 auto; border:1px solid #d7ddce; border-radius:16px; overflow:hidden; }
-.ms-qr-surface img { display:block; width:100%; height:100%; image-rendering:pixelated }
+.ms-qr-surface { display:grid; place-items:center; background:white; aspect-ratio:1; width:min(330px,83vw); margin:0 auto; border:1px solid #d7ddce; border-radius:16px; overflow:hidden; }
+.ms-qr-surface img { display:block; width:100%; height:auto; image-rendering:pixelated }
 .ms-qr-pages { gap:10px; justify-content:center; margin-top:4px; font-size:12px; font-weight:700 }
 .ms-code { margin:11px 0 0; border:1px solid #d9dece; padding:10px 12px; border-radius:12px; background:#f6f7f0; }
 .ms-code summary { cursor:pointer; display:flex; align-items:center; gap:7px; color:#344a39; font-size:13px; font-weight:650 }
@@ -50,4 +50,4 @@
 .ms-camera>div { pointer-events:none; position:absolute; border:2px solid #d5ff7c; border-radius:14px; inset:12% 16%; }
 .ms-progress { justify-content:space-between; color:#305239; font-size:12px; font-weight:700; }
 .ms-connected { display:flex; align-items:center; justify-content:center; gap:6px; color:#477528; }
-@media(max-height:650px){ .ms-qr-surface{width:min(190px,42vh)} .ms-net-body{padding:16px} }
+@media(max-height:650px){ .ms-qr-surface{width:min(290px,49vh,82vw)} .ms-net-body{padding:16px} }

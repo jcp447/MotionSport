@@ -26,6 +26,7 @@ export interface GameConfig {
   difficulty: Difficulty;
   mode: Mode;
   doubles: boolean;
+  tennisGames?: number;
 }
 export interface Action {
   kind: string;

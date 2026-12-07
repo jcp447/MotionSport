@@ -34,6 +34,7 @@ export interface TennisCollision {
 
 export interface TennisPresentation {
   inPlay: boolean
+  targetGames?: number
   winner?: 0 | 1
   resetFade?: number
   sides: { players: { name: string; color: string }[]; points: string; games: number }[]

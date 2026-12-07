@@ -50,6 +50,49 @@ export function frames(code: string, kind: SignalKind, baseUrl: string) {
   return Array.from({ length: parts }, (_, index) =>
     prefix + ['MSF1', id, index + 1, parts, code.slice(index * CHUNK, (index + 1) * CHUNK)].join(':'))
 }
+// These characters use QR alphanumeric mode and are preserved in URL fragments.
+const qrAlphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ*+-./:'
+const qrRadix = qrAlphabet.length
+function compactQr(code: string) {
+  const bytes = atob(code.slice(4).replace(/-/g,'+').replace(/_/g,'/'))
+  let payload = ''
+  for (let i=0;i<bytes.length;i+=2) {
+    const pair = i+1<bytes.length
+    const n = bytes.charCodeAt(i)*(pair ? 256 : 1)+(pair ? bytes.charCodeAt(i+1) : 0)
+    payload += qrAlphabet[n%qrRadix] + qrAlphabet[Math.floor(n/qrRadix)%qrRadix]
+    if (pair) payload += qrAlphabet[Math.floor(n/qrRadix**2)]
+  }
+  return 'MSQ1:'+payload
+}
+
+function expandQr(compact: string) {
+  const payload = compact.slice(5)
+  if (payload.length < 2 || payload.length%3===1) throw new LinkError('invalid')
+  const bytes: number[] = []
+  for (let i=0;i<payload.length;i+=3) {
+    const pair = i+2<payload.length
+    const a=qrAlphabet.indexOf(payload[i]), b=qrAlphabet.indexOf(payload[i+1]), c=pair ? qrAlphabet.indexOf(payload[i+2]) : 0
+    const n = a+qrRadix*b+qrRadix**2*c
+    if (Math.min(a,b,c)<0 || n >= (pair ? 65536 : 256)) throw new LinkError('invalid')
+    if (pair) bytes.push(n >> 8)
+    bytes.push(n & 255)
+  }
+  return 'MS1.'+b64(Uint8Array.from(bytes))
+}
+
+export function qrFrames(code: string, kind: SignalKind, baseUrl: string) {
+  const compact = compactQr(code)
+  const prefix = kind==='offer' ? baseUrl.split('#')[0]+'#join=' : ''
+  if (compact.length <= 760) return [prefix+compact]
+  // Keep the type/sequence/checksum separate so fragmented codes remain
+  // recoverable in the in-app reader without concatenating URLs.
+  const length = 400, total = Math.ceil(compact.length/length)
+  if (total > MAX_CHUNKS) return frames(code,kind,baseUrl)
+  const id = checksum(compact)
+  return Array.from({length:total},(_,i)=>
+    prefix+['MSF2',id,i+1,total,compact.slice(i*length,(i+1)*length)].join(':'))
+}
+
 export class FrameReader {
   private parts = new Map<number, string>()
   private id = ''
@@ -59,8 +102,10 @@ export class FrameReader {
   add(raw: string): string | null {
     if (typeof raw !== 'string' || raw.length > 68_000) throw new LinkError('invalid')
     const value = raw.trim().split('#join=').at(-1) || ''
+    if (value.startsWith('MSQ1:')) return expandQr(value)
     if (/^MS1\.[A-Za-z0-9_-]+$/.test(value)) return value
     const match = /^MSF1:([a-z0-9]{1,8}):(\d{1,2}):(\d{1,2}):([A-Za-z0-9_.-]{1,580})$/.exec(value)
+      ?? /^MSF2:([a-z0-9]{1,8}):(\d{1,2}):(\d{1,2}):([0-9A-Z*+.\/:-]{1,400})$/.exec(value)
     if (!match) throw new LinkError('invalid')
     const [, id, i, n, data] = match
     const index = Number(i), count = Number(n)
@@ -73,7 +118,7 @@ export class FrameReader {
     const complete = Array.from({ length: count }, (_, k) => this.parts.get(k + 1)).join('')
     this.clear()
     if (checksum(complete) !== id) throw new LinkError('invalid')
-    return complete
+    return complete.startsWith('MSQ1:') ? expandQr(complete) : complete
   }
 }
 export function localPeer() {

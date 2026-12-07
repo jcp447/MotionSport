@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import type { Entity, SportId } from '../core/types'
 import { Shapes } from './shapes'
 import type { ArmPose } from '../motion/types'
-import { TennisLocomotion } from './tennisLocomotion'
+import { TennisLocomotion, solveTennisLegs, thighLength, calfLength } from './tennisLocomotion'
 import { tennisBall, tennisColors, tennisBallRadius } from './tennisAppearance'
 import { TENNIS_RACKET } from '../motion/arm'
 
@@ -86,6 +86,8 @@ export class Athlete extends THREE.Group {
   private tracked?: TrackedRacket
   private fallbackRacket?: THREE.Mesh
   private legs: THREE.Object3D[] = []
+  private tennisPelvis = new THREE.Vector3()
+  private calves: THREE.Mesh[] = []
   private shoes: THREE.Mesh[] = []
   private footwork?: TennisLocomotion
   private action = ''
@@ -192,8 +194,15 @@ export class Athlete extends THREE.Group {
       const shoe = sport === 'tennis' ? new Shapes(true) : leg
       if (sport === 'tennis') {
         leg.finish = shoe.finish = 'fabric'
-        leg.segment([0,.01,0],[side*.08,-.57,.013],.115,dark,.082,9)
-        shoe.orb([side*.08,-.684,.015],[.104,.112,.156],dark,10)
+        leg.segment([0,.014,0],[0,-thighLength,0],.115,dark,.096,9)
+        const calf = new Shapes(true)
+        calf.finish = 'fabric'
+        calf.orb([0,0,0],[.096,.096,.096],dark,8)
+        calf.segment([0,0,0],[0,-calfLength+.06,0],.094,dark,.078,9)
+        const shin = calf.mesh(material)
+        this.calves.push(shin)
+        this.add(shin)
+        shoe.orb([0,-.015,.043],[.104,.098,.156],dark,10)
       } else {
         leg.segment([0, 0, 0], [side * .05, -.29, .052], .136, dark, .115)
         leg.segment([side * .05, -.25, .051], [side * .08, -.57, -.06], .103, skin[n], .075)
@@ -203,7 +212,7 @@ export class Athlete extends THREE.Group {
       }
       if (shoe !== leg) {
         const node = shoe.mesh(material)
-        node.geometry.translate(-side*.08,.79,-.015)
+
         this.add(node)
         this.shoes.push(node)
       }
@@ -240,21 +249,17 @@ export class Athlete extends THREE.Group {
     this.arms[1].rotation.set(isBox ? -.9 : -.19 - run * .3, .11, .13)
     if (this.footwork) {
       this.footwork.update(e,dt)
-      const { feet, lateral, forward, height } = this.footwork
-      const cos = Math.cos(this.rotation.y), sin = Math.sin(this.rotation.y)
-      for (let i=0; i<2; i++) {
-        const foot = feet[i], x = foot.x-e.x, z = foot.z-e.z
-        const shoe = this.shoes[i], leg = this.legs[i], side = i === 0 ? -1 : 1
-        shoe.position.set(cos*x-sin*z, foot.lift, sin*x+cos*z)
-        leg.position.y = .79 + height
-        direction.copy(shoe.position)
-        direction.y += .20
-        direction.x -= .08 * side
-        direction.z -= .04
-        direction.sub(leg.position)
-        leg.scale.y = direction.length() / .59
-        leg.quaternion.setFromUnitVectors(down,direction.normalize())
+      const { lateral, forward } = this.footwork
+      const { offset, legs } = solveTennisLegs(e,this.footwork)
+      for (let i=0;i<2;i++) {
+        const {hip,knee,ankle} = legs[i]
+        this.legs[i].position.copy(hip)
+        this.legs[i].quaternion.setFromUnitVectors(down,direction.subVectors(knee,hip).normalize())
+        this.calves[i].position.copy(knee)
+        this.calves[i].quaternion.setFromUnitVectors(down,direction.subVectors(ankle,knee).normalize())
+        this.shoes[i].position.copy(ankle)
       }
+      this.tennisPelvis.copy(offset)
       this.trunk.rotation.x += forward*.021
       this.trunk.rotation.z -= lateral*.025
     }
@@ -273,11 +278,19 @@ export class Athlete extends THREE.Group {
           (arm.wrist.x - arm.shoulder.x) * -.12 - this.footwork!.lateral*.025)
         direction.set(side * .272, 1.29, .005).applyQuaternion(this.trunk.quaternion)
         this.trunk.position.copy(arm.shoulder).sub(direction)
-        this.trunk.position.y += this.footwork!.height
+        this.trunk.position.add(this.tennisPelvis)
+        if (action === 'tennis-defeat') {
+          this.trunk.rotation.x += .30 + Math.sin(time*1.6+this.seed)*.055
+          this.trunk.position.y -= .065
+        }
+        if (action === 'tennis-victory') {
+          this.trunk.rotation.z += Math.sin(time*4+this.seed)*.11
+          this.arms[1-primary].rotation.z += (primary===0 ? 1 : -1)*(1.2+.49*Math.sin(time*5))
+        }
         this.arms[1 - primary].rotation.z += side * reach * .32
         return
       }
-      this.trunk.position.set(0, this.footwork!.height, 0)
+      this.trunk.position.copy(this.tennisPelvis)
     }
     if (won) {
       this.arms[0].rotation.z = -2.35
