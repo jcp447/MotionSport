@@ -34,11 +34,13 @@ export function createGame(config: GameConfig): GameEngine {
     id: 'p' + n, kind: 'player', x: 0, y: 0, z: 0, yaw: sideOf(n) ? 0 : Math.PI,
     color: config.players[n]?.color || colors[n], flash: 0
   }))
+  const stride = avatars.map(() => ({x:0, z:0}))
   const grips: Grip[] = avatars.map(() => ({ timeline: new PoseTimeline(), stroke: new StrokeHistory(), enabled: false }))
   const name = (slot: number) => config.players[slot]?.name ?? 'CPU ' + String(slot + 1)
   const teamName = (side: Side) => count === 2 ? name(side) : name(side) + ' / ' + name(side + 2)
   const human = (slot: number) => Boolean(config.players[slot])
   const ball = makeBall(), pos = ball.position, velocity = ball.velocity
+  let lastOverheadPreparation = -Infinity
   let phase: Phase = 'ready', hitter = 0, receiver = 1, faults = 0, bounces = 0
   let serveInFlight = false, netTouch = false, timer = 0, accumulator = 0, clock = 0, practice = 0
   let expectedX = 0, cpuWillSwing = true, cue = text('Primer servicio', 'First serve')
@@ -53,6 +55,7 @@ export function createGame(config: GameConfig): GameEngine {
   const nextSide = () => opposite(sideOf(hitter))
 
   function ready() {
+    lastOverheadPreparation = -Infinity
     phase = 'ready'
     timer = 0
     pending = null
@@ -66,6 +69,7 @@ export function createGame(config: GameConfig): GameEngine {
       const deep = i === hitter || i === receiver
       p.x = deep ? (serverTeam ? boxSign * 2.5 : -boxSign * 2.6) : (serverTeam ? -boxSign : boxSign) * 2.1
       p.z = signOf(sideOf(i)) * (deep ? halfLength + (i === hitter ? 0.4 : 0.65) : 3.8)
+      stride[i].x = stride[i].z = 0
       grips[i].previous = grips[i].current = undefined
       grips[i].restingY = undefined
     })
@@ -115,20 +119,23 @@ export function createGame(config: GameConfig): GameEngine {
 
   // Pick a playable waist-to-chest-high intercept along the actual trajectory. The feet move
   // toward a fixed location for this shot: turning the wrist never drags the ball or the feet.
+  let preparedX = 0, preparedY = 0, nextPreparationCheck = 0
   function findIntercept() {
     const probe = makeBall(), p = avatars[receiver], s = signOf(nextSide())
     probe.position.copy(pos); probe.velocity.copy(velocity); probe.spin.copy(ball.spin)
-    let bounced = false, best = Infinity
+    let bounced = bounces > 0, best = Infinity
     const grip = grips[receiver]
     // Base the preferred contact side on the player's actual ready position. Picking
     // the opposite side from the ball's x-coordinate used to put the strings beyond reach.
     const hand = grip.pose?.hand === 'left' ? -1 : 1
     const lateral = p.arm ? -s*p.arm.center.x : s*hand*.85
-    const offsetX = clamp(lateral, -1.02, 1.02)
-    const offsetZ = clamp(p.arm?.center.z ?? .42, .20, .68)
+    const offsetX = lateral
+    preparedX = lateral
+    preparedY = p.arm?.center.y ?? 1.42
+    const offsetZ = clamp(p.arm?.center.z ?? .42, -.35, 1.25)
     // Prepare for travel through the ball; the feet do not follow a swinging wrist.
     const overhead = !serveInFlight && (p.arm?.center.y ?? 0) > 1.90 && pos.y > 1 && velocity.y > 4
-    const height = overhead ? 2.03 : 1.42
+    const height = overhead ? clamp(preparedY, 1.94, 2.22) : 1.42
     intercept = null
     for (let i = 1; i <= 192; i++) {
       fly(probe, 1 / 60, false)
@@ -202,6 +209,8 @@ export function createGame(config: GameConfig): GameEngine {
     netTouch = false
     serveInFlight = serving
     if (!serving) receiver = nearestSlot(nextSide(), targetX, targetZ)
+    stride[player].x = stride[player].z = 0
+    nextPreparationCheck = clock + 125
     findIntercept()
     phase = 'flight'
     pending = null
@@ -253,14 +262,14 @@ export function createGame(config: GameConfig): GameEngine {
   function placeTossBall() {
     const p = avatars[hitter], grip = grips[hitter], facing = -signOf(sideOf(hitter))
     const hand = grip.pose?.hand ?? 'right'
-    pos.set(p.x+(hand === 'right' ? -1 : 1)*facing*.78, 1.14, p.z+facing*.36)
+    pos.set(p.x+(hand === 'right' ? -1 : 1)*facing*.47, 1.24, p.z+facing*.32)
   }
 
   function toss() {
     placeTossBall()
     phase = 'toss'
     timer = 0
-    velocity.set(0, 4.38, 0)
+    velocity.set(0, 5.2, 0)
     ball.spin.set(0, 0, 0)
     trail = [xyz(pos)]
     cue = text('Pelota al aire', 'Ball toss')
@@ -337,6 +346,14 @@ export function createGame(config: GameConfig): GameEngine {
 
   function positionPlayers(dt: number) {
     const side = nextSide(), s = signOf(side)
+    const receiverArm = avatars[receiver].arm
+    if (receiverArm && intercept && clock >= nextPreparationCheck) {
+      nextPreparationCheck = clock + 100
+      const secondsLeft = (intercept.z - pos.z) / velocity.z
+      const changedSide = Math.abs(-s*receiverArm.center.x - preparedX) > .45
+      const raised = receiverArm.center.y > 1.9 && preparedY <= 1.9
+      if (secondsLeft > .38 && (changedSide || raised)) findIntercept()
+    }
     avatars.forEach((p, i) => {
       if (sideOf(i) !== side) return
       const closest = i === receiver
@@ -349,10 +366,21 @@ export function createGame(config: GameConfig): GameEngine {
         run = 5.7
       }
       const limit = closest && grips[i].enabled ? runout : width + 1.5
-      const dx = clamp(clamp(x,-limit,limit)-p.x,-6*dt,6*dt)
-      const dz = clamp(z-p.z,-run*dt,run*dt)
-      p.x += dx
-      p.z += dz
+      const dx = clamp(x,-limit,limit)-p.x, dz = z-p.z
+      if (closest && grips[i].enabled) {
+        const smooth = (delta: number, speed: number, maximum: number) => {
+          const desired = Math.sign(delta)*Math.min(maximum, Math.sqrt(2*48*Math.abs(delta)))
+          return speed + clamp(desired-speed,-48*dt,48*dt)
+        }
+        const v = stride[i]
+        v.x = smooth(dx,v.x,6)
+        v.z = smooth(dz,v.z,run)
+        p.x += v.x*dt
+        p.z += v.z*dt
+      } else {
+        p.x += clamp(dx,-6*dt,6*dt)
+        p.z += clamp(dz,-run*dt,run*dt)
+      }
     })
   }
 
@@ -396,6 +424,7 @@ export function createGame(config: GameConfig): GameEngine {
       const old = worldRacket(solveArm(earlier), avatars[i], avatars[i].yaw!)
       const was = hit.string.clone().applyQuaternion(old.rotation).add(old.center)
       hit.velocity.copy(hit.string).applyQuaternion(g.current.rotation).add(g.current.center).sub(was).divideScalar(seconds)
+      if (serving && (now-lastOverheadPreparation > 750 || hit.point.y < 1.99 || hit.velocity.z*forward < .25)) continue
       if (serving ? hit.velocity.length() < .72 : !playingStroke(hit.velocity, seconds, hit.normal, forward, assisted)) continue
       if (!serving && g.stroke.oscillating(g.pose.time)) continue
       if (best && (best.assisted !== assisted ? !best.assisted : best.contact.fraction <= hit.fraction)) continue
@@ -415,6 +444,10 @@ export function createGame(config: GameConfig): GameEngine {
     avatars.forEach(p => { if ((p.flash -= dt) <= 0) p.action = undefined })
     if (phase === 'flight') { flightAge += dt; positionPlayers(dt) }
     updateGrips(now)
+    if (phase === 'ready' || phase === 'toss') {
+      const arm = avatars[hitter].arm
+      if (arm && arm.center.y > 1.82 && arm.center.z < .22) lastOverheadPreparation = now
+    }
     if (phase === 'finished') return
     if (phase === 'between') { if ((timer -= dt) <= 0) ready(); return }
     if (phase === 'ready') {

@@ -1,3 +1,4 @@
+import { overheadPose } from '../tests/overheadPose'
 import { performance } from 'node:perf_hooks'
 import type { GameConfig } from '../src/core/types'
 import { createGame } from '../src/games/tennis'
@@ -21,12 +22,11 @@ function pose(time: number, angle: number, angularSpeed: number): MotionPose {
 }
 for (let run = 0; run < 150; run++) {
   const game = createGame(config)
-  let first = 0, second = .65, returned = false
+  let onset = Infinity, second = .65, returned = false
   for (let frame = 0; frame < 192; frame++) {
     const t = frame / hz
-    const serve = -Math.min(.75, Math.max(0, t - .72) * 4.2)
-    const reply = .65 - .8 * Math.min(1, Math.max(0, (t - 2.32) / .16))
-    const a = pose(1000 * t, serve, (serve - first) * hz)
+    const reply = .65 - .8 * Math.min(1, Math.max(0, (t - onset) / .16))
+    const a = {...pose(1000 * t, 0, 0), q:overheadPose(t)}
     const b = pose(1000 * t, reply, (reply - second) * hz)
     const start = performance.now()
     game.track!(0, a, a.time)
@@ -37,7 +37,7 @@ for (let run = 0; run < 150; run++) {
     const elapsed = performance.now() - start
     if (run >= 30) samples.push(elapsed)
     if (state.tennis?.impact?.player === 1) returned = true
-    first = serve
+    if (!Number.isFinite(onset) && state.status.en === 'Swing now!') onset = t + .10
     second = reply
   }
   if (run >= 30 && returned) verifiedReturns++

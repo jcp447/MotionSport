@@ -74,9 +74,9 @@ export class StrokeHistory {
       const d = angularDistance(here, samples[i].q)
       if (d > radius) { radius = d; farthest = i }
     }
-    if (path < .32 || radius > .48) return false
+    if (radius > .48 || path < .025) return false
     let span = radius
     for (let i = 0; i <= end; i++) span = Math.max(span, angularDistance(samples[farthest].q, samples[i].q))
-    return span < .48 && span < path * .395
+    return (span < .025 || path >= .32) && span < .48 && span < path * .395
   }
 }

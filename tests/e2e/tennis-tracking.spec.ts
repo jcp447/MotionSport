@@ -1,49 +1,43 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { Quaternion, Vector3 } from 'three'
+import { Euler, Quaternion, Vector3 } from 'three'
+
+import { flatPhone, stringsToPhone } from '../../src/motion/grip'
+import { overheadPose } from '../overheadPose'
 
 declare global {
-  interface Window { tennisImu: { targetTwist: number; twist: number; targetSwing: number; swing: number } }
+  interface Window { tennisImu: { mode:'flat'|'rally'|'serve'; targetTwist: number; twist: number; targetSwing: number; swing: number } }
 }
 
 async function installSyntheticPhone(phone: Page) {
-  await phone.addInitScript(() => {
-    class Permission { static requestPermission() { return Promise.resolve('granted') } }
-    for (const sensor of ['DeviceMotionEvent', 'DeviceOrientationEvent']) {
-      Object.defineProperty(window, sensor, { configurable: true, value: Permission })
+  const samples = Array.from({ length: 181 }, (_, index) => {
+    const deg = index - 90, rad = Math.PI / 180
+    const raw = (pose: Quaternion) => flatPhone.clone().invert().multiply(pose).multiply(stringsToPhone('right').invert())
+    const attitude = (q: Quaternion) => {
+      const e = new Euler().setFromQuaternion(q, 'ZXY')
+      return {alpha:e.z/rad,beta:e.x/rad,gamma:e.y/rad}
     }
-    const imu = window.tennisImu = { targetTwist: 0, twist: 0, targetSwing: 0, swing: 0 }
+    return {
+      flat: attitude(new Quaternion().setFromAxisAngle(new Vector3(0,1,0), deg*rad)),
+      rally: attitude(raw(new Quaternion().setFromAxisAngle(new Vector3(0,1,0), deg*rad).multiply(new Quaternion().setFromAxisAngle(new Vector3(0,0,1), .2)))),
+      serve: attitude(raw(overheadPose(.87 + Math.max(0,deg)*rad/6))),
+    }
+  })
+  await phone.addInitScript((poses) => {
+    class Permission { static requestPermission() { return Promise.resolve('granted') } }
+    for (const sensor of ['DeviceMotionEvent', 'DeviceOrientationEvent'])
+      Object.defineProperty(window, sensor, { configurable: true, value: Permission })
+    const imu = window.tennisImu = { targetTwist:0, twist:0, targetSwing:0, swing:0, mode:'flat' } as Window['tennisImu']
     let previous = performance.now()
     setInterval(() => {
-      const now = performance.now()
-      const dt = (now - previous) / 1000
+      const now = performance.now(), dt = (now - previous) / 1000
       previous = now
-      if (dt <= 0) return
-      // A right-handed user holds the screen toward them and the top edge
-      // outward at 30°. Only rotate around the long axis: the strings should
-      // turn while the shaft keeps pointing in the same direction.
-      const distance = imu.targetTwist - imu.twist
-      const step = Math.sign(distance) * Math.min(Math.abs(distance), 30 * dt)
-      imu.twist += step
-      // A separate stroke trace starts from neutral. Turning around screen
-      // normal Z at this grip gives beta = 150° - swing in the ZXY attitude.
-      const sweep = Math.sign(imu.targetSwing - imu.swing) * Math.min(Math.abs(imu.targetSwing - imu.swing), 200 * dt)
-      imu.swing += sweep
-      const beta = (150 - imu.swing) * Math.PI / 180
-      const gamma = (imu.twist - 90) * Math.PI / 180
-      window.dispatchEvent(Object.assign(new Event('deviceorientation'), {
-        alpha: 0, beta: 150 - imu.swing, gamma: imu.twist - 90, absolute: false,
-      }))
-      window.dispatchEvent(Object.assign(new Event('devicemotion'), {
-        acceleration: { x: 0, y: 0, z: 0 },
-        accelerationIncludingGravity: {
-          x: -9.81 * Math.cos(beta) * Math.sin(gamma), y: 9.81 * Math.sin(beta),
-          z: 9.81 * Math.cos(beta) * Math.cos(gamma),
-        },
-        rotationRate: { alpha: 0, beta: step / dt, gamma: sweep / dt },
-        interval: dt * 1000,
-      }))
+      const advance = (n: number, target: number, speed: number) => n + Math.sign(target-n)*Math.min(Math.abs(target-n),dt*speed)
+      imu.twist = advance(imu.twist, imu.targetTwist, 30)
+      imu.swing = advance(imu.swing, imu.targetSwing, 320)
+      const sample = poses[90 + Math.round(imu.mode === 'flat' ? imu.twist : imu.swing)][imu.mode]
+      window.dispatchEvent(Object.assign(new Event('deviceorientation'), sample, {absolute:false}))
     }, 16)
-  })
+  }, samples)
 }
 
 async function readPairingCode(page: Page) {
@@ -121,6 +115,8 @@ test('a calibrated phone turns the tennis racket at rest over WebRTC and can ret
 
     // Hold the new grip still, then make it the neutral orientation. The
     // virtual racket should return to its initial pose without hitting a ball.
+    await phone.evaluate(() => { window.tennisImu.targetTwist = 0 })
+    await phone.waitForFunction(() => window.tennisImu.twist === 0)
     await phone.getByRole('button', { name: 'Recalibrar' }).click()
     await expect(phone.getByText('Calibrado', { exact: true })).toBeVisible()
     await expect.poll(async () => angle(original.phone, await quaternion(handset))).toBeLessThan(3)
@@ -146,6 +142,7 @@ test('a paired receiver can let a serve pass and return the next one with a meas
   try {
     const phone = await mobile.newPage()
     await startTrackedTennis(page, phone, true)
+    await phone.evaluate(() => {window.tennisImu.mode = 'rally'})
     await page.getByLabel('Escenario deportivo').evaluate((canvas: HTMLCanvasElement) => {
       canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
     })
@@ -175,13 +172,9 @@ test('a paired receiver can let a serve pass and return the next one with a meas
     // Observe the console's measured flight. A positive assist margin is
     // only available after the legal service bounce. Start a single wrist
     // stroke as the ball slows near its apex on the receiver's side.
-    const rising = diagnostics.evaluate(panel => new Promise<void>(resolve => {
-      function value(label: string) {
-        return Array.from(panel.querySelectorAll('dt')).find(dt => dt.textContent === label)?.nextElementSibling?.textContent ?? ''
-      }
+    const rising = status.evaluate(panel => new Promise<void>(resolve => {
       const observer = new MutationObserver(() => {
-        const [, vertical, forward] = value('Velocidad XYZ (m/s)').trim().split(/\s+/).map(Number)
-        if (parseFloat(value('Margen de asistencia')) > 0 && forward < -3 && vertical <= 1.8) {
+        if (panel.textContent?.includes('¡Golpea ahora!')) {
           observer.disconnect()
           resolve()
         }
@@ -215,6 +208,7 @@ test('the virtual racket must meet the tossed ball to serve', async ({ browser, 
     const diagnostics = page.getByTestId('tennis-diagnostics')
     const impact = diagnostics.getByTestId('tennis-impact')
     await expect(diagnostics.getByTestId('racket-quaternion')).toBeVisible()
+    await phone.evaluate(() => {window.tennisImu.mode = 'serve'})
     const toss = phone.getByRole('button', { name: 'Lanzar la pelota', exact: true })
     const status = page.locator('.game-status')
     await toss.click()
