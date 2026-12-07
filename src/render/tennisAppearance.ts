@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { Vec3 } from '../motion/types'
 
 export const tennisColors = { lime:'#e9fb67', coral:'#e85843', seam:'#fff4d8' } as const
@@ -18,7 +17,6 @@ export function nextTennisSun(): SunDirection {
   return daylight[daylightIndex]
 }
 
-export const tennisTerraces = [-1,1].flatMap(side => [-5,5].map(z => ({ side, x:side*12.35, z })))
 export const tennisPaint = '#b5694e'
 export const tennisFrame = '#5e887b'
 export const netEnd = 6.395
@@ -33,34 +31,46 @@ export function tennisCallPosition(ndcX: number, ndcY: number) {
   }
 }
 
+const seamLatitude = (meridian: number) => .70*Math.cos(2*meridian + .4)
+const halfSeam = .045
+
+export function tennisBallPanel(x: number, y: number, z: number) {
+  const offset = Math.asin(THREE.MathUtils.clamp(z,-1,1)) - seamLatitude(Math.atan2(y,x))
+  return Math.abs(offset) <= halfSeam ? 'seam' : offset > 0 ? 'lime' : 'coral'
+}
+
 export function tennisBall(material: THREE.Material) {
-  // Hard color boundaries follow the rotating mesh. A narrow, skewed seam
-  // distinguishes turns even when the colour split is viewed almost edge-on.
-  const band = .15
-  const parts = [[0, Math.PI-band, tennisColors.lime], [Math.PI-band, band, tennisColors.seam],
-    [Math.PI, Math.PI-band, tennisColors.coral], [2*Math.PI-band, band, tennisColors.seam]] as const
-  const geometry = parts.map<THREE.BufferGeometry>(([start,length,color]) => {
-    const piece = new THREE.SphereGeometry(tennisBallRadius,length > 1 ? 12 : 1,12,start,length)
-    const rgb = new THREE.Color(color)
-    const colors = new Float32Array(piece.getAttribute('position').count*3)
-    for (let i=0; i<colors.length; i+=3) rgb.toArray(colors,i)
-    piece.setAttribute('color',new THREE.BufferAttribute(colors,3))
-    return piece
-  })
-  const seam = new THREE.TorusGeometry(tennisBallRadius-.0005,.0029,5,28)
-  seam.rotateX(.95).rotateY(.47)
-  const cream = new THREE.Color(tennisColors.seam)
-  const strip = new Float32Array(seam.getAttribute('position').count*3)
-  for (let i=0; i<strip.length; i+=3) cream.toArray(strip,i)
-  seam.setAttribute('color',new THREE.BufferAttribute(strip,3))
-  geometry.push(seam)
-  const ball = mergeGeometries(geometry)
-  const grain = new Float32Array(ball.getAttribute('position').count*4)
-  for (let i=2; i<grain.length; i+=4) grain[i] = .25
-  ball.setAttribute('grain',new THREE.BufferAttribute(grain,4))
-  const mesh = new THREE.Mesh(ball,material)
-  for (const piece of geometry) piece.dispose()
-  return mesh
+  // Both panels follow the same lobed spherical seam, with a narrow strip
+  // between them. The painted seam has the same radius as the rest of the felt.
+  const positions: number[] = [], normals: number[] = [], colors: number[] = []
+  const uv: number[] = [], grain: number[] = [], indices: number[] = []
+  const columns = 48
+  for (const [panel, rows] of [['coral',6],['seam',1],['lime',6]] as const) {
+    const start = positions.length/3, rgb = new THREE.Color(tennisColors[panel])
+    for (let row=0; row<=rows; row++) for (let col=0; col<=columns; col++) {
+      const lon = col/columns*Math.PI*2, seam = seamLatitude(lon)
+      const lo = panel === 'coral' ? -Math.PI/2 : seam+(panel === 'lime' ? halfSeam : -halfSeam)
+      const hi = panel === 'lime' ? Math.PI/2 : seam+(panel === 'seam' ? halfSeam : -halfSeam)
+      const lat = THREE.MathUtils.lerp(lo,hi,row/rows)
+      const x = Math.cos(lat)*Math.cos(lon), y = Math.cos(lat)*Math.sin(lon), z = Math.sin(lat)
+      positions.push(x*tennisBallRadius,y*tennisBallRadius,z*tennisBallRadius)
+      normals.push(x,y,z)
+      colors.push(rgb.r,rgb.g,rgb.b)
+      uv.push(col/columns,(lat+Math.PI/2)/Math.PI)
+      grain.push(0,0,.25,0)
+      if (row && col) {
+        const d = start+row*(columns+1)+col, a = d-columns-2
+        indices.push(a,a+1,d,a,d,d-1)
+      }
+    }
+  }
+  const ball = new THREE.BufferGeometry().setIndex(indices)
+  ball.setAttribute('position',new THREE.Float32BufferAttribute(positions,3))
+  ball.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3))
+  ball.setAttribute('color',new THREE.Float32BufferAttribute(colors,3))
+  ball.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
+  ball.setAttribute('grain',new THREE.Float32BufferAttribute(grain,4))
+  return new THREE.Mesh(ball,material)
 }
 
 export function projectTennisShadow(p: Vec3, sun: SunDirection = tennisSun) {
@@ -72,11 +82,11 @@ export function tennisNetShadow(segment: (a: Vec3,b: Vec3) => void, sun: SunDire
   function project(x: number, y: number) {
     return { ...projectTennisShadow({x,y,z:0},sun), y:.010 }
   }
-  for (let x = -netEnd+.16; x < netEnd; x += .26)
+  for (let x = -netEnd+.085; x < netEnd; x += .17)
     segment(project(x,.07),project(x,netTop(x)))
   for (const x of [-netEnd,netEnd]) {
     segment(project(x,0),project(x,netTop(x)))
-    for (const fraction of [.2,.4,.6,.8,1])
+    for (const fraction of [.125,.25,.375,.5,.625,.75,.875,1])
       segment(project(0,netTop(0)*fraction),project(x,netTop(x)*fraction))
   }
 }

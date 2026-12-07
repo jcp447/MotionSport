@@ -1,8 +1,9 @@
 import type { Entity, GameFrame, SportId } from '../core/types'
 import { arenas } from './arenas'
-import { PerspectiveCamera, Vector3 } from 'three'
+import { PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import { cameraShot } from './camera'
-import { netEnd, netTop, projectTennisShadow, tennisBallRadius, tennisColors, tennisFrame, tennisNetShadow, tennisCallPosition, tennisSun, tennisTerraces, type SunDirection } from './tennisAppearance'
+import { stadiumRing } from '../games/tennisCourt'
+import { netEnd, netTop, projectTennisShadow, tennisBallRadius, tennisColors, tennisBallPanel, tennisFrame, tennisNetShadow, tennisCallPosition, tennisSun, type SunDirection } from './tennisAppearance'
 import { TennisLocomotion } from './tennisLocomotion'
 import { TENNIS_RACKET } from '../motion/arm'
 import { contactColors, drawContactOverlay } from './tennisContactOverlay'
@@ -12,6 +13,8 @@ type V = [number, number, number]
 const ink = '#294f49'
 const white = '#fff9df'
 const vec = (p: Vec3): V => [p.x, p.y, p.z]
+const ballRGB = {lime:parseInt(tennisColors.lime.slice(1),16),coral:parseInt(tennisColors.coral.slice(1),16),
+  seam:parseInt(tennisColors.seam.slice(1),16)}
 
 /** Perspective canvas renderer used on devices without WebGL2 and during context loss. */
 export class FlatView {
@@ -138,7 +141,7 @@ export class FlatView {
     const offset = new Vector3()
     const facePoint = (x: number, y: number): V => world(offset.set(x, y, 0).applyQuaternion(arm.rotation).add(arm.center))
     const faceEdge = facePoint(-TENNIS_RACKET.radiusX, 0)
-    this.line(wrist, faceEdge, ink, Math.max(1.5, scale * .06))
+    this.line(facePoint(-TENNIS_RACKET.gripToCenter-.145,0),faceEdge,ink,Math.max(1.5,scale*.06))
     const hand = this.project(...wrist)
     this.oval(hand.x,hand.y,hand.scale*.105,hand.scale*.093,'#c38d68')
     const rim: V[] = []
@@ -176,28 +179,43 @@ export class FlatView {
   }
 
   private drawTennisTerraces() {
-    for (const {side,x,z} of tennisTerraces) {
-      this.quad(x-1.6,z-3.85,x+1.6,z+3.85,'#749188')
-      for (let row=2; row>=0; row--) {
-        const seat = x+side*(row*.78-.7), height = .40*(row+1)
-        this.polygon([[seat,0,z-3.8],[seat,0,z+3.8],[seat,height,z+3.8],[seat,height,z-3.8]],'#819b90')
-        this.line([seat,height,z-3.8],[seat,height,z+3.8],'#c0c6a9',2)
-        for (let i=0; i<9; i++) {
-          const p = this.project(seat,height+.3,z+(i-4)*.79)
-          this.oval(p.x,p.y,.17*p.scale,.24*p.scale,i%2 ? '#527785' : '#ba9b69')
+    const cam = this.tennisCamera!
+    const sides = stadiumRing.map(([x,z],i) => {
+      const [nx,nz] = stadiumRing[(i+1)%stadiumRing.length]
+      const dx = nx-x, dz = nz-z, wide = Math.hypot(dx,dz)
+      return {x,z,dx,dz,wide,depth:this.viewForward.dot(new Vector3((x+nx)/2,0,(z+nz)/2).sub(cam.position))}
+    }).sort((a,b)=>b.depth-a.depth)
+    for (const {x,z,dx,dz,wide,depth} of sides) {
+      // Near grandstands may be behind the camera. Skip them before projection.
+      if (depth < 5 || this.viewForward.dot(new Vector3(x,0,z).sub(cam.position)) < 1 ||
+          this.viewForward.dot(new Vector3(x+dx,0,z+dz).sub(cam.position)) < 1) continue
+      const point = (t: number,y: number,offset: number): V => [x+dx*t+dz/wide*offset,y,z+dz*t-dx/wide*offset]
+      for (let row=3; row>=0; row--) {
+        const seat = .80+row*.90, height = 1.20+row*.48
+        this.polygon([point(0,height-.31,seat),point(1,height-.31,seat),
+          point(1,height,seat),point(0,height,seat)],'#aab49b')
+        const count = Math.floor(wide/1.1)
+        for (let i=0;i<count;i++) {
+          const t = (i+.5)/count
+          const p = this.project(...point(t,height+.21,seat))
+          if (p.x < -4 || p.x > this.width+4 || p.y < -4 || p.y > this.height+4) continue
+          this.oval(p.x,p.y,.17*p.scale,.23*p.scale,i%2 ? '#527785' : '#ba9b69')
           this.oval(p.x,p.y-.25*p.scale,.123*p.scale,.128*p.scale,'#c79878')
         }
       }
+      this.polygon([point(0,0,0),point(1,0,0),point(1,1.08,0),point(0,1.08,0)],'#254e46')
+      this.line(point(0,1.09,0),point(1,1.09,0),'#d2d7a4',2)
     }
   }
 
   private drawTennisNet() {
-    for (let x = -netEnd+.16; x < netEnd; x += .26)
-      this.line([x,.07,0],[x,netTop(x),0],'rgba(37,63,59,.68)',.8)
+    this.line([0,.045,0],[0,netTop(0),0],white,1.9)
+    for (let x = -netEnd+.085; x < netEnd; x += .17)
+      this.line([x,.07,0],[x,netTop(x),0],'rgba(37,63,59,.86)',.9)
     for (const x of [-netEnd,netEnd]) {
       this.line([x,0,0],[x,netTop(x),0],ink,3)
-      this.line([0,netTop(0),0],[x,netTop(x),0],white,2.4)
-      for (const fraction of [.2,.4,.6,.8])
+      this.line([0,netTop(0),0],[x,netTop(x),0],white,3.8)
+      for (const fraction of [.125,.25,.375,.5,.625,.75,.875])
         this.line([0,netTop(0)*fraction,0],[x,netTop(x)*fraction,0],'rgba(37,63,59,.7)',.8)
     }
   }
@@ -211,27 +229,36 @@ export class FlatView {
       this.oval(center.x,center.y,center.scale*width*scale,ry*scale,`rgba(47,36,32,${alpha*opacity})`)
   }
 
+  private ballSprite?: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; image: ImageData }
   private drawTennisBall(e: Entity, x: number, y: number, radius: number) {
-    const camera = this.tennisCamera!, normal = new Vector3(0,0,1)
-    if (e.rotation) normal.applyQuaternion(e.rotation)
-    const toward = camera.position.clone().sub(e).normalize()
-    const facing = normal.dot(toward)
-    const tip = this.project(e.x+normal.x,e.y+normal.y,e.z+normal.z)
-    const angle = Math.atan2(tip.y-y,tip.x-x)
-    const c = this.ctx
-    this.oval(x,y,radius+1,radius+1,'#774732')
-    this.oval(x,y,radius,radius,tennisColors.coral)
-    c.beginPath()
-    for (const rim of [true,false]) for (let i=0; i<=14; i++) {
-      const t = Math.PI*(i/14-.5)*(rim ? 1 : -1)
-      const a = radius*Math.cos(t)*(rim ? 1 : -facing), b = radius*Math.sin(t)
-      const px = x+a*Math.cos(angle)-b*Math.sin(angle), py = y+a*Math.sin(angle)+b*Math.cos(angle)
-      if (rim && !i) c.moveTo(px,py)
-      else c.lineTo(px,py)
+    const size = 28
+    if (!this.ballSprite) {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = size
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      this.ballSprite = {canvas,ctx,image:ctx.createImageData(size,size)}
     }
-    c.closePath()
-    c.fillStyle = tennisColors.lime
-    c.fill()
+    const {canvas,ctx,image} = this.ballSprite
+    const toBall = this.tennisCamera!.quaternion.clone()
+    if (e.rotation) toBall.premultiply(new Quaternion().copy(e.rotation).invert())
+    const point = new Vector3()
+    for (let row=0; row<size; row++) for (let col=0; col<size; col++) {
+      const u = (col+.5)*2/size-1, v = 1-(row+.5)*2/size, d = u*u+v*v
+      if (d>=1) continue
+      point.set(u,v,Math.sqrt(1-d)).applyQuaternion(toBall)
+      const panel = tennisBallPanel(point.x,point.y,point.z)
+      const color = ballRGB[panel]
+      const index = (row*size+col)*4
+      const light = .81 + .19*Math.sqrt(1-d)
+      image.data[index] = (color >> 16)*light
+      image.data[index+1] = ((color >> 8)&255)*light
+      image.data[index+2] = (color&255)*light
+      image.data[index+3] = 255
+    }
+    ctx.putImageData(image,0,0)
+    this.oval(x,y,radius+.65,radius+.65,'#774732')
+    this.ctx.drawImage(canvas,x-radius,y-radius,radius*2,radius*2)
   }
 
   private drawEntity(e: Entity, time: number, dt: number) {
@@ -252,13 +279,24 @@ export class FlatView {
             this.line([e.x+Math.cos(yaw)*side,e.y+.77+gait.height,e.z-Math.sin(yaw)*side],
               [foot.x,e.y+.13+foot.lift,foot.z],ink,scale*.17)
             const f = this.project(foot.x,e.y+.085+foot.lift,foot.z)
-            this.oval(f.x,f.y,.14*f.scale,.072*f.scale,white)
+            this.oval(f.x,f.y,.14*f.scale,.078*f.scale,ink)
           }
           const torso = this.project(e.x,e.y+1.11+gait.height,e.z)
           const face = this.project(e.x,e.y+1.64+gait.height,e.z)
-          this.oval(torso.x,torso.y,.33*scale,.38*scale,color)
+          const shift = e.avatar === 'woman'
+          const top = .30*scale, bottom = .36*scale
+          this.ctx.beginPath()
+          this.ctx.moveTo(torso.x-(shift ? .89 : 1.08)*top,torso.y-top)
+          this.ctx.lineTo(torso.x+(shift ? .89 : 1.08)*top,torso.y-top)
+          this.ctx.lineTo(torso.x+(shift ? 1.08 : .83)*top,torso.y+bottom)
+          this.ctx.lineTo(torso.x-(shift ? 1.08 : .83)*top,torso.y+bottom)
+          this.ctx.closePath()
+          this.ctx.fillStyle = color
+          this.ctx.fill()
           this.oval(face.x,face.y,.235*scale,.26*scale,'#c38d68')
-          this.oval(face.x,face.y-.14*scale,.235*scale,.128*scale,ink)
+          const back = Math.cos(yaw)*Math.sign(this.tennisCamera.position.z) < 0
+          if (back) this.oval(face.x,face.y+(shift ? .084 : -.027)*scale,.234*scale,(shift ? .32 : .234)*scale,ink)
+          this.oval(face.x,face.y-.144*scale,.238*scale,.136*scale,ink)
         } else {
           const bob = Math.sin(time*3+e.x)*scale*.023
           for (const sign of [-1,1]) {

@@ -12,12 +12,13 @@ const palette = [
   ['#c5ed62', 'Lima', 'Lime'], ['#ff875a', 'Mandarina', 'Tangerine'], ['#7bd8e3', 'Aqua', 'Aqua'],
   ['#af9beb', 'Lavanda', 'Lavender'], ['#f4b4c7', 'Rosa', 'Pink'], ['#9ec3ff', 'Azul', 'Blue']
 ]
-type Preferences = { name: string; color: string; hand: PlayingHand; sensitivity: number; vibration: boolean }
+type Preferences = { avatar: 'man' | 'woman'; name: string; color: string; hand: PlayingHand; sensitivity: number; vibration: boolean }
 function loadPreferences(): Preferences {
-  const defaults: Preferences = { name: '', color: palette[0][0], hand: 'right', sensitivity: 1, vibration: true }
+  const defaults: Preferences = { avatar: 'man', name: '', color: palette[0][0], hand: 'right', sensitivity: 1, vibration: true }
   try {
     const p = JSON.parse(localStorage.getItem('motionsport:controller') || '{}') as Partial<Preferences>
     return {
+      avatar: p.avatar === 'woman' ? 'woman' : 'man',
       name: typeof p.name === 'string' ? p.name.slice(0, 24) : '',
       color: palette.some(c => c[0] === p.color) ? p.color! : defaults.color,
       hand: p.hand === 'left' ? 'left' : 'right',
@@ -92,7 +93,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   useEffect(() => () => link.close(), [link])
   useEffect(() => {
     try { localStorage.setItem('motionsport:controller', JSON.stringify(prefs)) } catch { /* Private browsing can disable storage. */ }
-    link.setProfile(playerName, prefs.color)
+    link.setProfile(playerName, prefs.color, prefs.avatar)
   }, [link, playerName, prefs])
   useEffect(() => { if (connected) setPairing(false) }, [connected])
   useEffect(() => { setLast(null); setOverride('') }, [sport])
@@ -187,6 +188,12 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
       {lowBattery && <p className="ctrl-warning"><BatteryLow size={17}/>{batteryLabel}</p>}
       <Panel key={inGame ? 'profile-playing' : 'profile-room'} icon={<UserRound/>} title={t('Perfil de jugador', 'Player profile')} expanded={!inGame}>
         <label className="ctrl-field"><span>{t('Alias', 'Nickname')}</span><input maxLength={24} placeholder={t('Jugador', 'Player')} value={prefs.name} onChange={e => update('name', e.target.value)} autoComplete="off" /></label>
+        <label className="ctrl-field"><span>{t('Personaje de tenis', 'Tennis character')}</span>
+          <select value={prefs.avatar} onChange={event => update('avatar', event.target.value === 'woman' ? 'woman' : 'man')}>
+            <option value="man">{t('Hombre', 'Man')}</option>
+            <option value="woman">{t('Mujer', 'Woman')}</option>
+          </select>
+        </label>
         <fieldset className="ctrl-colors"><legend>{t('Color', 'Color')}</legend>{palette.map(([hex, esName, enName]) => <button key={hex} type="button" style={{ backgroundColor: hex }} aria-label={t(esName, enName)} title={t(esName, enName)} aria-pressed={prefs.color === hex} onClick={() => update('color', hex)}>{prefs.color === hex && <Check size={17}/>}</button>)}</fieldset>
       </Panel>
       <Panel icon={<Crosshair/>} title={t('Movimiento y calibración', 'Motion & calibration')} expanded>

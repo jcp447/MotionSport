@@ -1,4 +1,4 @@
-import { projectTennisShadow, tennisColors } from '../src/render/tennisAppearance'
+import { projectTennisShadow, tennisBallPanel, tennisColors } from '../src/render/tennisAppearance'
 import { TennisLocomotion } from '../src/render/tennisLocomotion'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Color, Euler, Material, Quaternion, Vector3 } from 'three'
@@ -96,7 +96,16 @@ describe('tennis presentation', () => {
     const before = sample()
     expect(before[0]).toBeGreaterThan(before[1]+40)
     mesh.rotateY(Math.PI)
-    expect(sample()).toEqual([before[1],before[0]])
+    const after = sample()
+    expect(after[1]).toBeGreaterThan(after[0]+40)
+    expect(tennisBallPanel(1,0,0)).toBe('coral')
+    expect(tennisBallPanel(0,1,0)).toBe('lime')
+    expect(tennisBallPanel(-1,0,0)).toBe('coral')
+    expect(tennisBallPanel(0,-1,0)).toBe('lime')
+    const seam = Array.from({length:positions.count},(_,i)=>i).filter(i=>
+      Math.abs(colors.getY(i)-new Color(tennisColors.seam).g) < .001)
+    expect(Math.max(...seam.map(i=>positions.getZ(i)))).toBeGreaterThan(.08)
+    expect(Math.min(...seam.map(i=>positions.getZ(i)))).toBeLessThan(-.08)
   })
 
   it.each([0,Math.PI])('keeps a support foot fixed through a lateral run, reversal and stop (%s)', yaw => {

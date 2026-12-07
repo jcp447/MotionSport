@@ -13,10 +13,12 @@ export type Lang = "es" | "en";
 export type LocalText = { es: string; en: string };
 export type Difficulty = "easy" | "normal" | "hard";
 export type Mode = "quick" | "training" | "tournament";
+export type AvatarStyle = "man" | "woman";
 export interface Player {
   id: string;
   name: string;
   color: string;
+  avatar?: AvatarStyle;
 }
 export interface GameConfig {
   sport: SportId;
@@ -41,6 +43,7 @@ export interface Entity {
   tilt?: number;
   rotation?: { x: number; y: number; z: number; w: number };
   color?: string;
+  avatar?: AvatarStyle;
   action?: string;
   arm?: ArmPose;
 }

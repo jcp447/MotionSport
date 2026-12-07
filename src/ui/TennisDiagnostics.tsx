@@ -14,7 +14,7 @@ export function TennisDiagnostics({ data, peers, players, lang }: {
 }) {
   const t = (es: string, en: string) => lang === 'es' ? es : en
   const impact = data.impact
-  const playerName = (slot: number) => players[slot]?.name ?? `CPU ${slot + 1}`
+  const playerName = (slot: number) => data.presentation?.sides[slot % 2]?.players[slot >> 1]?.name ?? players[slot]?.name ?? "—"
   const miss = data.collision?.miss
   const strokes: Record<string, string> = { serve: 'Saque', forehand: 'Derecha', backhand: 'Revés', volley: 'Volea', lob: 'Globo', slice: 'Cortado', topspin: 'Liftado', smash: 'Remate', drop: 'Dejada' }
   let stroke = impact ? (lang === 'es' ? strokes[impact.kind] ?? impact.kind : impact.kind) : ''

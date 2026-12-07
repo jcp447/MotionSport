@@ -1,5 +1,5 @@
 import type { MotionPose } from '../motion/types'
-import type { Action } from '../core/types'
+import type { Action, AvatarStyle } from '../core/types'
 import { decodeSignal, encodeSignal, gather, LinkError, localPeer } from './signal'
 import { normalizeProfile, validAction, validPose, Wire } from './wire'
 
@@ -23,8 +23,8 @@ export class ControllerLink {
     this.snapshot = { ...this.snapshot, ...data }
     this.listeners.forEach(fn => fn())
   }
-  setProfile(name: string, color: string) {
-    this.profile = normalizeProfile(name, color, this.profile.calibrated)
+  setProfile(name: string, color: string, avatar?: AvatarStyle) {
+    this.profile = normalizeProfile(name, color, this.profile.calibrated, avatar)
     if (this.authorized) this.wire?.send({ t: 'profile', profile: this.profile })
   }
   setCalibrated(value: boolean) {

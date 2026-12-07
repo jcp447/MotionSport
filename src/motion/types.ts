@@ -34,6 +34,8 @@ export interface TennisCollision {
 
 export interface TennisPresentation {
   inPlay: boolean
+  winner?: 0 | 1
+  resetFade?: number
   sides: { players: { name: string; color: string }[]; points: string; games: number }[]
   bounceCall?: { kind: 'out' | 'doubleBounce'; at: Vec3 }
 }

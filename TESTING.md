@@ -1,5 +1,13 @@
 # Informe de validación
 
+## Estadio cerrado, personajes y final de punto
+
+Las pruebas de representación verifican que la costura siga una curva en ambos sentidos sobre la esfera y que cambie el color visible al girarla. Los perfiles de mando admiten ambos personajes y mantienen compatibilidad con mensajes anteriores. Las pruebas de extremo a extremo cambian el personaje en el mando conectado y comprueban que la consola recoja la elección antes de iniciar la partida.
+
+Las pruebas de partido comprueban que la pelota avanza y rebota después de OUT y del segundo bote, que el marcador puntúa una sola vez, que el indicador conserva su coordenada original durante cerca de dos segundos y que la transición termina antes del nuevo saque. Se comprueba también el rebote amortiguado en la barrera y que dos partidos consecutivos elijan rivales sin repetir sus nombres.
+
+La costura, el estadio escalonado, la cinta de la red, las líneas planas y las dos siluetas de personaje se revisaron en capturas de navegador. El coste gráfico y la percepción del giro a velocidad real requieren validación en los dispositivos que se van a usar.
+
 ## Marcador, avisos de bote e iluminación
 
 El marcador toma la puntuación y los juegos de los dos lados directamente del estado del partido. Prepara la transición al primer saque, permanece oculto durante el vuelo del punto y vuelve a aparecer al terminar. Las pruebas comprueban cuatro puntos consecutivos, el paso a un juego ganado y el reinicio de la puntuación de puntos. Las pruebas de navegador cubren la desaparición al sacar, el aviso OUT en un servicio fuera y el aviso 2nd Bounce al dejar pasar un saque válido.
