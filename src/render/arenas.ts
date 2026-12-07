@@ -1,6 +1,7 @@
 import type { Vec3 } from '../motion/types'
 import type { SportId } from '../core/types'
-import { netEnd, netTop, tennisPaint, tennisFrame, tennisTerraces } from './tennisAppearance'
+import { stadiumRing } from '../games/tennisCourt'
+import { netEnd, netTop, tennisPaint, tennisFrame } from './tennisAppearance'
 import { Shapes, seeded } from './shapes'
 
 export const arenas = {
@@ -49,24 +50,62 @@ function net(s: Shapes, w: number, h: number, y: number, fabric: string, bottom:
 }
 
 export function tennisNet(s: Shapes) {
-  s.finish = 'fabric'
-  const netColor = '#395453'
+  const netColor = '#344b46'
+  s.finish = 'hard'
   for (const x of [-netEnd, netEnd]) {
     const top = netTop(x)
     s.cylinder([x,top/2,0],.065,.078,top,ink)
     s.orb([x,top,0],[.075,.055,.075],lime,8)
   }
-  for (let x = -netEnd+.16; x < netEnd; x += .26) {
-    const top = netTop(x)
-    s.segment([x,.07,0],[x,top,0],.008,netColor,.008,4)
-  }
+  s.finish = 'fabric'
+  const mesh = .018
+  for (let x = -netEnd+.085; x < netEnd; x += .17)
+    s.box([x,(netTop(x)+.055)/2,0],[mesh,netTop(x)-.055,mesh],netColor)
   for (const side of [-1,1]) {
     const edge = side*netEnd
-    for (let i=1; i<=4; i++) {
-      const t = i/5
-      s.segment([0,netTop(0)*t,0],[edge,netTop(edge)*t,0],.009,netColor,.009,4)
+    for (let i=1; i<=7; i++) {
+      const t = i/8
+      s.segment([0,netTop(0)*t,0],[edge,netTop(edge)*t,0],.008,netColor,.008,4)
     }
-    s.segment([0,netTop(0),0],[edge,netTop(edge),0],.033,white,.033,6)
+    const slope = netTop(edge)-netTop(0)
+    s.box([edge/2,netTop(0)+slope/2-.025,0],
+      [Math.hypot(edge,slope),.072,.048],white,Math.atan2(slope,edge))
+  }
+  s.box([0,.44,0],[.042,.90,.048],white)
+}
+
+function tennisBowl(s: Shapes, crowd: Shapes) {
+  const random = seeded(51091)
+  const shirts = ['#b2c877','#ef9579','#e4c876','#82b2b1','#b7c1dc','#b0c2ae']
+  const tones = ['#d3a476','#8b6045','#b18059','#eac2a0']
+  const hair = ['#4e4235','#51463a','#2e3531','#795e44']
+  const rail = '#254e46', step = '#627f74'
+  for (const [i,[x,z]] of stadiumRing.entries()) {
+    const [nx,nz] = stadiumRing[(i+1)%stadiumRing.length]
+    const dx = nx-x, dz = nz-z, wide = Math.hypot(dx,dz)
+    const midX = (x+nx)/2, midZ = (z+nz)/2
+    const yaw = -Math.atan2(dz,dx)
+    const section = new Shapes(true), fans = new Shapes(true)
+    section.finish = 'hard'
+    section.box([0,.54,-.20],[wide+.38,1.08,.46],rail)
+    section.box([0,1.10,-.18],[wide+.31,.09,.50],'#d2d7a4')
+    for (let j=0; j<4; j++) {
+      const depth = .80+j*.90, y = 1.20+j*.48
+      section.box([0,y/2,-depth],[wide+.60,y,.96],step)
+      section.box([0,y-.045,-depth+.29],[wide+.58,.105,.17],'#aab49b')
+      const seats = Math.floor(wide/1.05)
+      for (let n=0; n<seats; n++) {
+        const col = ((n+.5)/seats-.5)*wide + (random()-.5)*.11
+        const rise = .33+random()*.12
+        fans.finish = 'fabric'
+        fans.box([col,y+rise*.42,-depth-.12],[.34,rise,.23],shirts[Math.floor(random()*shirts.length)])
+        fans.finish = 'skin'
+        fans.spectatorHead([col,y+rise+.12,-depth-.14],tones[Math.floor(random()*tones.length)],hair[Math.floor(random()*hair.length)])
+      }
+    }
+    section.box([0,3.10,-4.24],[wide+.55,.18,.18],rail)
+    s.append(section,yaw,midX,midZ)
+    crowd.append(fans,yaw,midX,midZ)
   }
 }
 
@@ -85,11 +124,9 @@ function trees(s: Shapes, x: number, z: number, height: number, conifer: boolean
   }
 }
 
-function landscape(s: Shapes, sport: SportId, shadowTrees: Vec3[]) {
+function landscape(s: Shapes, sport: SportId) {
   const random = seeded(7321)
-  if (sport === 'tennis') s.finish = 'turf'
   s.box([0, -.62, 1], [155, 1, 150], arenas[sport].under)
-  if (sport === 'tennis') s.finish = 'leaves'
   for (let i = 0; i < 13; i++) {
     const x = -75 + i * 12
     s.rock([x, -2.4, -38 - random() * 12], [12 + random() * 14, 6 + random() * 9, 12], i % 2 ? '#a4bf9e' : '#9ebdae', 1)
@@ -100,9 +137,8 @@ function landscape(s: Shapes, sport: SportId, shadowTrees: Vec3[]) {
   }
   for (const side of [-1, 1]) {
     for (let i = 0; i < 7; i++) {
-      const x = side * ((sport === 'tennis' ? 17 : 13) + random() * 7), z = -16 + i*4, height = 3.3 + random()*3
+      const x = side * (13 + random() * 7), z = -16 + i*4, height = 3.3 + random()*3
       trees(s,x,z,height,i % 2 === 0,i % 4)
-      if (sport === 'tennis') shadowTrees.push({x,y:height*.65,z})
     }
   }
   s.finish = 'smooth'
@@ -164,17 +200,23 @@ function court(s: Shapes, sport: 'tennis' | 'badminton' | 'pingpong' | 'volleyba
   } else {
     const margin = sport === 'tennis' ? 3.1 : 1.4
     if (sport === 'tennis') s.finish = 'hard'
-    s.box([0, -.075, 0], [w * 2 + 2 * margin, .15, d * 2 + 2 * margin], sport === 'tennis' ? tennisFrame : color)
+    s.box([0, sport === 'tennis' ? -.087 : -.075, 0], [w * 2 + 2 * margin, .15, d * 2 + 2 * margin], sport === 'tennis' ? tennisFrame : color)
     if (sport === 'tennis') {
       s.finish = 'clay'
-      s.box([0,-.013,0],[w*2,.03,d*2],color)
+      s.box([0,-.015,0],[w*2,.03,d*2],color)
       s.finish = 'smooth'
-      for (const side of [-1, 1]) {
-        stripe(s, side * 4.115, -d, side * 4.115, d)
-        stripe(s, -4.115, side * 6.4, 4.115, side * 6.4)
-        stripe(s, 0, side * d, 0, side * (d - .28))
+      // Flat paint geometry sits inside the court surface depth tolerance.
+      const paint = (x1: number,z1: number,x2: number,z2: number) => {
+        s.box([(x1+x2)/2,.001,(z1+z2)/2],[Math.max(.092,Math.abs(x2-x1)),.0005,Math.max(.092,Math.abs(z2-z1))],white)
       }
-      stripe(s, 0, -6.4, 0, 6.4)
+      for (const side of [-1,1]) {
+        paint(-w,side*d,w,side*d)
+        paint(side*w,-d,side*w,d)
+        paint(side*4.115,-d,side*4.115,d)
+        paint(-4.115,side*6.4,4.115,side*6.4)
+        paint(0,side*d,0,side*(d-.28))
+      }
+      paint(0,-6.4,0,6.4)
     } else if (sport === 'badminton') {
       for (const side of [-1, 1]) {
         stripe(s, side * 2.59, -d, side * 2.59, d)
@@ -192,7 +234,7 @@ function court(s: Shapes, sport: 'tennis' | 'badminton' | 'pingpong' | 'volleyba
       }
     }
   }
-  rectangle(s, w, d, white, y + .019, table ? .046 : .075)
+  if (sport !== 'tennis') rectangle(s, w, d, white, y + .019, table ? .046 : .075)
   if (sport !== 'tennis') net(s, w, h, y, sport === 'volleyball' ? '#b5a87b' : '#5a7770', sport === 'volleyball' ? 1.4 : sport === 'badminton' ? .86 : .045)
 }
 
@@ -296,35 +338,27 @@ export function buildArena(sport: SportId) {
   const shadowTrees: Vec3[] = []
   const courtNet = sport === 'tennis' ? new Shapes(true) : undefined
   if (courtNet) tennisNet(courtNet)
-  if (sport === 'bowling') {
+  if (sport === 'tennis') {
+    scenery.finish = 'hard'
+    scenery.box([0,-.31,0],[86,.40,100],'#608479')
+    court(scenery,'tennis')
+    tennisBowl(scenery,crowd)
+    for (const [x,z] of stadiumRing) shadowTrees.push({x,y:.50,z})
+  } else if (sport === 'bowling') {
     bowling(scenery)
   } else {
-    landscape(scenery, sport, shadowTrees)
+    landscape(scenery,sport)
     switch (sport) {
       case 'boxing': boxing(scenery); break
       case 'golf': golf(scenery); break
       case 'baseball': baseball(scenery); break
-      default: court(scenery, sport)
+      default: court(scenery,sport)
     }
     if (sport !== 'golf') {
-      const z = -arenas[sport].depth - (sport === 'baseball' ? 7 : sport === 'tennis' ? 5.2 : 3.2)
-      const seats = sport === 'tennis' || sport === 'baseball' ? 10 : 8
-      stands(scenery, crowd, -seats * .45 - .6, z, seats, sport === 'tennis')
-      stands(scenery, crowd, seats * .45 + .6, z, seats, sport === 'tennis')
-      if (sport === 'tennis') {
-        // A smaller stand behind the opposite baseline supports the reverse view.
-        const back = new Shapes(true), fans = new Shapes(true)
-        stands(back,fans,0,z,9,true)
-        scenery.append(back,Math.PI)
-        crowd.append(fans,Math.PI)
-        for (const {side,x,z} of tennisTerraces) {
-          const terrace = new Shapes(true), spectators = new Shapes(true)
-          stands(terrace,spectators,0,0,9,true)
-          scenery.append(terrace,-side*Math.PI/2,x,z)
-          crowd.append(spectators,-side*Math.PI/2,x,z)
-          shadowTrees.push({x,y:.45,z})
-        }
-      }
+      const z = -arenas[sport].depth - (sport === 'baseball' ? 7 : 3.2)
+      const seats = sport === 'baseball' ? 10 : 8
+      stands(scenery,crowd,-seats*.45-.6,z,seats)
+      stands(scenery,crowd,seats*.45+.6,z,seats)
     }
   }
   return { scenery, crowd, courtNet, shadowTrees }

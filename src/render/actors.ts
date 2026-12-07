@@ -24,7 +24,7 @@ function racket(s: Shapes, sport: SportId) {
   const radius = table ? .19 : sport === 'badminton' ? .24 : .30
   const y = -.49
   s.segment([.19, -.43, .23], [centerX - radius * .7, y, .27], .032, dark, .024)
-  s.segment([.20, -.43, .23], [.32, -.445, .25], .041, cream)
+  s.segment([sport === 'tennis' ? .06 : .20, -.43, .23], [.32, -.445, .25], .041, cream)
   if (table) {
     s.orb([centerX, y, .27], [.21, .16, .025], red, 14)
   } else {
@@ -62,7 +62,7 @@ class TrackedRacket extends THREE.Group {
     const grip = -TENNIS_RACKET.gripToCenter
     face.segment([grip, 0, 0], [-TENNIS_RACKET.radiusX * .96, 0, 0], .032, dark, .024)
     face.finish = 'fabric'
-    face.segment([grip - .025, 0, 0], [grip + .12, 0, 0], .041, cream)
+    face.segment([grip - .145, 0, 0], [grip + .15, 0, 0], .041, cream)
     face.finish = 'hard'
     racketFace(face, 0, 0, 0, TENNIS_RACKET.radiusX / 1.13)
     this.hand = hand.mesh(material)
@@ -103,48 +103,46 @@ export class Athlete extends THREE.Group {
     const n = this.seed
     const jersey = entity.color ?? kit[n]
     const body = new Shapes(sport === 'tennis')
-    if (sport === 'tennis') body.finish = 'fabric'
-    body.cylinder([0, .85, 0], .283, .24, .24, dark)
-    body.cylinder([0, 1.145, 0], .33, .244, .49, jersey, 11)
-    body.box([0, .94, 0], [.45, .05, .29], cream)
-    // An angled team stripe is visible from both ends of the court.
-    for (const z of [-.244, .244]) {
-      body.box([-.05, 1.20, z], [.062, .27, .034], cream, -.40)
-      body.box([.046, 1.22, z], [.035, .20, .036], dark, -.40)
-    }
     if (sport === 'tennis') {
-      body.cylinder([0,1.399,0],.158,.183,.031,dark,12)
-      body.box([0,1.31,.286],[.028,.105,.018],cream)
-      body.box([.143,1.245,.264],[.095,.043,.019],dark)
-      body.box([.143,1.245,.276],[.050,.013,.006],'#e8eecb')
-      for (const side of [-1,1]) {
-        body.box([side*.232,1.295,.146],[.048,.13,.034],cream,side*.26)
-        body.box([side*.205,.81,-.119],[.051,.095,.037],'#729486')
-      }
-      body.finish = 'skin'
-    }
-    body.cylinder([0, 1.405, 0], .125, .13, .17, skin[n])
-    body.orb([0, 1.60, .017], [.235, .265, .225], skin[n], 12)
-    if (sport === 'tennis') body.finish = 'hard'
-    body.orb([0, 1.74, -.024], [.243, .17, .219], hair[n], 11)
-    body.orb([-.165, 1.69, .102], [.079, .123, .088], hair[n], 9)
-    if (sport === 'tennis') body.finish = 'skin'
-    body.orb([0, 1.65, .219], [.047, .049, .036], skin[n], 7)
-    for (const side of [-1, 1]) {
-      body.orb([side * .087, 1.67, .206], [.019, .025, .013], dark, 6)
-      body.orb([side * .234, 1.60, .003], [.043, .063, .04], skin[n], 7)
-    }
-    if (sport === 'tennis') {
-      body.segment([-.041,1.537,.231],[.041,1.537,.231],.008,'#624539',.008,5)
-      for (const side of [-1,1])
-        body.segment([side*.063,1.709,.208],[side*.12,1.71,.19],.012,hair[n],.010,5)
+      const longHair = entity.avatar === 'woman'
       body.finish = 'fabric'
-    }
-    if (sport === 'baseball' || sport === 'golf') {
-      body.orb([0, 1.79, 0], [.255, .135, .23], jersey, 12)
-      body.orb([0, 1.76, .178], [.236, .036, .165], jersey, 11)
+      body.cylinder([0,.825,0],.262,.224,.22,dark,12)
+      body.cylinder([0,1.142,0],longHair ? .282 : .329,longHair ? .302 : .248,.48,jersey,12)
+      body.finish = 'skin'
+      body.cylinder([0,1.405,0],.105,.12,.15,skin[n])
+      body.orb([0,1.613,.024],[.234,.252,.225],skin[n],12)
+      body.orb([0,1.636,.238],[.034,.035,.025],skin[n],8)
+      for (const side of [-1,1])
+        body.orb([side*.083,1.66,.225],[.017,.022,.013],dark,6)
+      body.finish = 'hard'
+      body.orb([0,1.751,-.039],[.247,.148,.217],hair[n],12)
+      body.orb([0,longHair ? 1.462 : 1.600,-.103],
+        [.231,longHair ? .307 : .214,longHair ? .169 : .146],hair[n],12)
+      body.orb([-.132,1.714,.123],[.105,.081,.090],hair[n],9)
     } else {
-      body.cylinder([0, 1.74, -.004], .242, .245, .058, n % 2 ? jersey : cream, 12)
+      body.cylinder([0, .85, 0], .283, .24, .24, dark)
+      body.cylinder([0, 1.145, 0], .33, .244, .49, jersey, 11)
+      body.box([0, .94, 0], [.45, .05, .29], cream)
+      // An angled team stripe is visible from both ends of the court.
+      for (const z of [-.244, .244]) {
+        body.box([-.05, 1.20, z], [.062, .27, .034], cream, -.40)
+        body.box([.046, 1.22, z], [.035, .20, .036], dark, -.40)
+      }
+      body.cylinder([0, 1.405, 0], .125, .13, .17, skin[n])
+      body.orb([0, 1.60, .017], [.235, .265, .225], skin[n], 12)
+      body.orb([0, 1.74, -.024], [.243, .17, .219], hair[n], 11)
+      body.orb([-.165, 1.69, .102], [.079, .123, .088], hair[n], 9)
+      body.orb([0, 1.65, .219], [.047, .049, .036], skin[n], 7)
+      for (const side of [-1, 1]) {
+        body.orb([side * .087, 1.67, .206], [.019, .025, .013], dark, 6)
+        body.orb([side * .234, 1.60, .003], [.043, .063, .04], skin[n], 7)
+      }
+      if (sport === 'baseball' || sport === 'golf') {
+        body.orb([0, 1.79, 0], [.255, .135, .23], jersey, 12)
+        body.orb([0, 1.76, .178], [.236, .036, .165], jersey, 11)
+      } else {
+        body.cylinder([0, 1.74, -.004], .242, .245, .058, n % 2 ? jersey : cream, 12)
+      }
     }
     this.trunk.add(body.mesh(material))
     this.add(this.trunk)
@@ -191,15 +189,18 @@ export class Athlete extends THREE.Group {
       }
 
       const leg = new Shapes(sport === 'tennis')
-      if (sport === 'tennis') leg.finish = 'fabric'
-      leg.segment([0, 0, 0], [side * .05, -.29, .052], .136, dark, .115)
-      if (sport === 'tennis') leg.finish = 'skin'
-      leg.segment([side * .05, -.25, .051], [side * .08, -.57, -.06], .103, skin[n], .075)
-      const shoe = sport === 'tennis' ? new Shapes(sport === 'tennis') : leg
-      if (sport === 'tennis') shoe.finish = 'fabric'
-      shoe.cylinder([side * .08, -.57, -.05], .084, .083, .17, cream)
-      shoe.orb([side * .08, -.69, .008], [.115, .101, .183], jersey, 10)
-      shoe.orb([side * .08, -.732, .015], [.117, .057, .184], cream, 10)
+      const shoe = sport === 'tennis' ? new Shapes(true) : leg
+      if (sport === 'tennis') {
+        leg.finish = shoe.finish = 'fabric'
+        leg.segment([0,.01,0],[side*.08,-.57,.013],.115,dark,.082,9)
+        shoe.orb([side*.08,-.684,.015],[.104,.112,.156],dark,10)
+      } else {
+        leg.segment([0, 0, 0], [side * .05, -.29, .052], .136, dark, .115)
+        leg.segment([side * .05, -.25, .051], [side * .08, -.57, -.06], .103, skin[n], .075)
+        shoe.cylinder([side * .08, -.57, -.05], .084, .083, .17, cream)
+        shoe.orb([side * .08, -.69, .008], [.115, .101, .183], jersey, 10)
+        shoe.orb([side * .08, -.732, .015], [.117, .057, .184], cream, 10)
+      }
       if (shoe !== leg) {
         const node = shoe.mesh(material)
         node.geometry.translate(-side*.08,.79,-.015)

@@ -27,6 +27,11 @@ describe('pose channel', () => {
     expect(readPacket(JSON.stringify({ ...hello, poseVersion: 1 }))).toMatchObject({ poseVersion: 1 })
     expect(readPacket(JSON.stringify({ t: 'game', sport: 'tennis', status: 'playing' }))).toBeTruthy()
     expect(readPacket(JSON.stringify({ t: 'profile', profile: { ...profile, id: 'foreign', connected: false } }))).toEqual({ t: 'profile', profile })
+    for (const avatar of ['man', 'woman']) {
+      const updated = { t: 'profile', profile: { ...profile, avatar } }
+      expect(readPacket(JSON.stringify(updated))).toEqual(updated)
+    }
+    expect(readPacket(JSON.stringify({ t: 'profile', profile: { ...profile, avatar: 'invalid' } }))).toBeNull()
   })
 
   it('drops reordered, duplicate, superseded and excessively delayed samples despite different clock origins', () => {

@@ -43,6 +43,7 @@ export function Match({
     [replay, setReplay] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null),
     tennisCall = useRef<HTMLDivElement>(null),
+    tennisFade = useRef<HTMLDivElement>(null),
     handler = useRef<(i: number, a: Action) => void>(() => {}),
     pause = useRef(false),
     replaying = useRef(false),
@@ -93,8 +94,7 @@ export function Match({
         replayIndex = 0,
         replayTime = 0;
       let shownInPlay: boolean | undefined;
-      let priorCall: "out" | "doubleBounce" | undefined;
-      let callUntil = 0;
+
       const history: GameFrame[] = [];
       const act = (i: number, a: Action) => {
         if (i >= 0 && !pause.current && !done &&
@@ -147,13 +147,11 @@ export function Match({
         renderer.render(displayed, dt, diagnostics.current);
         const view = state.tennis?.presentation;
         const call = view?.bounceCall;
-        if (call?.kind !== priorCall) {
-          priorCall = call?.kind;
-          callUntil = now + 1050;
-        }
+        if (tennisFade.current)
+          tennisFade.current.style.opacity = String(replaying.current ? 0 : (view?.resetFade ?? 0)*.62);
         const marker = tennisCall.current;
         if (marker) {
-          const pin = call && now < callUntil && !replaying.current ? renderer.tennisPoint(call.at) : undefined;
+          const pin = call && !replaying.current ? renderer.tennisPoint(call.at) : undefined;
           marker.hidden = !pin;
           if (pin) {
             marker.dataset.call = call!.kind;
@@ -246,6 +244,7 @@ export function Match({
           ref={canvas}
           aria-label={t("Escenario deportivo", "Sports arena")}
         />
+        {config.sport === "tennis" && <div ref={tennisFade} className="tennis-reset-fade" aria-hidden="true"/>}
         {frame?.tennis?.presentation && <TennisScoreboard score={frame.tennis.presentation}
           hidden={frame.tennis.presentation.inPlay || replay} lang={lang}
           training={config.mode === "training" ? frame.scores[2]?.value : undefined}/>}
@@ -344,7 +343,8 @@ export function Match({
               {frame.winner === undefined
                 ? t("Empate", "Draw")
                 : frame.winner === -1
-                  ? t("Victoria de la IA", "CPU wins")
+                  ? (frame.tennis?.presentation?.winner === undefined ? t("Victoria de la IA", "CPU wins")
+                    : t("Victoria de ", "Winner: ") + frame.scores[frame.tennis.presentation.winner].label)
                   : t("Victoria de ", "Winner: ") +
                     config.players[frame.winner]?.name}
             </strong>

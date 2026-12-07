@@ -35,7 +35,7 @@ export function Setup({
   const remotes = peers.filter((p) => p.connected);
   const players = [
     ...(local ? [profile] : []),
-    ...remotes.map(({ id, name, color }) => ({ id, name, color })),
+    ...remotes.map(({ id, name, color, avatar }) => ({ id, name, color, avatar })),
   ];
   const fit = players.length > 0 && players.length <= sport.max;
   const isDoubles = sport.id === "tennis" || sport.id === "badminton";
@@ -124,7 +124,7 @@ export function Setup({
         {players.map((p) => (
           <span key={p.id}>
             <i style={{ background: p.color }} />
-            {p.name}
+            {p.name}{sport.id === "tennis" && p.avatar && " · " + (p.avatar === "woman" ? t("Mujer", "Woman") : t("Hombre", "Man"))}
           </span>
         ))}
       </div>

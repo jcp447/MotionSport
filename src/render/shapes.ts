@@ -66,6 +66,18 @@ export class Shapes {
     this.add(new THREE.IcosahedronGeometry(1, detail), color, position, scale)
   }
 
+  spectatorHead(position: Point, skin: Paint, hair: Paint) {
+    this.add(new THREE.IcosahedronGeometry(1,0),skin,position,[.129,.149,.124])
+    const mesh = this.parts[this.parts.length-1]
+    const positions = mesh.getAttribute('position'), colors = mesh.getAttribute('color')
+    const tint = new THREE.Color(hair)
+    for (let i=0; i<positions.count; i+=3) {
+      const row = (positions.getY(i)+positions.getY(i+1)+positions.getY(i+2))/3
+      if (row < position[1]+.049) continue
+      for (let j=i; j<i+3; j++) colors.setXYZ(j,tint.r,tint.g,tint.b)
+    }
+  }
+
   cylinder(position: Point, top: number, bottom: number, height: number, color: Paint, sides = 12) {
     this.add(new THREE.CylinderGeometry(top, bottom, height, sides), color, position, unit)
   }

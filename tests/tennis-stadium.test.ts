@@ -1,3 +1,4 @@
+import { reboundInStadium, tennisCallSeconds } from '../src/games/tennisCourt'
 import { describe, expect, it } from 'vitest'
 import type { GameConfig, GameEngine } from '../src/core/types'
 import { createGame } from '../src/games/tennis'
@@ -29,7 +30,17 @@ describe('tennis match presentation', () => {
     expect(call.kind).toBe('out')
     expect(Math.abs(call.at.x)).toBeGreaterThan(4.148)
     expect(frame(game).sides.map(s=>s.points)).toEqual(['0','0'])
-    for (let i=0; i<150; i++) game.step(1/120)
+    const score = game.frame().scores
+    for (let i=0; i<60; i++) game.step(1/120)
+    const moving = game.frame().entities.find(e=>e.id==='ball')!
+    expect(moving.z).toBeLessThan(call.at.z - .5)
+    expect(moving.y).toBeGreaterThan(.3)
+    expect(frame(game).bounceCall).toEqual(call)
+    expect(game.frame().scores).toEqual(score)
+    for (let i=60; i<tennisCallSeconds*120-1; i++) game.step(1/120)
+    expect(frame(game).bounceCall).toEqual(call)
+    expect(frame(game).resetFade).toBeGreaterThan(.8)
+    for (let i=0; i<3; i++) game.step(1/120)
     expect(frame(game).bounceCall).toBeUndefined()
   })
 
@@ -37,11 +48,37 @@ describe('tennis match presentation', () => {
     const game = createGame(config)
     for (const point of ['15','30','40','0']) {
       serve(game)
-      expect(throughPoint(game).kind).toBe('doubleBounce')
+      const call = throughPoint(game)
+      expect(call.kind).toBe('doubleBounce')
+      for (let i=0; i<40; i++) game.step(1/120)
+      const moving = game.frame().entities.find(e=>e.id==='ball')!
+      expect(moving.z).toBeLessThan(call.at.z-.3)
+      expect(frame(game).bounceCall).toEqual(call)
       expect(frame(game).sides[0].points).toBe(point)
-      for (let i=0; i<180; i++) game.step(1/120)
+      for (let i=40; i<245; i++) game.step(1/120)
     }
     expect(frame(game).sides.map(s=>s.games)).toEqual([1,0])
+  })
+
+  it('damps wall rebounds only at the stadium barrier', () => {
+    const ball = {x:9,y:.55,z:-10}, velocity = {x:12,z:-3}
+    reboundInStadium(ball,velocity,.145)
+    expect(velocity.x).toBe(12)
+    ball.x = 12.5
+    reboundInStadium(ball,velocity,.145)
+    expect(ball.x).toBeCloseTo(12.255)
+    expect(velocity.x).toBeCloseTo(-5.76)
+    expect(velocity.z).toBe(-3)
+  })
+
+  it('renders independent profiles and changes the CPU roster between matches', () => {
+    const setup = {...config, doubles:true, players:config.players.map((p,i)=>
+      ({...p,avatar:i ? 'man' as const : 'woman' as const}))}
+    const first = createGame(setup), second = createGame(setup)
+    const names = (g: GameEngine) => frame(g).sides.map(side=>side.players[1].name)
+    expect(first.frame().entities.slice(0,2).map(p=>p.avatar)).toEqual(['woman','man'])
+    expect(new Set([...names(first),...names(second)]).size).toBe(4)
+    expect(names(first).every(name=>!name.startsWith('CPU'))).toBe(true)
   })
 
   it('uses the selected light for net, player and ball projection', () => {

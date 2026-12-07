@@ -1,3 +1,4 @@
+import { reboundInStadium, resetFadeSeconds, tennisCallSeconds } from './tennisCourt'
 import { Vector3 } from 'three'
 import type { Action, Entity, GameConfig, GameEngine, GameFrame, LocalText } from '../core/types'
 import { solveArm, TENNIS_RACKET } from '../motion/arm'
@@ -24,19 +25,40 @@ const strokeNames: Record<StrokeKind, LocalText> = {
   backhand: text('Revés', 'Backhand'), lob: text('Globo', 'Lob'), topspin: text('Liftado', 'Topspin'), slice: text('Cortado', 'Slice'),
 }
 
+const tennisNames = {
+  man: ['Matt','Leonard','Nico','Bruno','Elián','Dario','Jules','Álex','Raúl','Óscar','Emilio','Mateo'],
+  woman: ['Lucía','Vera','Alba','Nora','Irene','Ada','Inés','Maya','Lina','Sara','Lola','Clara'],
+} as const
+let lastOpponents = new Set<string>()
+
+function selectOpponents(config: GameConfig, count: number) {
+  const claimed = new Set(config.players.map(p=>p.name.toLowerCase()))
+  const choices = (['man','woman'] as const).flatMap(avatar =>
+    tennisNames[avatar].filter(name=>!claimed.has(name.toLowerCase()) && !lastOpponents.has(name))
+      .map(name=>({name,avatar})))
+  const roster = []
+  for (let i=config.players.length; i<count; i++) {
+    const [sample] = crypto.getRandomValues(new Uint32Array(1))
+    roster.push(choices.splice(sample%choices.length,1)[0])
+  }
+  if (roster.length) lastOpponents = new Set(roster.map(p=>p.name))
+  return roster
+}
+
 export function createGame(config: GameConfig): GameEngine {
   const count = config.doubles || config.players.length > 2 ? 4 : 2
   const width = count === 4 ? 5.485 : 4.115
   const runout = width + 2.85
   const score = new TennisScore()
+  const opponents = selectOpponents(config,count)
   const colors = ['#d3fa5c', '#ff8152', '#4ad5bc', '#efbe69']
   const avatars: Avatar[] = Array.from({ length: count }, (_, n) => ({
     id: 'p' + n, kind: 'player', x: 0, y: 0, z: 0, yaw: sideOf(n) ? 0 : Math.PI,
-    color: config.players[n]?.color || colors[n], flash: 0
+    color: config.players[n]?.color || colors[n], avatar: config.players[n]?.avatar ?? opponents[n-config.players.length]?.avatar ?? 'man', flash: 0
   }))
   const stride = avatars.map(() => ({x:0, z:0}))
   const grips: Grip[] = avatars.map(() => ({ timeline: new PoseTimeline(), stroke: new StrokeHistory(), enabled: false }))
-  const name = (slot: number) => config.players[slot]?.name ?? 'CPU ' + String(slot + 1)
+  const name = (slot: number) => config.players[slot]?.name ?? opponents[slot-config.players.length].name
   const teamName = (side: Side) => count === 2 ? name(side) : name(side) + ' / ' + name(side + 2)
   const human = (slot: number) => Boolean(config.players[slot])
   const ball = makeBall(), pos = ball.position, velocity = ball.velocity
@@ -50,6 +72,7 @@ export function createGame(config: GameConfig): GameEngine {
   let intercept: Vector3 | null = null
   let nearestMiss: TennisCollision['miss'], lastMiss: TennisCollision['miss']
   let flightAge = 0
+  let resetFade = 0
   let bounceCall: TennisPresentation['bounceCall']
   const emit = (kind: NonNullable<GameFrame['event']>['kind']) => { event = { id: (event?.id ?? 0) + 1, kind } }
   const scatter = () => Math.random() * 2 - 1
@@ -58,6 +81,7 @@ export function createGame(config: GameConfig): GameEngine {
   function ready() {
     lastOverheadPreparation = -Infinity
     phase = 'ready'
+    resetFade = bounceCall ? resetFadeSeconds : 0
     bounceCall = undefined
     timer = 0
     pending = null
@@ -89,8 +113,8 @@ export function createGame(config: GameConfig): GameEngine {
     score.award(side)
     faults = 0
     pending = null
-    velocity.set(0, 0, 0)
-    if (score.winner !== null) {
+    if (!bounceCall) velocity.set(0, 0, 0)
+    if (score.winner !== null && !bounceCall) {
       phase = 'finished'
       cue = text('Set para ' + teamName(side), 'Set to ' + teamName(side))
       emit('win')
@@ -98,7 +122,7 @@ export function createGame(config: GameConfig): GameEngine {
     }
     phase = 'between'
     cue = text(reason.es + ' · ' + teamName(side), reason.en + ' · ' + teamName(side))
-    timer = 1.35
+    timer = bounceCall ? tennisCallSeconds : 1.35
     emit('score')
   }
 
@@ -107,9 +131,9 @@ export function createGame(config: GameConfig): GameEngine {
     faults++
     phase = 'between'
     cue = text('Falta de servicio', 'Service fault')
-    timer = 1.1
+    timer = bounceCall ? tennisCallSeconds : 1.1
     pending = null
-    velocity.set(0, 0, 0)
+    if (!bounceCall) velocity.set(0, 0, 0)
     emit('miss')
   }
 
@@ -327,6 +351,7 @@ export function createGame(config: GameConfig): GameEngine {
   function ground() {
     function markBounce(kind: NonNullable<TennisPresentation['bounceCall']>['kind']) {
       bounceCall = { kind, at: {x:pos.x, y:0, z:pos.z} }
+      bounce(ball)
     }
     const localZ = pos.z*signOf(nextSide())
     if (bounces === 0) {
@@ -459,7 +484,31 @@ export function createGame(config: GameConfig): GameEngine {
       if (arm && arm.center.y > 1.82 && arm.center.z < .22) lastOverheadPreparation = now
     }
     if (phase === 'finished') return
-    if (phase === 'between') { if ((timer -= dt) <= 0) ready(); return }
+    if (phase === 'between') {
+      if (bounceCall) {
+        fly(ball,dt)
+        reboundInStadium(pos,velocity,ballRadius)
+        if (pos.y <= ballRadius && velocity.y < 0) {
+          bounce(ball)
+          if (Math.abs(velocity.y) < .24) {
+            velocity.y = 0
+            velocity.x *= .90
+            velocity.z *= .90
+          }
+        }
+      }
+      if ((timer -= dt) <= 0) {
+        if (score.winner === null) ready()
+        else {
+          bounceCall = undefined
+          phase = 'finished'
+          cue = text('Set para ' + teamName(score.winner), 'Set to ' + teamName(score.winner))
+          emit('win')
+        }
+      }
+      return
+    }
+    resetFade = Math.max(0,resetFade-dt)
     if (phase === 'ready') {
       timer += dt
       const g = grips[hitter]
@@ -560,6 +609,9 @@ export function createGame(config: GameConfig): GameEngine {
         tennis:{ presentation: {
             inPlay: phase === 'flight',
             bounceCall,
+            winner: score.winner ?? undefined,
+            resetFade: bounceCall && score.winner === null
+              ? clamp(1-timer/resetFadeSeconds,0,1) : resetFade/resetFadeSeconds,
             sides: ([0,1] as Side[]).map(side => ({
               players: (count === 4 ? [side, side+2] : [side]).map(slot => ({name:name(slot),color:avatars[slot].color!})),
               points: score.label(side), games: score.games[side],

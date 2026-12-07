@@ -7,7 +7,8 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
 /** Positions and lens angles are authored for MotionSport's own stage dimensions. */
 export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, depth: number, focus = 'p0'): CameraShot {
   const b = frame.entities.find(e => e.id === 'ball')
-  const x = b?.x ?? 0, y = b?.y ?? 0, z = b?.z ?? 0
+  const bounce = frame.tennis?.presentation?.bounceCall
+  const x = bounce?.at.x ?? b?.x ?? 0, y = bounce ? 0 : b?.y ?? 0, z = bounce?.at.z ?? b?.z ?? 0
   const portrait = Math.max(0, 1.45 - aspect)
   switch (sport) {
     case 'tennis': {

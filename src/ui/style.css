@@ -1060,3 +1060,14 @@ legend,
 @media (prefers-reduced-motion: reduce) {
   .tennis-scoreboard, .tennis-scoreboard[data-hidden="true"] { transition: none; }
 }
+
+.tennis-reset-fade {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: #d7edcf;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tennis-reset-fade { display: none; }
+}
