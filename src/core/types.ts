@@ -1,6 +1,8 @@
 import type { ArmPose, MotionPose, TennisTelemetry } from "../motion/types";
 import type { TennisEvent, TennisExpression } from "./tennisEvents";
 
+import type { VolleyballFrame } from "./volleyball";
+
 export type SportId =
   | "tennis"
   | "bowling"
@@ -28,6 +30,8 @@ export interface GameConfig {
   mode: Mode;
   doubles: boolean;
   tennisGames?: number;
+  volleyballPoints?: 5 | 10 | 15 | 21;
+  volleyballTogether?: boolean;
 }
 export interface Action {
   kind: string;
@@ -48,6 +52,9 @@ export interface Entity {
   avatar?: AvatarStyle;
   action?: string;
   arm?: ArmPose;
+  hands?: [ArmPose, ArmPose];
+  crouch?: number;
+  airborne?: boolean;
   faceKey?: string;
   expression?: TennisExpression;
 }
@@ -62,12 +69,14 @@ export interface GameFrame {
   view?: "address" | "putt" | "flight" | "bat" | "field" | "approach" | "deck";
   event?: { id: number; kind: "hit" | "score" | "win" | "miss" };
   tennis?: TennisTelemetry;
+  volleyball?: VolleyballFrame;
 }
 export interface GameEngine {
   step(dt: number, nowMs?: number): void;
   act(playerIndex: number, action: Action): void;
   track?(playerIndex: number, pose: MotionPose | null, receivedMs: number): void;
   drainTennisEvents?(): TennisEvent[];
+  drainCourtEvents?(): TennisEvent[];
   frame(): GameFrame;
   dispose?(): void;
 }

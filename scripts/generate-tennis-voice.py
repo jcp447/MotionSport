@@ -1,6 +1,6 @@
 """Build the offline English announcer with piper-tts, numpy and FFmpeg.
 
-Usage: python scripts/generate-tennis-voice.py path/to/joe.onnx [--keep-existing]
+Usage: python scripts/generate-tennis-voice.py path/to/joe.onnx [--keep-existing] [--volleyball]
 Place the matching .onnx.json alongside the model. See THIRD_PARTY_NOTICES.
 """
 import argparse
@@ -39,23 +39,23 @@ def phrases():
     return result
 
 
-def generate(model, folder, preserve):
+def generate(model, folder, preserve, sprite=SPRITE, timings=TIMINGS, clips=None):
     voice = PiperVoice.load(model)
     config = SynthesisConfig(length_scale=.94, noise_scale=.45, noise_w_scale=.32)
     rate = voice.config.sample_rate
     pcm_format = ['-f', 's16le', '-ar', str(rate), '-ac', '1']
     previous = {}
     if preserve:
-        previous = json.loads(TIMINGS.read_text())
+        previous = json.loads(timings.read_text())
         previous = previous.get('en', previous)
-        sound = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(SPRITE), *pcm_format, '-'])
+        sound = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(sprite), *pcm_format, '-'])
     gap = bytes(round(rate*.12)*2)
     offset = 0
     timing = {}
     wav = folder/'tennis.wav'
     with wave.open(str(wav), 'wb') as output:
         output.setparams((1, 2, rate, 0, 'NONE', 'not compressed'))
-        for key, text in phrases().items():
+        for key, text in (clips or phrases()).items():
             if key in previous:
                 start, length = (round(value*rate)*2 for value in previous[key])
                 pcm = sound[start:start+length]
@@ -75,14 +75,20 @@ def generate(model, folder, preserve):
             output.writeframes(gap)
             offset += len(pcm)+len(gap)
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(wav),
-                    '-c:a', 'libmp3lame', '-b:a', '80k', str(SPRITE)], check=True)
-    TIMINGS.write_text(json.dumps(timing, indent=2)+'\n')
+                    '-c:a', 'libmp3lame', '-b:a', '80k', str(sprite)], check=True)
+    timings.write_text(json.dumps(timing, indent=2)+'\n')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('model', type=Path)
     parser.add_argument('--keep-existing', action='store_true')
+    parser.add_argument('--volleyball', action='store_true')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as scratch:
-        generate(args.model,Path(scratch),args.keep_existing)
+        if args.volleyball:
+            generate(args.model, Path(scratch), args.keep_existing,
+                     ROOT/'public/audio/volleyball-en.mp3', ROOT/'src/audio/volleyballVoiceClips.json',
+                     {'ace': 'Ace!', 'fourHits': 'Four hits!', 'doubleContact': 'Double contact!', 'netFault': 'Net fault!'})
+        else:
+            generate(args.model, Path(scratch), args.keep_existing)

@@ -164,7 +164,8 @@ function ankleAt(foot: Foot) {
 
 export function solveTennisLegs(e: Entity,walk: TennisLocomotion) {
   const cos = Math.cos(walk.yaw), sin = Math.sin(walk.yaw)
-  const ankles = walk.feet.map(foot=>{
+  const ankles = walk.feet.map((foot,i)=>{
+    if (e.airborne) return new Vector3((i-.5)*.37,.115+e.y*.105,(i-.5)*.16)
     const ankle = ankleAt(foot), x = ankle.x-e.x, z = ankle.z-e.z
     return ankle.set(cos*x-sin*z,ankle.y,sin*x+cos*z)
   })
@@ -176,7 +177,7 @@ export function solveTennisLegs(e: Entity,walk: TennisLocomotion) {
   const shift = new Vector3(-midX*.29+spanX*transfer,0,-midZ*.29+spanZ*transfer)
   shift.clampLength(0,Math.max(0,maxReach-.016-halfSpan))
   const offset = shift.add(new Vector3(midX,0,midZ))
-  let hipHeight = .763+walk.height
+  let hipHeight = .763+walk.height-(e.crouch ?? 0)
   for (let i=0;i<2;i++) {
     const horizontal = Math.hypot(hips[i].x+offset.x-ankles[i].x,offset.z-ankles[i].z)
     hipHeight = Math.min(hipHeight,ankles[i].y+Math.sqrt(Math.max(0,maxReach**2-horizontal**2)))

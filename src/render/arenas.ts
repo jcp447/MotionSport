@@ -1,3 +1,4 @@
+import { beachCourt } from '../core/volleyball'
 import type { Vec3 } from '../motion/types'
 import type { SportId } from '../core/types'
 import { stadiumRing } from '../games/tennisCourt'
@@ -8,7 +9,7 @@ export const arenas = {
   tennis: { width: 5.485, depth: 11.885, sky: '#294846', court: tennisPaint, under: '#80a998', net: 0.914 },
   badminton: { width: 3.05, depth: 6.7, sky: '#cce4d8', court: '#419381', under: '#75b3a5', net: 1.55 },
   pingpong: { width: 2, depth: 3.5, sky: '#cce5db', court: '#3e8099', under: '#dca978', net: 0.48 },
-  volleyball: { width: 4.5, depth: 9, sky: '#bce6ed', court: '#f0d195', under: '#e4c185', net: 2.43 },
+  volleyball: { width: beachCourt.width, depth: beachCourt.depth, sky: '#27504c', court: '#e2ba81', under: '#e0b67c', net: beachCourt.net },
   bowling: { width: 1.68, depth: 10, sky: '#3a565a', court: '#d8ab73', under: '#395e60', net: 0 },
   golf: { width: 6, depth: 12, sky: '#c9ebe1', court: '#79af6e', under: '#94bc7c', net: 0 },
   boxing: { width: 3.2, depth: 3.2, sky: '#d8e6d9', court: '#669b9c', under: '#ccab82', net: 0 },
@@ -76,6 +77,49 @@ export function tennisNet(s: Shapes) {
     }
   }
   s.box([0,.44,0],[.042,.90,.048],white)
+}
+
+export function beachNetLines(line: (a: [number,number,number],b: [number,number,number]) => void) {
+  const {width:w,net:h,meshBottom}=beachCourt
+  for (let i=0;i<=44;i++) {
+    const x=-w+i*w/22
+    line([x,meshBottom,0],[x,h,0])
+  }
+  for (let i=0;i<=8;i++) {
+    const y=meshBottom+i*(h-meshBottom)/8
+    line([-w,y,0],[w,y,0])
+  }
+}
+
+function beachNet(s: Shapes) {
+  const {width:w,net:h,post,meshBottom}=beachCourt
+  s.finish='hard'
+  beachNetLines((a,b)=>s.segment(a,b,.009,'#264842',.009,4))
+  for (const z of [-.018,.018]) s.box([0,h-.028,z],[w*2,.056,.031],'#f4faf0')
+  s.box([0,meshBottom,0],[w*2,.036,.031],'#eef2dc')
+  for (const side of [-1,1]) {
+    const x=side*post
+    s.cylinder([x,h/2,0],.053,.066,h+.05,'#263f47',10)
+    s.finish='fabric'
+    s.cylinder([x,.72,0],.164,.185,1.44,'#239e98',12)
+    s.finish='hard'
+    s.segment([side*w,h,0],[x,h,0],.019,'#f3edc8',.019,5)
+    s.box([side*w,(h+meshBottom)/2,0],[.086,h-meshBottom,.048],'#f1f0d8')
+    for(let i=0;i<8;i++) s.cylinder([side*w,h+.05+i*.1,0],.017,.017,.103,i%2?'#fff5dc':'#da593d',7)
+  }
+}
+
+function beachSurface(s: Shapes) {
+  const {width:w,depth:d}=beachCourt
+  s.finish='clay'
+  s.box([0,-.055,0],[29,.11,43],'#e0b67c')
+  s.box([0,-.02,0],[2*w,.042,2*d],'#e9c18a')
+  s.finish='smooth'
+  rectangle(s,w,d,'#258986',.002,.066)
+  for(const z of [-d-1.6,d+1.6]) {
+    s.box([0,.007,z],[16,.01,.085],'#d2a570')
+    for(const x of [-5.7,5.7]) s.box([x,.008,z],[2,.011,.11],'#eacc9c')
+  }
 }
 
 function tennisBowl(s: Shapes, crowd: Shapes) {
@@ -345,15 +389,20 @@ function baseball(s: Shapes) {
 }
 
 export function buildArena(sport: SportId) {
-  const scenery = new Shapes(sport === 'tennis')
-  const crowd = new Shapes(sport === 'tennis')
+  const stadium = sport === 'tennis' || sport === 'volleyball'
+  const scenery = new Shapes(stadium)
+  const crowd = new Shapes(stadium)
   const shadowTrees: Vec3[] = []
-  const courtNet = sport === 'tennis' ? new Shapes(true) : undefined
-  if (courtNet) tennisNet(courtNet)
+  const courtNet = stadium ? new Shapes(true) : undefined
+  if (courtNet) (sport === 'volleyball' ? beachNet : tennisNet)(courtNet)
   if (sport === 'tennis') {
     scenery.finish = 'hard'
     scenery.box([0,-.31,0],[86,.40,100],'#608479')
     court(scenery,'tennis')
+    tennisBowl(scenery,crowd)
+    for (const [x,z] of stadiumRing) shadowTrees.push({x,y:.50,z})
+  } else if (sport === 'volleyball') {
+    beachSurface(scenery)
     tennisBowl(scenery,crowd)
     for (const [x,z] of stadiumRing) shadowTrees.push({x,y:.50,z})
   } else if (sport === 'bowling') {

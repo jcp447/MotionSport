@@ -112,7 +112,7 @@ export const sports: Sport[] = [
       "Recibe, coloca y remata en equipo.",
       "Receive, set and spike together.",
     ],
-    actions: ["swing", "serve", "receive", "set", "spike", "block"],
+    actions: ["swing","serve","receive","set","spike","block","tip","underhand","overhand","float","jumpServe"],
   },
 ];
 export const names: Record<string, [string, string]> = {
@@ -122,6 +122,8 @@ export const names: Record<string, [string, string]> = {
   team: ["Equipo", "Team"],
   combat: ["Combate", "Combat"],
   swing: ["Golpear", "Swing"],
+  tip:["Finta","Tip"], underhand:["Saque de abajo","Underhand serve"], overhand:["Saque por arriba","Overhand serve"],
+  float:["Saque flotante","Float serve"], jumpServe:["Saque en salto","Jump serve"],
   serve: ["Saque", "Serve"],
   forehand: ["Derecha", "Forehand"],
   backhand: ["Revés", "Backhand"],

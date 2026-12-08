@@ -31,6 +31,8 @@ export function Setup({
     [difficulty, sd] = useState<Difficulty>("normal"),
     [doubles, ss] = useState(false),
     [tennisGames, setTennisGames] = useState(6),
+    [volleyballPoints, setVolleyballPoints] = useState<5|10|15|21>(15),
+    [volleyballTogether, setVolleyballTogether] = useState(false),
     [local, sl] = useState(peers.every((p) => !p.connected));
   const t = (es: string, en: string) => (lang === "es" ? es : en);
   const remotes = peers.filter((p) => p.connected);
@@ -127,11 +129,24 @@ export function Setup({
             {[1,2,3,4,5,6].map(games => <option key={games} value={games}>{games}</option>)}
           </select>
         </label>}
+      {sport.id === "volleyball" && <>
+        <label className="check"><span>{t("Puntos para ganar", "Points to win")}</span>
+          <select value={volleyballPoints} onChange={(e)=>setVolleyballPoints(Number(e.target.value) as typeof volleyballPoints)}>
+            {[5,10,15,21].map(points=><option key={points} value={points}>{points}</option>)}
+          </select>
+        </label>
+        {players.length===2 && <label className="check"><span>{t("Distribución de humanos", "Human team setup")}</span>
+          <select value={volleyballTogether ? "together" : "opposed"} onChange={e=>setVolleyballTogether(e.target.value==="together")}>
+            <option value="opposed">{t("Enfrentados", "Opposing teams")}</option>
+            <option value="together">{t("En el mismo equipo", "Same team")}</option>
+          </select>
+        </label>}
+      </>}
       <div className="lineup">
         {players.map((p) => (
           <span key={p.id}>
             <i style={{ background: p.color }} />
-            {p.name}{sport.id === "tennis" && p.avatar && " · " + (p.avatar === "woman" ? t("Mujer", "Woman") : t("Hombre", "Man"))}
+            {p.name}{(sport.id === "tennis" || sport.id === "volleyball") && p.avatar && " · " + (p.avatar === "woman" ? t("Mujer", "Woman") : t("Hombre", "Man"))}
           </span>
         ))}
       </div>
@@ -158,6 +173,8 @@ export function Setup({
             difficulty,
             doubles: isDoubles && (doubles || players.length > 2),
             tennisGames: sport.id === "tennis" ? tennisGames : undefined,
+            volleyballPoints: sport.id === "volleyball" ? volleyballPoints : undefined,
+            volleyballTogether: sport.id === "volleyball" && players.length===2 && volleyballTogether,
             players,
           })
         }

@@ -1,5 +1,13 @@
 # Informe de validación
 
+## Voleibol de playa 2 contra 2
+
+Los ensayos del motor cubren los cuatro objetivos de puntuación, la ventaja de dos puntos, la secuencia de tres toques, el cuarto toque, el doble contacto y la exclusión del bloqueo en la variante arcade. Se completan saques de abajo, por arriba, en salto y flotantes mediante contactos reales del motor. También se comprueban un saque ancho, un saque directo, la continuación tras OUT, el barrido de cápsulas de contacto, la cinta, la malla y la antena. Una partida sembrada con cuatro personajes de IA encadena recepción, colocación y remate, registra bloqueos y termina con un ganador. El seguimiento se comprueba con cuaterniones y lecturas de un mando zurdo simulados.
+
+Playwright prueba la interfaz del saque, el marcador y el aviso OUT. El emparejamiento de navegadores independientes comprueba las configuraciones de equipos, cuatro conexiones WebRTC, el saque desde un mando y las dos vistas del mismo partido. El ensayo del transporte comprueba cuatro poses simultáneas después de pasar de tenis a voleibol. Se conserva la suite de regresión de tenis.
+
+La validación de sensores usa datos sintéticos. Queda por medir en móviles reales la facilidad de cada gesto, el timing de saltos y bloqueos, el retardo de extremo a extremo y los FPS en una tablet. La revisión de imagen 3D se realizó con renderizado por software.
+
 ## Vinculación local y recuperación de WebRTC
 
 Se observó en navegadores Linux que una consola Chromium podía informar de un estado agregado fallido al recibir una respuesta de Firefox, incluso cuando ICE terminaba seleccionando una ruta milisegundos después. El cierre inmediato de `Wire` destruía esa misma conexión. El momento de las comprobaciones cambia al invertir quién crea la oferta y quién prepara la respuesta. Esta reproducción identifica un fallo concreto del código, mientras que los equipos Windows y Android del usuario y su cortafuegos quedan por verificar.

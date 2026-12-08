@@ -20,7 +20,13 @@ MotionSport es un club deportivo 3D para jugar en casa. Usa una tablet como cons
 
 Para actualizar una instalación, abre MotionSport con Internet en cada dispositivo y vuelve al menú principal. Si aparece **Actualizar MotionSport**, púlsalo y deja que se recargue. Si la actualización se ha descargado mientras tenías varias ventanas abiertas, cierra las ventanas de MotionSport y abre de nuevo el icono. En esta versión, **Tenis → Diagnóstico** muestra el apartado **Contacto** en la tablet.
 
-Los volúmenes del **locutor**, los **efectos** y el **ambiente** de tenis se ajustan por separado en **Ajustes** o en la pausa del partido. El locutor habla siempre en inglés y su pista se guarda al instalar la PWA. El segundo bote conserva su aviso en pantalla y el sonido de la pelota. El resultado solo se anuncia con «YOU WIN» o «YOU LOSE».
+Los volúmenes del **locutor**, los **efectos** y el **ambiente** de tenis y voleibol se ajustan por separado en **Ajustes** o en la pausa del partido. El locutor habla siempre en inglés y las pistas se guardan al instalar la PWA. En tenis, el segundo bote conserva su aviso en pantalla y el sonido de la pelota. El resultado solo se anuncia con «YOU WIN» o «YOU LOSE».
+
+## Voleibol de playa
+
+1. Elige **Voleibol**, la dificultad y un objetivo de 5, 10, 15 o 21 puntos. Con dos personas, elige entre compartir equipo o enfrentaros. Con cuatro mandos se forman dos equipos humanos. La IA completa los puestos libres. Cuando hay humanos en ambos lados se muestran dos vistas, una por equipo.
+2. Vincula cada mando por QR. Calibra con el móvil horizontal, pantalla hacia arriba y extremo superior hacia la consola. Mantén los pies en el suelo. Usa un gesto corto hacia delante para recibir, eleva las manos para colocar o bloquear y encadena elevación y golpe alto para rematar. Para sacar, usa un balanceo bajo o un movimiento por encima del hombro. En la consola también puedes jugar con los controles de pantalla.
+3. La pista de arena mide 8 × 16 m y usa una red de 2,24 m. Cada intercambio vale un punto y se gana con dos de ventaja. Hay hasta tres toques por equipo y, en esta variante arcade, el bloqueo queda fuera de ese cómputo. El sacador cambia al recuperar el servicio. Tras un balón fuera, el indicador señala el lugar y la pelota sigue moviéndose durante unos dos segundos.
 
 ## Qué se puede jugar
 
@@ -33,7 +39,7 @@ Los volúmenes del **locutor**, los **efectos** y el **ambiente** de tenis se aj
 | Béisbol | 1–2 | Entradas cortas, conteo de bolas y strikes, bases, carreras y eliminaciones. |
 | Ping-pong | 1–2 | Saque con doble bote, alternancia de servicio, efectos y puntos con ventaja de dos. |
 | Bádminton | 1–4 | Individuales o dobles, saque diagonal, dejada, despeje, remate y arrastre del volante. |
-| Voleibol | 1–4 | Dos posiciones por equipo, recepción, colocación, remate, bloqueo y límite de tres toques. |
+| Voleibol | 1–4 | Voleibol de playa 2 contra 2 con manos controladas por movimiento, saques, recepción, colocación, saltos, remates y bloqueos. Partidos a 5, 10, 15 o 21 puntos. |
 
 La Copa encadena tres deportes compatibles con el número de jugadores. Cada victoria suma un punto a la clasificación. Entrenamiento acorta o simplifica las pruebas. Ajustes permite configurar nombre, color y calidad gráfica. Tres victorias del jugador local desbloquean dos colores. Estadísticas conserva los resultados en el navegador. La repetición muestra los últimos segundos de la partida. Los equipos y los puestos se fijan al comenzar cada prueba.
 
@@ -44,8 +50,8 @@ Consulta los [vídeos de referencia y los cambios de movimiento, física y cáma
 - `src/core` define los contratos, el catálogo bilingüe, la carga diferida de los deportes, la síntesis de efectos mediante Web Audio y la persistencia local en IndexedDB.
 - `src/games` contiene motores independientes. Rapier simula las colisiones de bolos. Los deportes de pelota aplican integración balística, rebotes y colisiones adaptadas a sus reglas. Bádminton modela el arrastre del volante.
 - `src/render` dibuja los escenarios y personajes procedurales con Three.js. Ajusta la resolución si baja el rendimiento y usa Canvas 2D cuando WebGL falla. `art/generate.py` reproduce la ilustración original del catálogo en Blender.
-- `src/net` intercambia ofertas y respuestas SDP comprimidas con sus candidatos ICE locales. Cada invitación usa una clave aleatoria de un solo uso y caduca. WebRTC cifra los datos y la tablet decide si aplica una acción. El canal fiable lleva los golpes confirmados, los cambios de estado y los perfiles. El canal rápido lleva sondeos de calidad y poses de los mandos de tenis. Los mensajes se validan y su tamaño y frecuencia tienen límites.
-- `src/controller` gestiona permisos, muestras de sensores, botones y diagnóstico del mando. `src/motion` fusiona la orientación relativa, procesa las poses recibidas y resuelve el brazo. Tenis usa esta ruta continua. Los demás deportes conservan su reconocimiento de gestos.
+- `src/net` intercambia ofertas y respuestas SDP comprimidas con sus candidatos ICE locales. Cada invitación usa una clave aleatoria de un solo uso y caduca. WebRTC cifra los datos y la tablet decide si aplica una acción. El canal fiable lleva los golpes confirmados, los cambios de estado y los perfiles. El canal rápido lleva sondeos de calidad y poses de los mandos de tenis y voleibol. Los mensajes se validan y su tamaño y frecuencia tienen límites.
+- `src/controller` gestiona permisos, muestras de sensores, botones y diagnóstico del mando. `src/motion` fusiona la orientación relativa, procesa las poses recibidas y resuelve el brazo. Tenis y voleibol usan esta ruta continua. Los demás deportes conservan su reconocimiento de gestos.
 - `src/ui` y `src/App.tsx` enlazan consola, sala, marcador, configuración, ayuda y estadísticas. `scripts/offline.mjs` crea el Service Worker con precarga íntegra y control de integridad. `.github/workflows/pages.yml` verifica y publica el conjunto.
 
 ## Desarrollo y despliegue

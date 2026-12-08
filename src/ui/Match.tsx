@@ -1,3 +1,5 @@
+import { isPoseSport, volleyballSlot } from '../core/volleyball'
+import { VolleyballScoreboard } from './VolleyballScoreboard'
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Gauge, Pause, Play, RotateCcw, Trophy } from "lucide-react";
 import { getSport, names, tr } from "../core/catalog";
@@ -9,7 +11,7 @@ import { Modal } from "./Modal";
 import { tennisResultWon } from "../games/tennisScore";
 import { TennisScoreboard } from "./TennisScoreboard";
 import { TennisDiagnostics } from "./TennisDiagnostics";
-import { usesSplitTennis } from "../render/courtViewports";
+import { usesSplitTennis, usesSplitVolleyball } from "../render/courtViewports";
 import type { TennisMix } from "../audio/tennisMix";
 import { TennisAudioControls } from "./TennisAudioControls";
 
@@ -39,7 +41,21 @@ export function Match({
 }: Props) {
   const t = (es: string, en: string) => (lang === "es" ? es : en);
   const sport = getSport(config.sport);
-  const splitCourt = useSyncExternalStore(room.subscribe, () => usesSplitTennis(config,room.getSnapshot()));
+  const beach = config.sport === "volleyball";
+  const advanced = isPoseSport(config.sport);
+  const local = config.players.findIndex((p) => p.id === "local");
+  const focus = Math.max(0,local);
+  const focusSlot = beach ? volleyballSlot(focus,config.volleyballTogether) : focus;
+  const otherSlot = beach ? (focusSlot%2===0 ? 1 : 0) : 1;
+  const splitCourt = useSyncExternalStore(room.subscribe, () => {
+    const peers=room.getSnapshot();
+    return usesSplitTennis(config,peers)||usesSplitVolleyball(config,peers);
+  });
+  const panels = beach ? [focusSlot,otherSlot].map(slot => ({
+    side:slot%2,
+    name:config.players.filter((_,index)=>volleyballSlot(index,config.volleyballTogether)%2===slot%2).map(p=>p.name).join(' / '),
+    color:config.players.find((_,index)=>volleyballSlot(index,config.volleyballTogether)%2===slot%2)?.color,
+  })) : config.players.map((player,index)=>({side:index,name:player.name,color:player.color}));
   const [frame, setFrame] = useState<GameFrame>(),
     [error, setError] = useState(false),
     [paused, setPaused] = useState(false),
@@ -90,16 +106,18 @@ export function Match({
       cleanup = () => engine.dispose?.();
       const [{Renderer}, tennisSound] = await Promise.all([
         import("../render/Renderer"),
-        config.sport === "tennis" ? import("../audio/tennisAudio") : undefined
+        advanced ? import("../audio/tennisAudio") : undefined
       ]);
       if (cancelled) return;
       const renderer = new Renderer(
         canvas.current!,
         config.sport,
         low ? "low" : "auto",
-        "p" + Math.max(0, config.players.findIndex(player => player.id === "local")),
+        "p" + focusSlot,
+        undefined,
+        "p" + otherSlot,
       );
-      const audio = tennisSound && new tennisSound.TennisAudio();
+      const audio = tennisSound && new tennisSound.TennisAudio(beach ? "volleyball" : "tennis");
       let previous = performance.now(),
         elapsed = 0,
         shown = -1,
@@ -141,12 +159,12 @@ export function Match({
         if (!pause.current && !done) {
           // A slow draw should not put the ball on a different clock from the
           // racket. Tennis catches up in fixed substeps after a missed frame.
-          const gameDt = config.sport === "tennis" ? Math.min(wallDt, 0.125) : dt;
+          const gameDt = advanced ? Math.min(wallDt, 0.125) : dt;
           engine.step(gameDt, now);
           elapsed += gameDt;
         }
         const state = read();
-        if (audio) audio.update(engine.drainTennisEvents?.() ?? [],mix.current,pause.current || replaying.current);
+        if (audio) audio.update(engine.drainCourtEvents?.() ?? engine.drainTennisEvents?.() ?? [],mix.current,pause.current || replaying.current);
         if (!done && elapsed >= logAt) {
           history.push(structuredClone(state));
           if (history.length > 90) history.shift();
@@ -168,9 +186,10 @@ export function Match({
         if (court && court.dataset.courtLayout !== renderer.courtLayout)
           court.dataset.courtLayout = renderer.courtLayout;
         const view = state.tennis?.presentation;
-        const call = view?.bounceCall;
+        const call = view?.bounceCall ?? state.volleyball?.out;
+        const inPlay = view?.inPlay ?? state.volleyball?.inPlay;
         if (tennisFade.current)
-          tennisFade.current.style.opacity = String(replaying.current ? 0 : (view?.resetFade ?? 0)*.62);
+          tennisFade.current.style.opacity = String(replaying.current ? 0 : (view?.resetFade ?? state.volleyball?.fade ?? 0)*.62);
         tennisCalls.current.forEach((marker, index) => {
           if (!marker) return;
           const pin = call && !replaying.current ? renderer.tennisPoint(call.at,index) : undefined;
@@ -180,10 +199,10 @@ export function Match({
             marker.dataset.edge = pin.x < 17 ? "left" : pin.x > 83 ? "right" : "";
             marker.style.left = pin.x + "%";
             marker.style.top = pin.y + "%";
-          }
+          } else delete marker.dataset.call;
         });
-        if (now - shown > 95 || shownInPlay !== view?.inPlay) {
-          shownInPlay = view?.inPlay;
+        if (now - shown > 95 || shownInPlay !== inPlay) {
+          shownInPlay = inPlay;
           setFrame(state);
           shown = now;
         }
@@ -224,8 +243,7 @@ export function Match({
       cleanup();
       room.setGame(null, "lobby");
     };
-  }, [config, room, low, repeat, sport]);
-  const local = config.players.findIndex((p) => p.id === "local");
+  }, [config, room, low, repeat, sport, advanced, beach, focusSlot, otherSlot]);
   function restart() {
     setReplay(false);
     setPaused(false);
@@ -242,7 +260,7 @@ export function Match({
   );
   const tennisResult = (player: number) => frame?.finished && !replay && (
     <div className="tennis-result-card" role="status">
-      <strong>{tennisResultWon(frame,player) ? t("VICTORIA","VICTORY") : t("DERROTA","DEFEAT")}</strong>
+      <strong>{(beach ? frame.volleyball?.winner===player%2 : tennisResultWon(frame,player)) ? t("VICTORIA","VICTORY") : t("DERROTA","DEFEAT")}</strong>
       <span>{frame.scores.slice(0,2).map(s=>s.value.split(" · ")[0]).join(" – ")}</span>
     </div>
   );
@@ -280,21 +298,22 @@ export function Match({
           ref={canvas}
           aria-label={t("Escenario deportivo", "Sports arena")}
         />
-        {config.sport === "tennis" && <div ref={tennisFade} className="tennis-reset-fade" aria-hidden="true"/>}
+        {advanced && <div ref={tennisFade} className="tennis-reset-fade" aria-hidden="true"/>}
         {frame?.tennis?.presentation && <TennisScoreboard score={frame.tennis.presentation}
           hidden={frame.tennis.presentation.inPlay || replay} lang={lang}
           training={config.mode === "training" ? frame.scores[2]?.value : undefined}/>}
+        {frame?.volleyball && <VolleyballScoreboard frame={frame} lang={lang} hidden={frame.volleyball.inPlay||replay}/>}
         {splitCourt && <div className="tennis-split-hud">
-          {config.players.map((player,index) => (
-            <section key={player.id} className="tennis-pane" aria-label={t("Vista de ", "View for ")+player.name}>
+          {panels.map((player,index) => (
+            <section key={index} className="tennis-pane" aria-label={t("Vista de ", "View for ")+player.name}>
               <span className="tennis-pane-name"><i style={{background:player.color}}/>{player.name}</span>
               {bounceMarker(index)}
-              {tennisResult(index)}
+              {tennisResult(player.side)}
             </section>
           ))}
         </div>}
-        {config.sport === "tennis" && !splitCourt && bounceMarker(0)}
-        {frame && !frame.tennis?.presentation && (
+        {advanced && !splitCourt && bounceMarker(0)}
+        {frame && !frame.tennis?.presentation && !frame.volleyball && (
           <div className="game-scores">
             {frame.scores.map((s, i) => (
               <div key={i}>
@@ -317,7 +336,7 @@ export function Match({
               : t("Preparando la pista…", "Setting up the arena…")}
           </span>
         )}
-        {config.sport === "tennis" && !splitCourt && tennisResult(Math.max(0,local))}
+        {advanced && !splitCourt && tennisResult(focusSlot)}
         {replay && (
           <span className="replay-label">{t("Repetición", "Replay")}</span>
         )}
@@ -333,6 +352,13 @@ export function Match({
           ))}
         </ul>
       )}
+      {details && !replay && frame?.volleyball && <section className="game-status" data-testid="volleyball-diagnostics">
+        <strong>{t("Diagnóstico de voleibol", "Volleyball diagnostics")}</strong>
+        <span data-testid="volleyball-impact" data-kind={frame.volleyball.impact?.kind || ""}>
+          {t("Último contacto", "Last contact")} · {names[frame.volleyball.impact?.kind ?? ""]?.[lang==="es"?0:1] ?? "—"}
+        </span>
+        <span>{t("Velocidad", "Speed")} · {Math.hypot(...Object.values(frame.volleyball.velocity)).toFixed(1)} m/s</span>
+      </section>}
       {details && !replay && frame?.tennis && <TennisDiagnostics data={frame.tennis} peers={room.getSnapshot()} players={config.players} lang={lang}/>}
       {frame && (
         <div className="game-status" aria-live="polite">
@@ -383,7 +409,9 @@ export function Match({
           <div>
             <Trophy size={21} />
             <strong>
-              {frame.winner === undefined
+              {frame.volleyball?.winner !== undefined
+                ? t("Victoria de ", "Winner: ") + frame.scores[frame.volleyball.winner].label
+                : frame.winner === undefined
                 ? t("Empate", "Draw")
                 : frame.winner === -1
                   ? (frame.tennis?.presentation?.winner === undefined ? t("Victoria de la IA", "CPU wins")
@@ -418,7 +446,7 @@ export function Match({
           close={() => setPaused(false)}
         >
           <div className="stack">
-            {config.sport === "tennis" && <TennisAudioControls lang={lang} mix={tennisMix} change={setTennisMix}/>}
+            {advanced && <TennisAudioControls lang={lang} mix={tennisMix} change={setTennisMix}/>}
             <button className="btn dark full" onClick={() => setPaused(false)}>
               <Play size={16} />
               {t("Reanudar", "Resume")}

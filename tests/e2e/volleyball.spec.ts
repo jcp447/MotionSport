@@ -1,0 +1,81 @@
+import { expect,test } from '@playwright/test'
+import { pairPhone } from './pairPhone'
+
+test('plays a beach-volleyball point with a score that hides at serve and reports OUT',async ({page})=>{
+  const faults: string[]=[]
+  page.on('pageerror',error=>faults.push(error.message))
+  // Keep the timing assertion independent of software GPU throughput in CI.
+  await page.addInitScript(()=>{
+    const getContext=HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext=function(this:HTMLCanvasElement,type:string,...args:unknown[]){
+      return type.startsWith('webgl') ? null : Reflect.apply(getContext,this,[type,...args])
+    } as typeof getContext
+  })
+  await page.goto('./')
+  await page.getByRole('button',{name:'Voleibol',exact:true}).click()
+  await page.getByLabel('Puntos para ganar').selectOption('5')
+  await page.getByRole('button',{name:'Comenzar partida'}).click()
+  await page.getByRole('button',{name:'Diagnóstico'}).click()
+  const board=page.getByTestId('volleyball-scoreboard')
+  await expect(board).toHaveAttribute('data-hidden','false')
+  await expect(board.getByText('A 5')).toBeVisible()
+  await page.getByRole('slider',{name:'Potencia',exact:true}).fill('0.96')
+  await page.getByRole('slider',{name:'Dirección',exact:true}).fill('1')
+  await page.getByRole('slider',{name:'Efecto',exact:true}).fill('0.5')
+  await page.getByRole('button',{name:'Saque por arriba',exact:true}).click()
+  await expect(board).toHaveAttribute('data-hidden','true')
+  await expect(page.getByTestId('volleyball-impact')).toHaveAttribute('data-kind','overhand')
+  await expect(page.getByTestId('tennis-bounce-call')).toHaveAttribute('data-call','out')
+  await expect(board).toHaveAttribute('data-hidden','false')
+  await expect(board.locator('b').last()).toHaveText('1')
+  expect(faults).toEqual([])
+})
+
+test('puts linked volleyball controllers on the chosen teams and shares two cameras across four phones',async ({page,browser})=>{
+  test.setTimeout(120_000)
+  const contexts=await Promise.all(Array.from({length:4},()=>browser.newContext({viewport:{width:390,height:844}})))
+  try {
+    const phones=await Promise.all(contexts.map(context=>context.newPage()))
+    const names=['Ari','Bailey','Casey','Dani']
+    const link=async (i:number)=>{
+      await pairPhone(page,phones[i],i>0)
+      await phones[i].getByLabel('Alias',{exact:true}).fill(names[i])
+      await phones[i].getByRole('button',{name:'Solo táctil'}).click()
+    }
+    await page.goto('./')
+    await link(0)
+    await link(1)
+    const start=async (allies=false)=>{
+      await page.getByRole('button',{name:'Voleibol',exact:true}).click()
+      if (allies) await page.getByLabel('Distribución de humanos').selectOption('together')
+      await page.getByRole('button',{name:'Comenzar partida'}).click()
+    }
+    const leave=async ()=>{
+      await page.getByRole('button',{name:'Pausar',exact:true}).click()
+      await page.getByRole('button',{name:'Salir de la partida'}).click()
+    }
+    const arena=page.getByTestId('match-arena')
+    const score=page.getByTestId('volleyball-scoreboard')
+    await start(true)
+    await expect(arena).toHaveAttribute('data-court-layout','single')
+    await expect(score.locator('b').first()).toHaveText('0')
+    await expect(score.getByText('Ari',{exact:true})).toBeVisible()
+    await expect(score.getByText('Bailey',{exact:true})).toBeVisible()
+    await leave()
+    await start()
+    await expect(arena).toHaveAttribute('data-court-layout','columns')
+    await expect(page.getByRole('region',{name:'Vista de Ari'})).toBeVisible()
+    await expect(page.getByRole('region',{name:'Vista de Bailey'})).toBeVisible()
+    await leave()
+    await link(2)
+    await link(3)
+    await start()
+    await expect(page.getByRole('region',{name:'Vista de Ari / Casey'})).toBeVisible()
+    await expect(page.getByRole('region',{name:'Vista de Bailey / Dani'})).toBeVisible()
+    await phones[0].getByRole('button',{name:'Saque por arriba',exact:true}).click()
+    await expect(score).toHaveAttribute('data-hidden','true')
+    await page.setViewportSize({width:540,height:800})
+    await expect(arena).toHaveAttribute('data-court-layout','stacked')
+    await expect(score.locator('b').first()).toHaveText('1')
+  } finally { await Promise.all(contexts.map(context=>context.close())) }
+})
