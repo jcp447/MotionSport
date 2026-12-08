@@ -70,6 +70,7 @@ export interface StringContact {
   point: Vector3
   normal: Vector3
   velocity: Vector3
+  string?: Vector3
 }
 
 export function worldRacket(arm: ArmPose, avatar: Vec3, yaw: number): RacketFrame {
@@ -141,6 +142,7 @@ export interface PhysicalShot {
   openness: number
   backhand: boolean
   lobStyle: 'attacking' | 'defensive' | null
+  mishit?: number
 }
 type StrokeMotion = Pick<MotionPose, 'omega' | 'acceleration'>
 
@@ -179,7 +181,10 @@ export function readStroke(contact: StringContact, ball: TennisBall, avatar: Vec
   else if (brush < -.39) kind = 'slice'
   else kind = backhand ? 'backhand' : 'forehand'
   const lobStyle = lob ? (through > 2.0 && through > .90 * v.y ? 'attacking' : 'defensive') : null
-  return { kind, aim, power, brush, sideSpin, openness: face.y, backhand, lobStyle }
+  const rim = contact.string ? Math.hypot(contact.string.x/TENNIS_RACKET.radiusX,contact.string.y/TENNIS_RACKET.radiusY) : 0
+  const mishit = clamp((rim-.88)/.20,0,1)*clamp((.38-normalSpeed/(speed+.001))/.38,0,1)
+    *clamp((-.12-face.y)/.32,0,1)
+  return { kind, aim, power, brush, sideSpin, openness: face.y, backhand, lobStyle, mishit }
 }
 
 /** Ordinary deviations near a sideline are forgiving; very open lateral faces can still send the ball wide. */
@@ -225,10 +230,17 @@ export function launchMeasuredShot(ball: TennisBall, shot: PhysicalShot, forward
   const x = serve ? -serverBoxSign * 2.1 + aim * 2.45 : softenSideline(origin.x + aim * travelZ * .71, width)
   const target = new Vector3(x, ballRadius, z)
   const distance = Math.hypot(x - origin.x, travelZ)
+  // Keep the familiar arc for prepared strokes. A markedly closed face, an
+  // underpowered drive or excessive brush with a closed face removes lift.
+  const closed = clamp((-.43-openness)/.43,0,1)
+  const weak = kind === 'drop' || kind === 'lob' ? 0
+    : clamp((.34-power)/.22,0,1)*clamp((.16-openness)/.24,0,1)
+  const excessBrush = clamp((Math.abs(brush)-.79)/.21,0,1)*clamp((-.16-openness)/.33,0,1)
+  const poorRelease = Math.max(closed,weak,excessBrush,shot.mishit ?? 0)
   let duration = Math.max(.39, distance / pace) * (1 + clamp(openness, -.65, .70) * .24)
   if (serve) duration = Math.max(1.12 - .12 * Math.max(0, power - .75), duration)
   if (kind === 'forehand' || kind === 'backhand' || kind === 'topspin') {
-    duration = Math.max(duration, minimumDriveTime(origin.y, openness))
+    duration = Math.max(duration, minimumDriveTime(origin.y, openness)*(1-.28*poorRelease))
   }
   if (kind === 'lob') {
     // Integrate an ascending and descending arc. A lifting, open wrist buys recovery time;
@@ -244,9 +256,10 @@ export function launchMeasuredShot(ball: TennisBall, shot: PhysicalShot, forward
     const minimumTime = Math.sqrt(2 * Math.max(0, clearance - chordY) / (gravity * u * (1 - u)))
     // A steeply closed racket can still find the net. For playable faces, keep a small
     // clearance when shortening the depth with a volley or feathered drop.
-    duration = Math.max(duration, minimumTime * (1 + .18 * Math.min(openness, 0)))
+    duration = Math.max(duration, minimumTime * (1 + .18 * Math.min(openness, 0)) * (1-poorRelease))
   }
   ball.spin.set(forward * brush * 110, shot.sideSpin * 92, forward * brush * aim * 26)
   aimFlight(ball, target, duration)
+  ball.velocity.y -= poorRelease * (serve ? 1.8 : 3.6)
   return target
 }

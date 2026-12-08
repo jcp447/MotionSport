@@ -1,5 +1,8 @@
 import * as THREE from 'three'
 import type { Vec3 } from '../motion/types'
+import type { TennisNetRipple } from '../core/tennisEvents'
+import { netEnd, netTop } from '../games/tennisCourt'
+export { netEnd, netTop } from '../games/tennisCourt'
 
 export const tennisColors = { lime:'#e9fb67', red:'#bd141a', seam:'#ffffff' } as const
 export const tennisBallRadius = .145
@@ -21,10 +24,15 @@ export function nextTennisSun(): SunDirection {
 
 export const tennisPaint = '#b5694e'
 export const tennisFrame = '#5e887b'
-export const netEnd = 6.395
-export const netCenter = .914
-export const netTop = (x: number) => netCenter + .156 * Math.abs(x) / netEnd
-
+export function tennisNetOffset(x: number,y: number,ripple: TennisNetRipple) {
+  const dx = x-ripple.x
+  if (Math.abs(dx)>3.6) return 0
+  const support = Math.min(1,Math.max(0,(netEnd-Math.abs(x))*1.6),Math.max(0,y*3))
+  const dy = y-ripple.y
+  const local = dx*dx*.68+dy*dy*1.45
+  return ripple.direction * ripple.strength * .31 * support *
+    Math.cos(37*ripple.age-local*1.5)*Math.exp(-ripple.age*9-local)
+}
 // Keep the call visible at the nearest edge for a bounce beyond the camera.
 export function tennisCallPosition(ndcX: number, ndcY: number) {
   return {

@@ -292,11 +292,21 @@ test('the virtual racket must meet the tossed ball to serve', async ({ browser, 
     const diagnostics = page.getByTestId('tennis-diagnostics')
     const impact = diagnostics.getByTestId('tennis-impact')
     await expect(diagnostics.getByTestId('racket-quaternion')).toBeVisible()
+    const status = page.locator('.game-status')
+    // Capture the short-lived cue before sending the remote action. Polling
+    // only after the click can miss it when the browser runner is busy.
+    await status.evaluate(field => {
+      const observer = new MutationObserver(() => {
+        if (!field.textContent?.includes('Pelota al aire')) return
+        field.setAttribute('data-toss-seen','true')
+        observer.disconnect()
+      })
+      observer.observe(field,{childList:true,subtree:true,characterData:true})
+    })
     await phone.evaluate(() => {window.tennisImu.mode = 'serve'})
     const toss = phone.getByRole('button', { name: 'Lanzar la pelota', exact: true })
-    const status = page.locator('.game-status')
     await toss.click()
-    await expect(status).toContainText('Pelota al aire')
+    await expect(status).toHaveAttribute('data-toss-seen','true')
     await expect(status).toContainText('Primer servicio')
     await expect(impact).toHaveAttribute('data-kind', '')
 

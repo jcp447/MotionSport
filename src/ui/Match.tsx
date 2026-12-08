@@ -10,12 +10,16 @@ import { tennisResultWon } from "../games/tennisScore";
 import { TennisScoreboard } from "./TennisScoreboard";
 import { TennisDiagnostics } from "./TennisDiagnostics";
 import { usesSplitTennis } from "../render/courtViewports";
+import type { TennisMix } from "../audio/tennisMix";
+import { TennisAudioControls } from "./TennisAudioControls";
 
 interface Props {
   config: GameConfig;
   lang: Lang;
   room: HostRoom;
   low: boolean;
+  tennisMix: TennisMix;
+  setTennisMix: (mix: TennisMix) => void;
   exit: () => void;
   pair: () => void;
   finish: (frame: GameFrame, seconds: number) => void;
@@ -26,6 +30,8 @@ export function Match({
   lang,
   room,
   low,
+  tennisMix,
+  setTennisMix,
   exit,
   pair,
   finish,
@@ -53,6 +59,8 @@ export function Match({
     replaying = useRef(false),
     split = useRef(splitCourt),
     diagnostics = useRef(false),
+    mix = useRef(tennisMix),
+    audioLanguage = useRef(lang),
     finishRef = useRef(finish);
   useEffect(() => {
     finishRef.current = finish;
@@ -61,6 +69,8 @@ export function Match({
     pause.current = paused;
   }, [paused]);
   useEffect(() => { diagnostics.current = details }, [details]);
+  useEffect(() => { mix.current = tennisMix }, [tennisMix]);
+  useEffect(() => { audioLanguage.current = lang }, [lang]);
   useEffect(() => { split.current = splitCourt }, [splitCourt]);
   useEffect(() => {
     if (!frame?.finished)
@@ -80,7 +90,10 @@ export function Match({
         return;
       }
       cleanup = () => engine.dispose?.();
-      const { Renderer } = await import("../render/Renderer");
+      const [{Renderer}, tennisSound] = await Promise.all([
+        import("../render/Renderer"),
+        config.sport === "tennis" ? import("../audio/tennisAudio") : undefined
+      ]);
       if (cancelled) return;
       const renderer = new Renderer(
         canvas.current!,
@@ -88,6 +101,7 @@ export function Match({
         low ? "low" : "auto",
         "p" + Math.max(0, config.players.findIndex(player => player.id === "local")),
       );
+      const audio = tennisSound && new tennisSound.TennisAudio(audioLanguage.current);
       let previous = performance.now(),
         elapsed = 0,
         shown = -1,
@@ -134,6 +148,7 @@ export function Match({
           elapsed += gameDt;
         }
         const state = read();
+        if (audio) audio.update(engine.drainTennisEvents?.() ?? [],mix.current,pause.current || replaying.current,audioLanguage.current);
         if (!done && elapsed >= logAt) {
           history.push(structuredClone(state));
           if (history.length > 90) history.shift();
@@ -176,7 +191,7 @@ export function Match({
         }
         if (state.event && state.event.id !== eventId) {
           eventId = state.event.id;
-          playTone(state.event.kind);
+          if (!audio) playTone(state.event.kind);
         }
         if (state.finished && !done) {
           done = true;
@@ -199,6 +214,7 @@ export function Match({
         offPose();
         cancelAnimationFrame(raf);
         handler.current = () => {};
+        audio?.dispose();
         renderer.dispose();
         engine.dispose?.();
       };
@@ -404,6 +420,7 @@ export function Match({
           close={() => setPaused(false)}
         >
           <div className="stack">
+            {config.sport === "tennis" && <TennisAudioControls lang={lang} mix={tennisMix} change={setTennisMix}/>}
             <button className="btn dark full" onClick={() => setPaused(false)}>
               <Play size={16} />
               {t("Reanudar", "Resume")}

@@ -43,6 +43,8 @@ import {
   type MatchRecord,
 } from "./core/storage";
 import { playTone, soundEnabled, unlockSound } from "./core/audio";
+import { defaultTennisMix } from "./audio/tennisMix";
+import { TennisAudioControls } from "./ui/TennisAudioControls";
 import { HostRoom } from "./net/host";
 import { Modal } from "./ui/Modal";
 import { Setup } from "./ui/Setup";
@@ -70,6 +72,7 @@ export default function App() {
   const [low, setLow] = useState(() => readPref("low", false)),
     [audio, setAudio] = useState(() => readPref("audio", true)),
     [offline, setOffline] = useState(false);
+  const [tennisMix, setTennisMix] = useState(() => readPref("tennisMix",defaultTennisMix));
   const [room] = useState(() => new HostRoom()),
     peers = useSyncExternalStore(room.subscribe, room.getSnapshot);
   const [sport, select] = useState<Sport | null>(null),
@@ -122,6 +125,7 @@ export default function App() {
     setPref("audio", audio);
     soundEnabled(audio);
   }, [audio]);
+  useEffect(() => { setPref("tennisMix",tennisMix); }, [tennisMix]);
   useEffect(() => {
     if ("serviceWorker" in navigator)
       void navigator.serviceWorker.ready.then(() => setOffline(true));
@@ -329,6 +333,8 @@ export default function App() {
         <Match
           key={config.sport}
           {...{ config, lang, room, low, finish }}
+          tennisMix={tennisMix}
+          setTennisMix={setTennisMix}
           exit={home}
           pair={() => setPanel("pair")}
           next={cup ? nextEvent : undefined}
@@ -581,6 +587,7 @@ export default function App() {
                 onChange={(e) => setLow(e.target.checked)}
               />
             </label>
+            <TennisAudioControls lang={lang} mix={tennisMix} change={setTennisMix}/>
           </div>
         </Modal>
       )}

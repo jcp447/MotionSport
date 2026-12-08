@@ -1005,3 +1005,12 @@ LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES
 OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
 WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
 ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+## Locuciones de tenis
+
+Los dos MP3 de MotionSport se sintetizaron localmente con Piper. El español usa el modelo `es_ES-davefx-medium` y el inglés `en_US-joe-medium`. Las fichas de ambos modelos documentan conjuntos de voz CC0 y el repositorio de modelos Piper Voices se publica con licencia MIT. La aplicación distribuye las locuciones generadas. Para regenerarlas se usa `scripts/generate-tennis-voice.py` con los respectivos modelos y configuraciones.
+
+- [Ficha de davefx](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/davefx/medium/MODEL_CARD)
+- [Ficha de joe](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/joe/medium/MODEL_CARD)
+- [Conjuntos de voz de Open Home Foundation](https://github.com/OHF-Voice/voice-datasets)
+- [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)

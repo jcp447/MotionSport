@@ -20,6 +20,8 @@ MotionSport es un club deportivo 3D para jugar en casa. Usa una tablet como cons
 
 Para actualizar una instalación, abre MotionSport con Internet en cada dispositivo y vuelve al menú principal. Si aparece **Actualizar MotionSport**, púlsalo y deja que se recargue. Si la actualización se ha descargado mientras tenías varias ventanas abiertas, cierra las ventanas de MotionSport y abre de nuevo el icono. En esta versión, **Tenis → Diagnóstico** muestra el apartado **Contacto** en la tablet.
 
+Los volúmenes del **locutor**, los **efectos** y el **ambiente** de tenis se ajustan por separado en **Ajustes** o en la pausa del partido. El locutor usa el idioma de la aplicación y sus archivos se guardan al instalar la PWA.
+
 ## Qué se puede jugar
 
 | Deporte | Jugadores humanos | Reglas de esta edición |
