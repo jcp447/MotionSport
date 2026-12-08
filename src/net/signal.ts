@@ -1,11 +1,17 @@
 import { deflateSync, inflateSync } from 'fflate'
 
+import type { TraceSink } from './diagnostics'
+
 export type SignalKind = 'offer' | 'answer'
 export type Signal = { v: 1; kind: SignalKind; room: string; key: string; sdp: string }
-export type NetError = 'invalid' | 'expired' | 'full' | 'ice' | 'unsupported' | 'connection' | 'denied' | 'camera' | 'clipboard'
+export type NetError = 'invalid' | 'expired' | 'full' | 'ice' | 'unsupported' | 'negotiation' | 'timeout' | 'unreachable' | 'channels'
+  | 'interrupted' | 'rejected' | 'cancelled' | 'denied' | 'camera' | 'qr' | 'clipboard'
 export class LinkError extends Error {
   constructor(public readonly code: NetError) { super(code) }
 }
+export const invitationMs = 300_000
+export const connectionMs = 35_000
+export const recoveryMs = 15_000
 const MAX_SIGNAL = 48_000
 const CHUNK = 580
 const MAX_CHUNKS = 96
@@ -31,8 +37,9 @@ export function decodeSignal(code: string, kind: SignalKind): Signal {
     if (value?.v !== 1 || value.kind !== kind || ![value.room, value.key].every(v => typeof v === 'string' && /^[a-f0-9]{32}$/.test(v))
       || typeof value.sdp !== 'string' || value.sdp.includes('\0') || !/^v=0\r?\n/.test(value.sdp)
       || (value.sdp.match(/^m=/gm) || []).length !== 1 || !/^m=application \d+ UDP\/DTLS\/SCTP webrtc-datachannel\r?$/m.test(value.sdp)
-      || !/^a=fingerprint:sha-256 [\dA-F:]+\r?$/im.test(value.sdp) || !/^a=ice-ufrag:/m.test(value.sdp)
-      || !/^a=candidate:.* typ host(?: |\r?$)/m.test(value.sdp)) throw new Error()
+      || !/^a=fingerprint:sha-256 (?:[\dA-F]{2}:){31}[\dA-F]{2}\r?$/im.test(value.sdp)
+      || !/^a=ice-ufrag:[\w+/]{4,256}\r?$/m.test(value.sdp) || !/^a=ice-pwd:[\w+/]{22,256}\r?$/m.test(value.sdp)
+      || !hostCandidates(value.sdp).length) throw new Error()
     return value
   } catch { throw new LinkError('invalid') }
 }
@@ -113,6 +120,7 @@ export class FrameReader {
     if (this.id && (id !== this.id || count !== this.total)) throw new LinkError('invalid')
     this.id = id
     this.total = count
+    if (this.parts.has(index) && this.parts.get(index) !== data) throw new LinkError('invalid')
     this.parts.set(index, data)
     if (this.parts.size !== count) return null
     const complete = Array.from({ length: count }, (_, k) => this.parts.get(k + 1)).join('')
@@ -123,10 +131,43 @@ export class FrameReader {
 }
 export function localPeer() {
   if (!globalThis.RTCPeerConnection || !globalThis.isSecureContext) throw new LinkError('unsupported')
-  return new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
+  try { return new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' }) }
+  catch { throw new LinkError('unsupported') }
 }
 // Non-trickle signaling: the text given to the other device includes gathered ICE candidates.
-export async function gather(peer: RTCPeerConnection, description: RTCSessionDescriptionInit) {
+function hostCandidates(sdp: string) {
+  return sdp.split(/\r?\n/).filter(line => line.startsWith('a=candidate:')).map(line => line.split(/\s+/))
+    .filter(([,component,transport,,address,port,type,kind]) => component === '1' && /^(udp|tcp)$/i.test(transport)
+      && !!address && /^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535 && type === 'typ' && kind === 'host')
+}
+
+export function candidateSummary(sdp: string) {
+  const candidates = hostCandidates(sdp)
+  const udp = candidates.filter(fields => fields[2].toLowerCase() === 'udp').length
+  const mdns = candidates.filter(fields => /\.local\.?$/i.test(fields[4])).length
+  return `ICE · UDP ${udp} · TCP ${candidates.length-udp} · mDNS ${mdns}`
+}
+
+export function linkError(error: unknown) {
+  return error instanceof LinkError ? error : new LinkError('negotiation')
+}
+
+export async function applyRemote(peer: RTCPeerConnection, signal: Signal) {
+  const lines = signal.sdp.split(/\r?\n/)
+  const candidates = hostCandidates(signal.sdp)
+  // Install credentials before releasing the ICE candidates. Even with the
+  // full list in the QR, do not mark remote gathering complete while engines
+  // are still resolving mDNS addresses or discovering a peer-reflexive route.
+  await peer.setRemoteDescription({
+    type: signal.kind,
+    sdp: lines.filter(line => !line.startsWith('a=candidate:') && line !== 'a=end-of-candidates').join('\r\n'),
+  })
+  const added = await Promise.allSettled(candidates.map(fields =>
+    peer.addIceCandidate({candidate:fields.join(' ').slice(2),sdpMLineIndex:0})))
+  if (!added.some(result => result.status === 'fulfilled')) throw new LinkError('negotiation')
+}
+
+export async function gather(peer: RTCPeerConnection, description: RTCSessionDescriptionInit, trace?: TraceSink) {
   await peer.setLocalDescription(description)
   if (peer.iceGatheringState !== 'complete') {
     await new Promise<void>((resolve, reject) => {
@@ -147,6 +188,8 @@ export async function gather(peer: RTCPeerConnection, description: RTCSessionDes
     })
   }
   const sdp = peer.localDescription?.sdp
-  if (!sdp || !/^a=candidate:.* typ host(?: |\r?$)/m.test(sdp)) throw new LinkError('ice')
+  if (!sdp || !hostCandidates(sdp).length) throw new LinkError('ice')
+  trace?.mark(description.type === 'offer' ? 'offer' : 'answer',
+    `${candidateSummary(sdp)} · ${peer.iceGatheringState}`)
   return sdp
 }

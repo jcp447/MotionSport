@@ -5,6 +5,7 @@ import type { ControllerLink } from '../../src/net/client';
 
 declare global {
   interface Window {
+    forcePairingFault?: (active: boolean) => void;
     peerFixture: {
       host: HostRoom;
       client: ControllerLink;
@@ -109,4 +110,103 @@ test('four real peers, bounded rooms, gameplay, measured RTT, disconnect, re-pai
     await expect.poll(() => page.evaluate(() => window.peerFixture.host.getSnapshot().length)).toBe(3);
     await expect.poll(() => replacement.evaluate(() => window.peerFixture.client.getSnapshot().state)).not.toBe('connected');
   } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
+test('repeats pairing in both roles and resumes the same channels after transient ICE failure', async ({ browser, page }, info) => {
+  test.setTimeout(100_000);
+  const remote = await browser.newContext();
+  const controller = await remote.newPage();
+  const capturePeers = () => {
+    const peers: { peer: RTCPeerConnection; fault: boolean }[] = [];
+    window.forcePairingFault = active => {
+      const state = peers.at(-1)!;
+      state.fault = active;
+      state.peer.onconnectionstatechange?.call(state.peer, new Event('connectionstatechange'));
+    };
+    window.RTCPeerConnection = new Proxy(window.RTCPeerConnection, {
+      construct(target, args) {
+        const peer = Reflect.construct(target, args) as RTCPeerConnection;
+        const state = {peer,fault:false};
+        peers.push(state);
+        return new Proxy(peer, {
+          get(target, prop) {
+            if (state.fault && prop === 'connectionState') return 'failed';
+            if (state.fault && prop === 'iceConnectionState') return 'disconnected';
+            const value = Reflect.get(target, prop, target);
+            return typeof value === 'function' && !String(prop).startsWith('on') ? value.bind(target) : value;
+          },
+          set: (target, prop, value) => Reflect.set(target, prop, value, target),
+        });
+      },
+    });
+  };
+  async function fault(p: Page, active: boolean) {
+    await p.evaluate(active => window.forcePairingFault!(active), active);
+  }
+  try {
+    await Promise.all([page,controller].map(async p => { await p.addInitScript(capturePeers); await openPeer(p); }));
+    const timings: { trial: number; host: string; milliseconds: number }[] = [];
+    for (let trial=0; trial<6; trial++) {
+      const [host,mando] = trial%2 ? [controller,page] : [page,controller];
+      const offer = await host.evaluate(() => window.peerFixture.host.invite());
+      const started = Date.now();
+      const answer = await mando.evaluate(async offer => {
+        const {client} = window.peerFixture;
+        const [first, duplicate] = await Promise.all([client.answer(offer),client.answer(offer)]);
+        if (first !== duplicate) throw new Error('Duplicate offer created another answer');
+        return first;
+      }, offer);
+      if (trial===0) {
+        await fault(host,true);
+        await fault(mando,true);
+      }
+      if (trial===2) {
+        await host.evaluate(() => window.peerFixture.host.cancelInvite());
+        const code = await host.evaluate(code => {
+          try { void window.peerFixture.host.accept(code); return ''; }
+          catch (error) { return (error as Error).message; }
+        }, answer);
+        expect(code).toBe('expired');
+        await mando.evaluate(() => window.peerFixture.client.close());
+        // A fresh invitation after a failed transfer uses the same room and pages.
+        await pair(host,mando,'Recovered');
+      } else {
+        const connecting = host.evaluate(async answer => {
+          const {host} = window.peerFixture;
+          return Promise.all([host.accept(answer),host.accept(answer)]);
+        }, answer);
+        if (trial===0) {
+          await expect.poll(() => host.evaluate(() => window.peerFixture.host.diagnostics.getSnapshot()
+            .some(entry => entry.step === 'checking'))).toBe(true);
+          await fault(host,false);
+          await fault(mando,false);
+        }
+        const [first, duplicate] = await connecting;
+        expect(first).toBe(duplicate);
+      }
+      await expect.poll(() => mando.evaluate(() => window.peerFixture.client.getSnapshot().state)).toBe('connected');
+      const [joined] = await host.evaluate(() => window.peerFixture.host.getSnapshot());
+      expect(joined.connected).toBe(true);
+      expect(await host.evaluate(() => window.peerFixture.host.getSnapshot().length)).toBe(1);
+      timings.push({trial,host:trial%2 ? 'B' : 'A',milliseconds:Date.now()-started});
+      if (trial===0) {
+        const report = await host.evaluate(() => window.peerFixture.host.diagnostics.getSnapshot());
+        expect(report.some(entry => entry.detail === 'ICE disconnected · RTC failed')).toBe(true);
+        expect(report.some(entry => entry.step === 'connected')).toBe(true);
+        expect(JSON.stringify(report)).not.toContain('a=candidate:');
+        expect(JSON.stringify(report)).not.toContain(joined.id);
+        await fault(host,true);
+        await fault(mando,true);
+        await expect.poll(() => mando.evaluate(() => window.peerFixture.client.getSnapshot().state)).toBe('recovering');
+        await expect.poll(() => host.evaluate(() => window.peerFixture.host.getSnapshot()[0].recovering)).toBe(true);
+        await fault(host,false);
+        await fault(mando,false);
+        await expect.poll(() => mando.evaluate(() => window.peerFixture.client.sendAction({kind:'serve',power:.6,aim:0,spin:0}))).toBe(true);
+        await expect.poll(() => host.evaluate(() => window.peerFixture.actions.at(-1)?.id)).toBe(joined.id);
+      }
+      await mando.evaluate(() => window.peerFixture.client.close());
+      await host.evaluate(() => window.peerFixture.host.close());
+    }
+    await info.attach('repeat-pairing', {body:JSON.stringify(timings),contentType:'application/json'});
+  } finally { await remote.close(); }
 });

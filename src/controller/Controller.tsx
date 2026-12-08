@@ -156,7 +156,8 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   }
   const statuses: Record<string, string> = {
     idle: t('Sin vincular', 'Unpaired'), connected: t('Conectado', 'Connected'), disconnected: t('Señal interrumpida', 'Signal interrupted'),
-    negotiating: t('Negociando', 'Negotiating'), connecting: t('Conectando', 'Connecting'), closed: t('Desconectado', 'Disconnected')
+    negotiating: t('Negociando', 'Negotiating'), connecting: t('Conectando', 'Connecting'),
+    recovering: t('Recuperando conexión', 'Recovering connection'), closed: t('Desconectado', 'Disconnected')
   }
   const sportLabel = sportNames[sport][es ? 0 : 1]
   const metric = motion.telemetry
@@ -179,9 +180,10 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         </div>
         <p>{connected ? (gameStatus || t('Espera a que la consola inicie la partida.', 'Waiting for the console to start the game.')) :
           state.reason === 'kicked' ? t('La consola ha retirado este mando de la sala.', 'The console removed this controller from the room.') :
-          t('En la misma red wifi, escanea la invitación que aparece en la tablet.', 'On the same Wi-Fi, scan the invitation displayed on the tablet.')}</p>
+          state.state === 'recovering' ? t('El mando intenta restablecer el enlace con la consola.', 'The controller is restoring its link to the console.') :
+          t('En la misma red wifi, escanea la invitación que aparece en la consola.', 'On the same Wi-Fi, scan the invitation displayed on the console.')}</p>
         {connected ? <div className="ctrl-live-metrics"><span><Wifi size={16}/> {state.rtt === null ? '—' : state.rtt + ' ms'} RTT</span><span>{t('Pérdida', 'Loss')} {state.rtt === null ? '—' : state.loss + '%'}</span></div> :
-          <button type="button" className="ctrl-primary" onClick={() => { setPairing(true); setNotice('') }}><ScanLine size={18}/>{t('Vincular mando', 'Pair controller')}<ArrowUpRight size={17}/></button>}
+          <button type="button" className="ctrl-primary" disabled={state.state === 'recovering'} onClick={() => { setPairing(true); setNotice('') }}><ScanLine size={18}/>{t('Vincular mando', 'Pair controller')}<ArrowUpRight size={17}/></button>}
       </section>
       {inGame && sport === 'tennis' && !state.poseTracking && <p className="ctrl-warning" role="status">{t('Esta consola usa una versión anterior. Actualiza MotionSport en la tablet y vuelve a vincular el mando para mover la raqueta.', 'This console uses an older version. Update MotionSport on the tablet and pair again to move the racket.')}</p>}
       {inGame && sport === 'tennis' && state.poseTracking && !motion.active && !touchReady && <p className="ctrl-warning" role="status">{t('Pulsa Activar sensores para mover la raqueta en tiempo real.', 'Enable sensors to move the racket in real time.')}</p>}
