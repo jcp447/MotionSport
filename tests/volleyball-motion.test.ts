@@ -5,7 +5,7 @@ import { beachCourt, volleyballSlot } from '../src/core/volleyball'
 import type { GameConfig, GameEngine } from '../src/core/types'
 import { makeBall } from '../src/games/ballPhysics'
 import { bounceVolleyball, flyVolleyball, reboundVolleyballNet, sweepPlatform, volleyballNet, volleyLaunch } from '../src/games/volleyballPhysics'
-import { volleyballHands } from '../src/motion/volleyballHands'
+import { volleyballGesture, volleyballHands } from '../src/motion/volleyballHands'
 import { cameraShot } from '../src/render/camera'
 import { usesSplitVolleyball } from '../src/render/courtViewports'
 
@@ -137,8 +137,11 @@ it('differentiates attack from a set, a back set, spin and the unsteady float tr
     volleyLaunch(ball,{kind,tilt,aim:.22,power:.72,spin:.4,quality:.90},1,{x:.7,y:0,z:3})
     return ball
   }
-  const spike=strike('spike'), set=strike('set'), back=strike('set',.85)
+  const q=new Quaternion().setFromAxisAngle(new Vector3(1,0,0),Math.PI/3)
+  const gesture=volleyballGesture({q,omega:{x:4,y:0,z:0},acceleration:{x:0,y:5,z:0},epoch:0,time:0,hand:'right'})
+  const spike=strike('spike'), set=strike('set'), back=strike('set',gesture.pitch)
   expect(spike.velocity.z).toBeLessThan(-5)
+  expect(gesture.pitch).toBeGreaterThan(.53)
   expect(back.velocity.z).toBeGreaterThan(set.velocity.z+1)
   expect(set.velocity.y).toBeGreaterThan(spike.velocity.y)
   const float=strike('float'), plain=strike('float')
