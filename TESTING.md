@@ -8,6 +8,10 @@ La consola instala las credenciales antes de entregar los candidatos a WebRTC y 
 
 El diagnóstico distingue QR inválido, incompatibilidad, negociación rechazada, tiempo de espera, ausencia de ruta y cierre de canales. Los registros conservan solo fases, tiempos, estados y recuentos. La prueba de interfaz recupera el código correcto tras pegar uno inválido y comprueba la decodificación de los QR publicados en ambos sentidos.
 
+En un ensayo adicional en Linux se completaron 44 de 45 intentos repartidos entre las nueve combinaciones de roles de Chromium, Firefox y WebKit. En el intento restante, Firefox como consola y Chromium como mando no establecieron una ruta ICE. En otros ensayos con respuestas demoradas, Chromium como consola recuperó una transición fallida al aplicar la respuesta tras 30 segundos. Dos intentos con esperas de 35 y 45 segundos se quedaron sin pares ICE. Volver a entregar los mismos candidatos al navegador no recuperó esos intentos.
+
+Con Chromium como consola y mandos Firefox y WebKit simultáneos se transmitieron poses durante dos minutos sin desconexiones. La consola recibió 6225 de 6226 poses de Firefox y 6200 de 6201 de WebKit. Todas estas mediciones son de navegadores en una sola máquina Linux.
+
 ## Locutor en inglés y apoyos del tenis
 
 Las pruebas completan un partido ganado y otro perdido y verifican que el punto final emita una sola frase de resultado. Playwright carga la pista inglesa con la interfaz en español, intercepta la programación de los efectos de ambos botes y comprueba que «2nd Bounce» siga en pantalla mientras el locutor anuncia solo la puntuación.
