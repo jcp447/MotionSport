@@ -1,3 +1,4 @@
+import { isPoseSport } from '../core/volleyball'
 import type { MotionPose } from '../motion/types'
 import type { Action, AvatarStyle } from '../core/types'
 import { applyRemote, decodeSignal, encodeSignal, gather, candidateSummary, invitationMs, linkError, LinkError, localPeer,
@@ -134,7 +135,7 @@ export class ControllerLink {
   sendMotion(action: Action) { return this.send('motion', action) }
   sendPose(pose: MotionPose): boolean {
     const { state, sport, status } = this.snapshot
-    if (state !== 'connected' || sport !== 'tennis' || status !== 'playing' || this.poseRun === undefined
+    if (state !== 'connected' || !isPoseSport(sport) || status !== 'playing' || this.poseRun === undefined
       || !this.profile.calibrated || !validPose(pose)) return false
     const now = performance.now()
     // Keep phase across small timing jitter on approximately 60 Hz devices.

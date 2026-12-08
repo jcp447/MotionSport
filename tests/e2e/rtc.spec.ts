@@ -98,6 +98,18 @@ test('four real peers, bounded rooms, gameplay, measured RTT, disconnect, re-pai
     expect(stream.sent).toBeLessThanOrEqual(Math.ceil(stream.duration * .060) + 1);
     await expect.poll(() => page.evaluate(() => window.peerFixture.poses.length)).toBeGreaterThan(countBefore + 1);
     await testInfo.attach('local-pose-stream', {body: JSON.stringify(stream), contentType: 'application/json'});
+    // The same four calibrated phones can drive volleyball without changing transport.
+    const volleyStart = await page.evaluate(() => {
+      const fixture=window.peerFixture;
+      fixture.host.setGame('volleyball','playing');
+      return fixture.poses.length;
+    });
+    for (const [i,controller] of controllers.entries()) {
+      await expect.poll(() => controller.evaluate(() => window.peerFixture.client.getSnapshot().sport)).toBe('volleyball');
+      await expect.poll(() => sendPose(controller,i+10)).toBe(true);
+    }
+    await expect.poll(() => page.evaluate(start => new Set(window.peerFixture.poses.slice(start).flatMap(sample=>
+      sample.pose ? [sample.id] : [])).size,volleyStart)).toBe(4);
     const first = peers.find(peer => peer.name === 'Player 1')!;
     await controllers[0].close();
     await expect.poll(() => page.evaluate(id => window.peerFixture.host.getSnapshot().find(peer => peer.id === id)?.connected, first.id), {timeout: 25000}).toBe(false);

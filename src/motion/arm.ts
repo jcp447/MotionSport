@@ -11,6 +11,23 @@ const forearm = .306
 export interface ArmInput extends MotionPose { displacement?: Vec3 }
 interface Grip { gripToCenter: number; tilt?: number }
 
+export function solveArmReach(shoulder: Vector3, reach: Vector3, side: number) {
+  const distance = Math.min(upperArm + forearm - .008, Math.max(.15, reach.length()))
+  const axis = reach.normalize()
+  const wrist = shoulder.clone().addScaledVector(axis, distance)
+
+  // Transport the low, outward elbow direction from forward to the reach
+  // axis. The forward wrist constraint keeps this rotation away from 180°,
+  // so the elbow cannot flip when reaching overhead or across the body.
+  const bendPlane = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), axis)
+  const pole = new Vector3(side * .7, -.72, 0).normalize().applyQuaternion(bendPlane)
+  const along = (upperArm ** 2 + distance ** 2 - forearm ** 2) / (2 * distance)
+  const elbow = shoulder.clone().addScaledVector(axis, along)
+    .addScaledVector(pole, Math.sqrt(Math.max(0, upperArm ** 2 - along ** 2)))
+
+  return {wrist,elbow}
+}
+
 const vec = ({ x, y, z }: Vec3): Vec3 => ({ x, y, z })
 
 /**
@@ -33,18 +50,7 @@ export function solveArm(pose: ArmInput, grip: Grip = TENNIS_RACKET): ArmPose {
   const overhead = Math.max(0, Math.min(1, (direction.y - .70) / .25))
   reach.y += .10 * overhead
   reach.z = Math.max(.095 - .28 * overhead, reach.z)
-  const distance = Math.min(upperArm + forearm - .008, Math.max(.15, reach.length()))
-  const axis = reach.normalize()
-  const wrist = shoulder.clone().addScaledVector(axis, distance)
-
-  // Transport the low, outward elbow direction from forward to the reach
-  // axis. The forward wrist constraint keeps this rotation away from 180°,
-  // so the elbow cannot flip when reaching overhead or across the body.
-  const bendPlane = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), axis)
-  const pole = new Vector3(side * .7, -.72, 0).normalize().applyQuaternion(bendPlane)
-  const along = (upperArm ** 2 + distance ** 2 - forearm ** 2) / (2 * distance)
-  const elbow = shoulder.clone().addScaledVector(axis, along)
-    .addScaledVector(pole, Math.sqrt(Math.max(0, upperArm ** 2 - along ** 2)))
+  const {wrist,elbow} = solveArmReach(shoulder,reach,side)
 
   // In mesh coordinates +X runs down the shaft and +Z is the string normal.
   const tilt = grip.tilt ?? readyTilt

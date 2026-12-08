@@ -1,3 +1,5 @@
+import { beachCourt,isPoseSport } from '../core/volleyball'
+import { beachNetLines } from './arenas'
 import type { Entity, GameFrame, SportId } from '../core/types'
 import { arenas } from './arenas'
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three'
@@ -39,13 +41,13 @@ export class FlatView {
 
   constructor(private canvas: HTMLCanvasElement, private sport: SportId, private focus = 'p0',
     private sun: SunDirection = tennisSun, private footsteps = new Map<string,TennisLocomotion>(),
-    private portraits = new Map<string,Portrait>()) {
+    private portraits = new Map<string,Portrait>(), private secondary = 'p1') {
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('Canvas 2D unavailable')
     this.ctx = ctx
     this.depth = arenas[sport].depth
     this.fieldWidth = arenas[sport].width
-    if (sport === 'tennis') this.tennisCamera = new PerspectiveCamera(47,1,.1,180)
+    if (isPoseSport(sport)) this.tennisCamera = new PerspectiveCamera(47,1,.1,180)
   }
   private project(x: number, y: number, z: number) {
     if (this.tennisCamera) {
@@ -121,6 +123,7 @@ export class FlatView {
       this.polygon([[0,0,6.6],[5,0,2],[0,0,-3.3],[-5,0,2]], '#c99570')
       corners.forEach((v,i) => { this.line(v,corners[(i+1)%4],white); const p = this.project(...v); c.fillStyle = white; c.fillRect(p.x-3,p.y-2,6,4) })
     } else {
+      if (this.sport === 'volleyball') this.quad(-15,-21,15,21,arenas.volleyball.under)
       if (this.sport === 'tennis') this.quad(-w-3.1,-d-3.1,w+3.1,d+3.1,tennisFrame)
       this.quad(-w-(y ? .08 : this.tennisCamera ? 0 : 1),-d-(y ? .08 : this.tennisCamera ? 0 : 1),w+(y ? .08 : this.tennisCamera ? 0 : 1),d+(y ? .08 : this.tennisCamera ? 0 : 1),color,y)
       bounds(w,d)
@@ -349,6 +352,14 @@ export class FlatView {
           this.oval(p.x,p.y-1.61*scale+bob,.235*scale,.26*scale,'#c38d68')
           this.oval(p.x,p.y-1.77*scale+bob,.235*scale,.128*scale,ink)
         }
+        if (e.hands) {
+          const yaw=tennisCourtYaw(e), c=Math.cos(yaw), s=Math.sin(yaw)
+          for(const {wrist} of e.hands) {
+            const hand=this.project(e.x+c*wrist.x+s*wrist.z,e.y+wrist.y,e.z-s*wrist.x+c*wrist.z)
+            this.oval(hand.x,hand.y,hand.scale*.091,hand.scale*.10,tennisFaceProfile(e).skin)
+          }
+          break
+        }
         if (arm) {
           this.drawTrackedArm(e, arm, scale)
           break
@@ -388,6 +399,16 @@ export class FlatView {
       }
       case 'target': this.oval(p.x,p.y,.3*scale,.1*scale,white); break
       default: {
+        if (this.sport === 'volleyball' && e.kind==='ball') {
+          const r=Math.max(2.4,scale*beachCourt.radius)
+          this.oval(p.x,p.y,r,r,'#fff5ce')
+          const q=e.rotation
+          const a=q ? Math.atan2(q.z+.55*q.x,q.w)*2 : 0
+          this.ctx.save(); this.ctx.translate(p.x,p.y); this.ctx.rotate(a)
+          this.oval(0,0,r*.45,r,'#259b98'); this.oval(0,0,r*.18,r,'#efb748')
+          this.ctx.restore()
+          break
+        }
         if (this.tennisCamera && e.kind === 'ball') {
           this.drawTennisBall(e,p.x,p.y,Math.max(3,scale*tennisBallRadius))
           break
@@ -412,14 +433,14 @@ export class FlatView {
         if (entity.kind !== 'player') continue
         let gait = this.footsteps.get(entity.id)
         if (!gait) { gait = new TennisLocomotion(); this.footsteps.set(entity.id,gait) }
-        gait.update(entity,dt,tennisStrokeStance(frame,entity))
+        gait.update(entity,dt,this.sport === 'tennis' ? tennisStrokeStance(frame,entity) : !!entity.airborne || (entity.crouch??0)>.09)
       }
     }
     const primary = panes?.[0] ?? {x:0,y:0,width:w,height:h}
     const other = panes?.[1]
     this.draw(frame,time,diagnostics,primary,ratio,!!other)
     if (other) {
-      this.second ??= new FlatView(canvas,this.sport,'p1',this.sun,this.footsteps,this.portraits)
+      this.second ??= new FlatView(canvas,this.sport,this.secondary,this.sun,this.footsteps,this.portraits)
       this.second.draw(frame,time,diagnostics,other,ratio,true)
     } else if (this.second) this.second.cameraTime = undefined
     c.setTransform(ratio,0,0,ratio,0,0)
@@ -439,7 +460,7 @@ export class FlatView {
     const dt = this.cameraTime === undefined ? 0 : Math.min(.05,Math.max(0,time-this.cameraTime))
     if (this.tennisCamera) {
       const cam = this.tennisCamera
-      const shot = cameraShot('tennis',frame,w/h,this.depth,this.focus)
+      const shot = cameraShot(this.sport,frame,w/h,this.depth,this.focus,time)
       const blend = this.cameraTime === undefined ? 1 : 1-Math.exp(-4.7*dt)
       cam.position.lerp(this.sample.set(...shot.eye),blend)
       this.target.lerp(this.sample.set(...shot.target),blend)
@@ -459,17 +480,23 @@ export class FlatView {
     const side = Math.sign(this.tennisCamera?.position.z ?? 1)
     const ordered = [...frame.entities].sort((a,b) => side*(a.z-b.z))
     if (this.tennisCamera) {
-      tennisNetShadow((a,b) => this.line(vec(a),vec(b),'rgba(47,36,32,.25)',.75),this.sun)
+      if (this.sport==='tennis') tennisNetShadow((a,b) => this.line(vec(a),vec(b),'rgba(47,36,32,.25)',.75),this.sun)
       for (const e of ordered) {
         if (e.kind === 'ball') this.shadow(e,.19+Math.min(e.y,7)*.026,.17+Math.min(e.y,7)*.021,.64-Math.min(e.y,7)*.035)
         if (e.kind !== 'player') continue
         this.shadow({x:e.x,y:.62,z:e.z},.58,.48,.42)
+        if (this.sport==='volleyball') continue
         const pose = e.arm?.center, yaw = pose ? tennisCourtYaw(e) : this.footsteps.get(e.id)!.yaw
         this.shadow(pose ? {x:e.x+pose.x*Math.cos(yaw)+pose.z*Math.sin(yaw), y:e.y+pose.y,
           z:e.z-pose.x*Math.sin(yaw)+pose.z*Math.cos(yaw)} : {x:e.x+.91*Math.cos(yaw),y:e.y+(e.action?1.64:1.04),z:e.z},.30,.14,.29)
       }
       for (const entity of ordered) if (entity.z*side < 0) this.drawEntity(entity,time)
-      this.drawTennisNet(frame.tennis?.netRipple)
+      if (this.sport==='volleyball') {
+        beachNetLines((a,b)=>this.line(a,b,'rgba(24,62,54,.7)',.8))
+        this.line([-beachCourt.width,beachCourt.net,0],[beachCourt.width,beachCourt.net,0],'#fff9e0',3)
+        for(const x of [-beachCourt.post,beachCourt.post]) this.line([x,0,0],[x,beachCourt.net,0],'#278880',5)
+        for(const x of [-beachCourt.width,beachCourt.width]) this.line([x,beachCourt.net,0],[x,beachCourt.net+.8,0],'#e87556',2)
+      } else this.drawTennisNet(frame.tennis?.netRipple)
       for (const entity of ordered) if (entity.z*side >= 0) this.drawEntity(entity,time)
     } else for (const entity of ordered) this.drawEntity(entity,time)
     if (diagnostics && frame.tennis) this.drawTennisTrace(frame.tennis, frame.entities.find(e => e.id === 'ball'))

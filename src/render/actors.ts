@@ -1,3 +1,4 @@
+import { beachCourt } from '../core/volleyball'
 import * as THREE from 'three'
 import type { Entity, SportId } from '../core/types'
 import { Shapes } from './shapes'
@@ -87,6 +88,7 @@ export class Athlete extends THREE.Group {
   private arms: THREE.Object3D[] = []
   private tracked?: TrackedRacket
   private fallbackRacket?: THREE.Mesh
+  private volleyballHands: THREE.Mesh[] = []
   private legs: THREE.Object3D[] = []
   private tennisPelvis = new THREE.Vector3()
   private calves: THREE.Mesh[] = []
@@ -103,12 +105,13 @@ export class Athlete extends THREE.Group {
 
   constructor(private sport: SportId, entity: Entity, material: THREE.Material) {
     super()
-    if (sport === 'tennis') this.footwork = new TennisLocomotion()
+    const articulated = sport === 'tennis' || sport === 'volleyball'
+    if (articulated) this.footwork = new TennisLocomotion()
     this.seed = identity(entity.id)
     const n = this.seed
-    const face = sport === 'tennis' ? tennisFaceProfile(entity) : undefined
+    const face = articulated ? tennisFaceProfile(entity) : undefined
     const jersey = entity.color ?? kit[n]
-    const body = new Shapes(sport === 'tennis')
+    const body = new Shapes(articulated)
     if (face) {
       const longHair = entity.avatar === 'woman'
       body.finish = 'fabric'
@@ -162,13 +165,13 @@ export class Athlete extends THREE.Group {
     }
     this.add(this.trunk)
     for (const side of [-1, 1]) {
-      const arm = new Shapes(sport === 'tennis')
-      if (sport !== 'tennis') {
+      const arm = new Shapes(articulated)
+      if (!articulated) {
         arm.orb([side * .02, -.035, 0], [.145, .15, .137], jersey)
         arm.segment([0, -.048, 0], [side * .14, -.28, .04], .106, skin[n], .088)
         arm.segment([side * .14, -.28, .04], [side * .19, -.40, .22], .09, skin[n], .074)
       }
-      if (sport === 'tennis') arm.finish = 'skin'
+      if (articulated) arm.finish = 'skin'
       arm.orb([side * .19, -.41, .231], [.088, .09, .095], face?.skin ?? skin[n], 8)
       if (sport === 'boxing') {
         arm.orb([side * .19, -.41, .25], [.154, .143, .166], jersey, 11)
@@ -203,9 +206,18 @@ export class Athlete extends THREE.Group {
         this.add(this.tracked)
       }
 
-      const leg = new Shapes(sport === 'tennis')
-      const shoe = sport === 'tennis' ? new Shapes(true) : leg
-      if (sport === 'tennis') {
+      if (sport === 'volleyball') {
+        const hand = new Shapes(true)
+        hand.finish = 'skin'
+        hand.orb([0,.022,0],[.078,.102,.056],face!.skin,10)
+        const palm = hand.mesh(material)
+        this.add(palm)
+        this.volleyballHands.push(palm)
+        node.visible = false
+      }
+      const leg = new Shapes(articulated)
+      const shoe = articulated ? new Shapes(true) : leg
+      if (articulated) {
         leg.finish = shoe.finish = 'fabric'
         leg.segment([0,.014,0],[0,-thighLength,0],.115,dark,.096,9)
         const calf = new Shapes(true)
@@ -279,6 +291,16 @@ export class Athlete extends THREE.Group {
       this.tennisPelvis.copy(offset)
       this.trunk.rotation.x += forward*.021
       this.trunk.rotation.z -= lateral*.025
+    }
+    if (this.sport === 'volleyball') {
+      this.trunk.position.copy(this.tennisPelvis)
+      this.trunk.rotation.y *= .28
+      if (action==='volleyball-defeat') this.trunk.rotation.x += .26
+      for (const [i,hand] of (e.hands ?? []).entries()) {
+        this.volleyballHands[i].position.copy(hand.wrist).applyAxisAngle(up,courtYaw-this.rotation.y)
+        this.volleyballHands[i].quaternion.copy(hand.rotation).premultiply(new THREE.Quaternion().setFromAxisAngle(up,courtYaw-this.rotation.y))
+      }
+      return
     }
     if (this.tracked && this.fallbackRacket) {
       this.tracked.visible = !!arm
@@ -364,6 +386,26 @@ export class Athlete extends THREE.Group {
 
 export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) {
   if (sport === 'tennis' && e.kind === 'ball') return tennisBall(material)
+  if (sport === 'volleyball' && e.kind === 'ball') {
+    const geometry = new THREE.SphereGeometry(beachCourt.radius,40,28).toNonIndexed()
+    const vertices = geometry.getAttribute('position'), colors = new Float32Array(vertices.count*3)
+    const point = new THREE.Vector3()
+    const palette = ['#fff8df','#259b98','#efb748'].map(c=>new THREE.Color(c))
+    for (let i=0;i<vertices.count;i+=3) {
+      point.set(0,0,0)
+      for (let j=i;j<i+3;j++) point.add(direction.fromBufferAttribute(vertices,j))
+      point.normalize()
+      const band = (Math.atan2(point.z,point.x)+Math.PI)*3/Math.PI + .48*Math.sin(Math.asin(point.y)*2.5)
+      const sector = ((Math.floor(band)%6)+6)%6
+      const color = palette[sector%3]
+      for (let j=i;j<i+3;j++) color.toArray(colors,j*3)
+    }
+    geometry.setAttribute('color',new THREE.BufferAttribute(colors,3))
+    // The paint is already baked per panel. Use a standard material with the shared match lighting.
+    const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.80}))
+    mesh.name='volleyball-ball'
+    return mesh
+  }
   const s = new Shapes()
   if (e.kind === 'pin') {
     s.cylinder([0, .08, 0], .16, .116, .16, cream)

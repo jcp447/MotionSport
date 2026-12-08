@@ -1,9 +1,11 @@
 import { runningSoundContext } from '../core/audio'
 import type { TennisEvent } from '../core/tennisEvents'
 import timings from './tennisVoiceClips.json'
+import volleyballTimings from './volleyballVoiceClips.json'
 
 import type { TennisMix } from './tennisMix'
 const voiceTiming: Record<string,number[]> = timings
+const volleyballVoiceTiming: Record<string,number[]> = volleyballTimings
 const clamp = (n: number) => Math.min(1,Math.max(0,n))
 
 // Synthetic grains and transients are rendered from a reusable noise buffer.
@@ -11,6 +13,7 @@ export class TennisAudio {
   private context?: AudioContext
   private noise?: AudioBuffer
   private voice?: AudioBuffer
+  private volleyballVoice?: AudioBuffer
   private effects?: GainNode
   private announcer?: GainNode
   private crowd?: GainNode
@@ -21,6 +24,8 @@ export class TennisAudio {
   private stopped = false
   private previousMix?: TennisMix
   private paused = false
+
+  constructor(private sport: 'tennis'|'volleyball' = 'tennis') {}
 
   private open(ctx: AudioContext) {
     this.context = ctx
@@ -46,14 +51,19 @@ export class TennisAudio {
     high.type = 'highpass'; high.frequency.value = 170
     ambience.connect(low).connect(high).connect(this.crowd)
     ambience.start()
-    this.loadVoice(ctx)
+    this.loadVoice(ctx,'tennis')
+    if (this.sport==='volleyball') this.loadVoice(ctx,'volleyball')
   }
 
-  private loadVoice(ctx: AudioContext) {
-    void fetch(import.meta.env.BASE_URL+'audio/tennis-en.mp3')
+  private loadVoice(ctx: AudioContext,sport: 'tennis'|'volleyball') {
+    void fetch(import.meta.env.BASE_URL+'audio/'+sport+'-en.mp3')
       .then(response => { if (!response.ok) throw new Error('Voice sprite unavailable'); return response.arrayBuffer() })
       .then(bytes=>ctx.decodeAudioData(bytes))
-      .then(decoded=>{ if (!this.stopped) this.voice = decoded })
+      .then(decoded=>{
+        if (this.stopped) return
+        if (sport==='volleyball') this.volleyballVoice=decoded
+        else this.voice=decoded
+      })
       .catch(()=>{})
   }
 
@@ -87,15 +97,16 @@ export class TennisAudio {
       }
       else if (item.kind === 'call') {
         if (mix.announcer) this.pending.push(...item.clips)
-      } else if (mix.effects>0) this.effect(item)
+      } else if (item.kind==='rallyCrowd' ? mix.crowd>0 : mix.effects>0) this.effect(item)
     }
     if (this.voice && this.pending.length) {
       for (const key of this.pending.splice(0)) {
-        const clip = voiceTiming[key]
-        if (!clip) continue
+        const clip = voiceTiming[key] ?? volleyballVoiceTiming[key]
+        const sound = voiceTiming[key] ? this.voice : this.volleyballVoice
+        if (!clip || !sound) continue
         const source = ctx.createBufferSource()
         const start = Math.max(ctx.currentTime+.006,this.nextVoice)
-        source.buffer = this.voice
+        source.buffer = sound
         source.connect(this.announcer!)
         this.speech.add(source)
         source.onended = () => { this.speech.delete(source); source.disconnect() }
@@ -117,7 +128,7 @@ export class TennisAudio {
 
   private effect(event: Extract<TennisEvent,{speed:number}>) {
     const ctx = this.context!, at = ctx.currentTime
-    const bus = this.effects!, pan = ctx.createStereoPanner()
+    const bus = (event.kind==='rallyCrowd' ? this.crowd : this.effects)!, pan = ctx.createStereoPanner()
     pan.pan.value = Math.max(-.8,Math.min(.8,event.at.x/8))
     pan.connect(bus)
     let layers = 0
@@ -152,6 +163,33 @@ export class TennisAudio {
     const spin = clamp((event.spin ?? 0)/130)
     const speed = clamp(event.speed/23)
     switch (event.kind) {
+      case 'forearms':
+        grain(970+680*speed,430,.90,.19+.27*speed,.080)
+        resonance(166,84,.05+.18*speed,.066,'triangle')
+        break
+      case 'fingertips':
+        grain(2490,1020,1.10,.10+.16*speed,.05)
+        resonance(219,180,.07+.08*speed,.051)
+        break
+      case 'block':
+        grain(1930,490,.90,.18+.30*speed,.092)
+        resonance(180,106,.10+.16*speed,.074,'triangle')
+        break
+      case 'volleyHit':
+        grain(2640+910*speed,710,.83,.21+.52*speed,.081)
+        grain(975,274,.79,.13+.24*speed,.107)
+        resonance(235+46*speed,103,.10+.25*speed,.071,'triangle')
+        break
+      case 'sandStep': case 'sandBall': {
+        const weight=clamp(event.speed/7)
+        grain(1030+weight*460,240,.74,.035+.22*weight,event.kind==='sandStep'?.085:.127,.014)
+        if(event.kind==='sandBall') resonance(123,61,.045+.094*weight,.088)
+        break
+      }
+      case 'rallyCrowd':
+        grain(680,480,.74,.30+.16*speed,.48,.082)
+        grain(1120,540,1.4,.15,.37,.056)
+        break
       case 'strings': {
         const punch = (.39+.61*speed)*(event.touch ?? 1)
         grain(2740+880*speed,720,.74,.50*punch,.065+spin*.027)

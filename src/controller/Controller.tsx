@@ -1,3 +1,4 @@
+import { isPoseSport } from '../core/volleyball'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Activity, ArrowLeft, ArrowUpRight, BatteryLow, Check, ChevronDown, CircleHelp, Crosshair, Gamepad2, Hand, Link2, Radio, RefreshCcw, ScanLine, SlidersHorizontal, Smartphone, UserRound, Wifi, Zap } from 'lucide-react'
 import type { Action, Lang, SportId } from '../core/types'
@@ -104,9 +105,9 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
     setLast({ action, time: performance.now(), sent: !!sent })
     if (prefs.vibration) navigator.vibrate?.(sent ? 22 : 10)
   }
-  const continuous = sport === 'tennis' && (!inGame || state.poseTracking)
+  const continuous = isPoseSport(sport) && (!inGame || state.poseTracking)
   const motion = useGestures(sport, prefs.hand, prefs.sensitivity, effectiveOverride, action => {
-    if (sport !== 'bowling' && sport !== 'tennis') perform(action)
+    if (sport !== 'bowling' && !isPoseSport(sport)) perform(action)
   }, {
     enabled: continuous,
     onPose: sample => { if (!pairing && inGame) link.sendPose(sample) },
@@ -185,12 +186,13 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         {connected ? <div className="ctrl-live-metrics"><span><Wifi size={16}/> {state.rtt === null ? '—' : state.rtt + ' ms'} RTT</span><span>{t('Pérdida', 'Loss')} {state.rtt === null ? '—' : state.loss + '%'}</span></div> :
           <button type="button" className="ctrl-primary" disabled={state.state === 'recovering'} onClick={() => { setPairing(true); setNotice('') }}><ScanLine size={18}/>{t('Vincular mando', 'Pair controller')}<ArrowUpRight size={17}/></button>}
       </section>
+      {inGame && sport === 'volleyball' && !state.poseTracking && <p className="ctrl-warning" role="status">{t('Actualiza MotionSport en la consola para activar el voleibol por movimiento.', 'Update MotionSport on the console for motion volleyball.')}</p>}
       {inGame && sport === 'tennis' && !state.poseTracking && <p className="ctrl-warning" role="status">{t('Esta consola usa una versión anterior. Actualiza MotionSport en la tablet y vuelve a vincular el mando para mover la raqueta.', 'This console uses an older version. Update MotionSport on the tablet and pair again to move the racket.')}</p>}
       {inGame && sport === 'tennis' && state.poseTracking && !motion.active && !touchReady && <p className="ctrl-warning" role="status">{t('Pulsa Activar sensores para mover la raqueta en tiempo real.', 'Enable sensors to move the racket in real time.')}</p>}
       {lowBattery && <p className="ctrl-warning"><BatteryLow size={17}/>{batteryLabel}</p>}
       <Panel key={inGame ? 'profile-playing' : 'profile-room'} icon={<UserRound/>} title={t('Perfil de jugador', 'Player profile')} expanded={!inGame}>
         <label className="ctrl-field"><span>{t('Alias', 'Nickname')}</span><input maxLength={24} placeholder={t('Jugador', 'Player')} value={prefs.name} onChange={e => update('name', e.target.value)} autoComplete="off" /></label>
-        <label className="ctrl-field"><span>{t('Personaje de tenis', 'Tennis character')}</span>
+        <label className="ctrl-field"><span>{sport === 'volleyball' ? t('Personaje de voleibol', 'Volleyball character') : t('Personaje de tenis', 'Tennis character')}</span>
           <select value={prefs.avatar} onChange={event => update('avatar', event.target.value === 'woman' ? 'woman' : 'man')}>
             <option value="man">{t('Hombre', 'Man')}</option>
             <option value="woman">{t('Mujer', 'Woman')}</option>
@@ -239,7 +241,11 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
             }}>{holding ? t('Balancea y suelta', 'Swing and release') : t('Mantén para sujetar la bola', 'Hold to grip the ball')}</button>
           <p>{t('Mantén pulsado, balancea el móvil suavemente y suelta solo el botón. El giro de muñeca da efecto a la bola.', 'Hold the button, swing the phone gently and release only the button. A wrist turn adds spin.')}</p>
         </div>}
-        {tracked && <div className="ctrl-bowling">
+        {tracked && sport === 'volleyball' && <div className="ctrl-bowling">
+          <p>{t('Mantén los pies en el suelo. Eleva suavemente el móvil para colocar o saltar cerca de la red. Recibe con un gesto corto hacia delante y remata con la mano alta en el momento del contacto.', 'Keep your feet on the floor. Lift the phone smoothly to set or jump near the net. Bump with a short forward motion and swing high at contact to spike.')}</p>
+          <p>{t('Inclina la muñeca para dirigir el balón. El saque de abajo se inicia con un balanceo bajo.', 'Tilt your wrist to aim. Start an underhand serve with a low swing.')}</p>
+        </div>}
+        {tracked && sport === 'tennis' && <div className="ctrl-bowling">
           <p>{t('Para sacar, prepara la raqueta alta por detrás de la cabeza, lanza la pelota y extiende el brazo hacia arriba y delante. Al recibir, prepara la raqueta por el lado que vas a usar y acompaña la pelota hacia donde quieras enviarla.', 'To serve, prepare the racket high behind your head, toss and reach up and forward. On a return, prepare the racket on your chosen side and swing through the ball toward your target.')}</p>
           {inGame && <button className="ctrl-solid" type="button" disabled={!metric.ready || motion.access !== 'listening' || state.status === 'paused'}
             onClick={() => perform({ kind: 'toss', power: 0, aim: 0, spin: 0 })}>{t('Lanzar la pelota', 'Toss ball')}</button>}
@@ -251,7 +257,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
           </details>
         </div>}
         {!tracked && <div className="ctrl-actions">{sportActions[sport].map((kind, i) => <button key={kind} className={i === 0 ? 'primary-action' : ''} type="button" onClick={() => sendTouch(kind)}>{i === 0 && <Zap size={18}/>} {actionName(kind, lang)}</button>)}</div>}
-        <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), ...(last.action.kind === 'toss' ? [] : [Math.round(last.action.power * 100) + '%']), last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : tracked ? t('La raqueta sigue la orientación del móvil al calibrarse.', 'The racket follows phone orientation after calibration.') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
+        <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), ...(last.action.kind === 'toss' ? [] : [Math.round(last.action.power * 100) + '%']), last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : tracked ? sport === 'volleyball' ? t('Las manos siguen la orientación del móvil.', 'The hands follow phone orientation.') : t('La raqueta sigue la orientación del móvil al calibrarse.', 'The racket follows phone orientation after calibration.') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
         {!tracked && <Panel icon={<SlidersHorizontal/>} title={t('Ajustes de golpe', 'Shot controls')}>
           <Range label={t('Potencia táctil', 'Touch power')} value={power} min={.1} max={1} show={Math.round(power * 100) + '%'} change={setPower}/>
           <Range label={t('Dirección táctil', 'Touch direction')} value={aim} min={-1} max={1} show={aim.toFixed(2)} change={setAim}/>

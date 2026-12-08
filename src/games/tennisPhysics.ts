@@ -2,67 +2,16 @@ import { Quaternion, Vector3 } from 'three'
 import { TENNIS_RACKET } from '../motion/arm'
 import type { ArmPose, MotionPose, Vec3 } from '../motion/types'
 
-export const gravity = 9.81
-// The contact sphere matches the enlarged, high-visibility ball in the existing renderer.
+import { aimBall, bounceBall, flyBall, gravity, vec, makeBall, type BallSpec, type CourtBall } from './ballPhysics'
+
+export { gravity, vec, xyz, makeBall } from './ballPhysics'
 export const ballRadius = .145
-const physicalRadius = .0335
-const drag = .011
-const magnus = .00105
+const tennis: BallSpec = {radius:ballRadius,physicalRadius:.0335,drag:.011,magnus:.00105,restitution:.76,friction:.32,spinDecay:.16}
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
-export const vec = (p: Vec3) => new Vector3(p.x, p.y, p.z)
-export const xyz = (v: Vec3): Vec3 => ({ x: v.x, y: v.y, z: v.z })
-
-export function makeBall() {
-  return { position: new Vector3(), velocity: new Vector3(), spin: new Vector3(), rotation: new Quaternion() }
-}
-export type TennisBall = ReturnType<typeof makeBall>
-
-const acceleration = new Vector3(), rotationStep = new Quaternion(), axis = new Vector3()
-/** Spin in world rad/s. Lift is perpendicular to velocity, drag always opposes travel. */
-export function fly(ball: TennisBall, dt: number, rotate = true) {
-  const { position, velocity, spin } = ball
-  acceleration.crossVectors(spin, velocity).multiplyScalar(magnus)
-    .addScaledVector(velocity, -drag * velocity.length())
-  acceleration.y -= gravity
-  position.addScaledVector(velocity, dt).addScaledVector(acceleration, dt * dt * .5)
-  velocity.addScaledVector(acceleration, dt)
-  const speed = spin.length()
-  if (rotate && speed > .001) {
-    rotationStep.setFromAxisAngle(axis.copy(spin).multiplyScalar(1 / speed), speed * dt)
-    ball.rotation.premultiply(rotationStep).normalize()
-  }
-  spin.multiplyScalar(Math.exp(-.16 * dt))
-}
-
-/** Friction reacts to the velocity of the contacting surface, including its rotation. */
-export function bounce(ball: TennisBall) {
-  const v = ball.velocity, w = ball.spin
-  const impulse = Math.max(0, -v.y) * 1.76
-  const slipX = v.x + physicalRadius * w.z, slipZ = v.z - physicalRadius * w.x
-  const friction = Math.min(.38, .32 * impulse / Math.max(.001, Math.hypot(slipX, slipZ)))
-  const dx = -friction * slipX, dz = -friction * slipZ
-  v.x += dx
-  v.z += dz
-  v.y += impulse
-  w.x -= 1.5 * dz / physicalRadius
-  w.z += 1.5 * dx / physicalRadius
-  w.y *= .86
-  ball.position.y = ballRadius
-}
-
-/** Arcade depth assistance solves launch velocity under the same drag and lift used in flight. */
-export function aimFlight(ball: TennisBall, target: Vector3, duration: number) {
-  ball.velocity.subVectors(target, ball.position).multiplyScalar(1 / duration)
-  ball.velocity.y += gravity * duration * .5
-  const probe = makeBall()
-  for (let iteration = 0; iteration < 3; iteration++) {
-    probe.position.copy(ball.position)
-    probe.velocity.copy(ball.velocity)
-    probe.spin.copy(ball.spin)
-    for (let i = 0; i < 32; i++) fly(probe, duration / 32, false)
-    ball.velocity.addScaledVector(axis.subVectors(target, probe.position), 1.12 / duration)
-  }
-}
+export type TennisBall = CourtBall
+export function fly(ball: TennisBall, dt: number, rotate = true) { flyBall(ball,tennis,dt,rotate) }
+export function bounce(ball: TennisBall) { bounceBall(ball,tennis) }
+export function aimFlight(ball: TennisBall,target: Vector3,duration: number) { aimBall(ball,tennis,target,duration) }
 
 export interface RacketFrame { center: Vector3; rotation: Quaternion }
 export interface StringContact {

@@ -1,3 +1,4 @@
+import { makeOpponentPicker } from './courtRoster'
 import { robotPose, robotReach, type RobotPlan, type RobotStroke } from './tennisRobot'
 import { firstServeBounce, reboundFromNet, reboundInStadium, resetFadeSeconds, sweepTennisNet, tennisCallSeconds, tennisServiceLine as serviceLine, type NetContact } from './tennisCourt'
 import { Vector3 } from 'three'
@@ -27,25 +28,7 @@ const strokeNames: Record<StrokeKind, LocalText> = {
   backhand: text('Revés', 'Backhand'), lob: text('Globo', 'Lob'), topspin: text('Liftado', 'Topspin'), slice: text('Cortado', 'Slice'),
 }
 
-const tennisNames = {
-  man: ['Matt','Leonard','Nico','Bruno','Elián','Dario','Jules','Álex','Raúl','Óscar','Emilio','Mateo'],
-  woman: ['Lucía','Vera','Alba','Nora','Irene','Ada','Inés','Maya','Lina','Sara','Lola','Clara'],
-} as const
-let lastOpponents = new Set<string>()
-
-function selectOpponents(config: GameConfig, count: number) {
-  const claimed = new Set(config.players.map(p=>p.name.toLowerCase()))
-  const choices = (['man','woman'] as const).flatMap(avatar =>
-    tennisNames[avatar].filter(name=>!claimed.has(name.toLowerCase()) && !lastOpponents.has(name))
-      .map(name=>({name,avatar})))
-  const roster = []
-  for (let i=config.players.length; i<count; i++) {
-    const [sample] = crypto.getRandomValues(new Uint32Array(1))
-    roster.push(choices.splice(sample%choices.length,1)[0])
-  }
-  if (roster.length) lastOpponents = new Set(roster.map(p=>p.name))
-  return roster
-}
+const selectOpponents = makeOpponentPicker()
 
 export function createGame(config: GameConfig): GameEngine {
   const count = config.doubles || config.players.length > 2 ? 4 : 2

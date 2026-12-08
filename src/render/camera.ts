@@ -5,7 +5,7 @@ interface CameraShot { eye: Position; target: Position; fov: number }
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
 
 /** Positions and lens angles are authored for MotionSport's own stage dimensions. */
-export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, depth: number, focus = 'p0'): CameraShot {
+export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, depth: number, focus = 'p0', time=Infinity): CameraShot {
   const b = frame.entities.find(e => e.id === 'ball')
   const bounce = frame.tennis?.presentation?.bounceCall
   const x = bounce?.at.x ?? b?.x ?? 0, y = bounce ? 0 : b?.y ?? 0, z = bounce?.at.z ?? b?.z ?? 0
@@ -37,6 +37,22 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
           side * clamp(pz - 8.9 + z * side * (.12 + .2*deepBall), -6.5, 4.5)],
         fov: 47 + tight * (11 + spread * 3) + highBall * .65,
       }
+    }
+    case 'volleyball': {
+      const player=frame.entities.find(e=>e.id===focus)
+      const side=player?.yaw===0 ? -1 : 1
+      const px=player?.x??0, pz=(player?.z??depth)*side
+      const narrow=clamp((1.62-aspect)*1.12,0,1.35)
+      if (frame.finished && player) return {
+        eye:[px-1.6*side,2.4+narrow,player.z-side*(5.2+narrow)],
+        target:[px,1.35,player.z],fov:42+narrow*9,
+      }
+      const height=clamp(y,1.2,8)
+      const opening=clamp(1-time/.92,0,1)**2
+      return {eye:[clamp(px*.65+x*.28,-4.5,4.5),4.15+height*.48+narrow*2.7+opening*.85,
+        side*(Math.max(11.25,pz+5.55,z*side+5.55)+narrow*3.1+opening*1.35)],
+        target:[clamp(px*.21+x*.42,-3.3,3.3),1.07+height*.43,side*clamp((pz-5)*.37+z*side*.17,-2.5,4.1)],
+        fov:48+narrow*10+height*.7+opening*2.4}
     }
     case 'bowling': {
       const progress = clamp((9 - z) / 18, 0, 1)

@@ -1,3 +1,4 @@
+import { isPoseSport } from '../core/volleyball'
 import type { MotionPose } from '../motion/types'
 import type { Action } from '../core/types'
 import { applyRemote, connectionMs, decodeSignal, encodeSignal, gather, candidateSummary, invitationMs, linkError, LinkError,
@@ -41,7 +42,7 @@ export class HostRoom {
 
   private syncGame(seat: Seat) {
     const canTrack = seat.supportsPose && seat.info.calibrated && seat.info.connected
-      && this.game.sport === 'tennis' && this.game.status === 'playing' && this.participants.has(seat.info.id)
+      && isPoseSport(this.game.sport) && this.game.status === 'playing' && this.participants.has(seat.info.id)
     if (canTrack) seat.tracking ??= { run: ++this.nextRun, inbox: new PoseInbox() }
     else this.clearTracking(seat)
     seat.wire?.send({ ...this.game, poseVersion: seat.supportsPose ? 1 : undefined, poseRun: seat.tracking?.run })
