@@ -3,7 +3,10 @@ import { arenas } from './arenas'
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import { cameraShot } from './camera'
 import { stadiumRing } from '../games/tennisCourt'
-import { netEnd, netTop, tennisHandleTail, tennisSeatPitch, projectTennisShadow, tennisBallRadius, tennisColors, tennisBallPanel, tennisFrame, tennisNetShadow, tennisCallPosition, tennisSun, type SunDirection } from './tennisAppearance'
+import { netEnd, netTop, tennisHandleTail, tennisSeatPitch, projectTennisShadow, tennisBallRadius, tennisColors, tennisBallPanel, tennisFrame, tennisNetShadow, tennisNetOffset, tennisCallPosition, tennisSun, type SunDirection } from './tennisAppearance'
+import type { TennisNetRipple } from '../core/tennisEvents'
+import type { TennisExpression } from '../core/tennisEvents'
+import { faceHeight, paintTennisFace, tennisFaceCanvas, tennisFaceProfile } from './tennisFace'
 import { TennisLocomotion, solveTennisLegs, tennisCourtYaw, tennisStrokeStance } from './tennisLocomotion'
 import type { CourtViewport } from './courtViewports'
 import { TENNIS_RACKET } from '../motion/arm'
@@ -16,6 +19,7 @@ const white = '#fff9df'
 const vec = (p: Vec3): V => [p.x, p.y, p.z]
 const ballRGB = {lime:parseInt(tennisColors.lime.slice(1),16),red:parseInt(tennisColors.red.slice(1),16),
   seam:parseInt(tennisColors.seam.slice(1),16)}
+type Portrait = { profile: ReturnType<typeof tennisFaceProfile>; canvas: ReturnType<typeof tennisFaceCanvas>; mood?: TennisExpression }
 
 /** Perspective canvas renderer used on devices without WebGL2 and during context loss. */
 export class FlatView {
@@ -33,7 +37,8 @@ export class FlatView {
   private second?: FlatView
 
   constructor(private canvas: HTMLCanvasElement, private sport: SportId, private focus = 'p0',
-    private sun: SunDirection = tennisSun, private footsteps = new Map<string,TennisLocomotion>()) {
+    private sun: SunDirection = tennisSun, private footsteps = new Map<string,TennisLocomotion>(),
+    private portraits = new Map<string,Portrait>()) {
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('Canvas 2D unavailable')
     this.ctx = ctx
@@ -211,22 +216,20 @@ export class FlatView {
     }
   }
 
-  private drawTennisBallKid(side: number) {
-    const x = side*8.95, z = side*1.65
-    const body = this.project(x,.93,z), head = this.project(x,1.25,z)
-    this.oval(body.x,body.y,.183*body.scale,.24*body.scale,'#315f69')
-    this.oval(head.x,head.y,.124*head.scale,.137*head.scale,'#cb9d79')
-  }
-
-  private drawTennisNet() {
-    this.line([0,.045,0],[0,netTop(0),0],white,1.9)
+  private drawTennisNet(ripple?: TennisNetRipple) {
+    const vertex = (x:number,y:number): V => [x,y,ripple ? tennisNetOffset(x,y,ripple) : 0]
+    this.line(vertex(0,.045),vertex(0,netTop(0)),white,1.9)
     for (let x = -netEnd+.085; x < netEnd; x += .17)
-      this.line([x,.07,0],[x,netTop(x),0],'rgba(37,63,59,.86)',.9)
+      this.line(vertex(x,.07),vertex(x,netTop(x)),'rgba(37,63,59,.86)',.9)
     for (const x of [-netEnd,netEnd]) {
       this.line([x,0,0],[x,netTop(x),0],ink,3)
-      this.line([0,netTop(0),0],[x,netTop(x),0],white,3.8)
-      for (const fraction of [.125,.25,.375,.5,.625,.75,.875])
-        this.line([0,netTop(0)*fraction,0],[x,netTop(x)*fraction,0],'rgba(37,63,59,.7)',.8)
+      const segments = ripple ? 8 : 1
+      for (let i=0;i<segments;i++) {
+        const from = x*i/segments, to = x*(i+1)/segments
+        this.line(vertex(from,netTop(from)),vertex(to,netTop(to)),white,3.8)
+        for (const fraction of [.125,.25,.375,.5,.625,.75,.875])
+          this.line(vertex(from,netTop(from)*fraction),vertex(to,netTop(to)*fraction),'rgba(37,63,59,.7)',.8)
+      }
     }
   }
 
@@ -291,7 +294,13 @@ export class FlatView {
             this.oval(f.x,f.y,.14*f.scale,.078*f.scale,ink)
           }
           const torso = this.project(...local({x:offset.x,y:1.11+offset.y,z:offset.z}))
-          const face = this.project(...local({x:offset.x,y:1.64+offset.y,z:offset.z}))
+          const face = this.project(...local({x:offset.x,y:faceHeight+offset.y,z:offset.z}))
+          let portrait = this.portraits.get(e.id)
+          if (!portrait) {
+            portrait = {profile:tennisFaceProfile(e),canvas:tennisFaceCanvas()}
+            this.portraits.set(e.id,portrait)
+          }
+          const {profile,canvas} = portrait
           const shift = e.avatar === 'woman'
           const top = .30*scale, bottom = .36*scale
           this.ctx.beginPath()
@@ -302,10 +311,23 @@ export class FlatView {
           this.ctx.closePath()
           this.ctx.fillStyle = color
           this.ctx.fill()
-          this.oval(face.x,face.y,.235*scale,.26*scale,'#c38d68')
-          const back = cos*(this.tennisCamera.position.z-e.z) + sin*(this.tennisCamera.position.x-e.x) < 0
-          if (back) this.oval(face.x,face.y+(shift ? .084 : -.027)*scale,.234*scale,(shift ? .32 : .234)*scale,ink)
-          this.oval(face.x,face.y-.144*scale,.238*scale,.136*scale,ink)
+          this.oval(face.x,face.y,profile.width*scale,profile.height*scale,profile.skin)
+          const dx = this.tennisCamera.position.x-e.x, dz = this.tennisCamera.position.z-e.z
+          const facing = (cos*dz + sin*dx)/Math.max(1,Math.hypot(dx,dz))
+          if (facing<0) this.oval(face.x,face.y+(shift ? .084 : -.027)*scale,profile.width*scale,
+            (shift ? .32 : .234)*scale,profile.hair)
+          this.oval(face.x+(profile.fringe%2 ? .028 : -.028)*scale,face.y-(.144+profile.variant*.012)*scale,
+            profile.width*scale,.109*scale,profile.hair)
+          if (facing>.15 && canvas) {
+            const mood = e.expression ?? 'ready'
+            if (mood !== portrait.mood) {
+              paintTennisFace(canvas.ctx,profile,mood)
+              portrait.mood = mood
+            }
+            const width = .403*scale*facing
+            const side = (sin*dz-cos*dx)/Math.max(1,Math.hypot(dx,dz))
+            this.ctx.drawImage(canvas.surface,face.x+.08*side*scale-width/2,face.y-.164*scale,width,.37*scale)
+          }
         } else {
           const bob = Math.sin(time*3+e.x)*scale*.023
           for (const sign of [-1,1]) {
@@ -386,7 +408,7 @@ export class FlatView {
     const other = panes?.[1]
     this.draw(frame,time,diagnostics,primary,ratio,!!other)
     if (other) {
-      this.second ??= new FlatView(canvas,this.sport,'p1',this.sun,this.footsteps)
+      this.second ??= new FlatView(canvas,this.sport,'p1',this.sun,this.footsteps,this.portraits)
       this.second.draw(frame,time,diagnostics,other,ratio,true)
     } else if (this.second) this.second.cameraTime = undefined
     c.setTransform(ratio,0,0,ratio,0,0)
@@ -435,10 +457,8 @@ export class FlatView {
         this.shadow(pose ? {x:e.x+pose.x*Math.cos(yaw)+pose.z*Math.sin(yaw), y:e.y+pose.y,
           z:e.z-pose.x*Math.sin(yaw)+pose.z*Math.cos(yaw)} : {x:e.x+.91*Math.cos(yaw),y:e.y+(e.action?1.64:1.04),z:e.z},.30,.14,.29)
       }
-      this.drawTennisBallKid(-side)
       for (const entity of ordered) if (entity.z*side < 0) this.drawEntity(entity,time)
-      this.drawTennisNet()
-      this.drawTennisBallKid(side)
+      this.drawTennisNet(frame.tennis?.netRipple)
       for (const entity of ordered) if (entity.z*side >= 0) this.drawEntity(entity,time)
     } else for (const entity of ordered) this.drawEntity(entity,time)
     if (diagnostics && frame.tennis) this.drawTennisTrace(frame.tennis, frame.entities.find(e => e.id === 'ball'))

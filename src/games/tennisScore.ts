@@ -41,11 +41,36 @@ export class TennisScore {
     }
   }
 
+  get matchPoint() {
+    return ([0,1] as Side[]).some(side=>{
+      const points = this.points[side]+1, other = opposite(side)
+      const winsSet = this.tiebreak || (this.games[side]+1 >= this.target
+        && this.games[side]+1-this.games[other] >= (this.target === 1 ? 1 : 2))
+      return winsSet && points >= (this.tiebreak ? 7 : 4) && points-this.points[other] >= 2
+    })
+  }
+
   label(side: Side) {
     if (this.tiebreak) return String(this.points[side])
     if (Math.min(...this.points) >= 3) return this.points[side] > this.points[opposite(side)] ? 'AD' : '40'
     return ['0', '15', '30', '40'][Math.min(3, this.points[side])]
   }
+}
+
+/** Tennis calls read the server's score first. Only the tiebreak uses cardinal scores. */
+export function tennisScoreClips(score: TennisScore, servingSide: Side) {
+  const receiver = opposite(servingSide)
+  const serverPoints = score.points[servingSide], receiverPoints = score.points[receiver]
+  if (score.tiebreak) {
+    const number = (points: number) => points<=100 ? ['number-'+points] : [...String(points)].map(n=>'number-'+n)
+    if (serverPoints === receiverPoints) return [...number(serverPoints),'all']
+    return [...number(serverPoints),'versus',...number(receiverPoints)]
+  }
+  if (serverPoints >= 3 && receiverPoints >= 3) {
+    if (serverPoints === receiverPoints) return ['deuce']
+    return [serverPoints>receiverPoints ? 'advServer' : 'advReceiver']
+  }
+  return ['score-'+Math.min(3,serverPoints)+'-'+Math.min(3,receiverPoints)]
 }
 
 export function tennisResultWon(frame: GameFrame, slot: number) {

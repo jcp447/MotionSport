@@ -63,13 +63,17 @@ export function tennisNet(s: Shapes) {
     s.box([x,(netTop(x)+.055)/2,0],[mesh,netTop(x)-.055,mesh],netColor)
   for (const side of [-1,1]) {
     const edge = side*netEnd
-    for (let i=1; i<=7; i++) {
-      const t = i/8
-      s.segment([0,netTop(0)*t,0],[edge,netTop(edge)*t,0],.008,netColor,.008,4)
+    for (let column=0;column<10;column++) {
+      const x = edge*column/10, next = edge*(column+1)/10
+      const height = netTop(x), nextHeight = netTop(next)
+      for (let i=1; i<=7; i++) {
+        const t = i/8
+        s.segment([x,height*t,0],[next,nextHeight*t,0],.008,netColor,.008,4)
+      }
+      const rise = nextHeight-height, run = next-x
+      s.box([(x+next)/2,(height+nextHeight)/2-.025,0],
+        [Math.hypot(run,rise)+.001,.072,.048],white,Math.atan(rise/run))
     }
-    const slope = netTop(edge)-netTop(0)
-    s.box([edge/2,netTop(0)+slope/2-.025,0],
-      [Math.hypot(edge,slope),.072,.048],white,Math.atan2(slope,edge))
   }
   s.box([0,.44,0],[.042,.90,.048],white)
 }
@@ -114,29 +118,6 @@ function tennisBowl(s: Shapes, crowd: Shapes) {
       section.box([col,8.55,-7.48],[.19,3.72,.24],'#6c8275')
     s.append(section,yaw,midX,midZ)
     crowd.append(fans,yaw,midX,midZ)
-  }
-}
-
-const staffKit = '#315f69'
-function courtStaff(s: Shapes, x: number, z: number) {
-  const waist = .69
-  s.finish = 'fabric'
-  for (const side of [-1,1]) {
-    s.segment([x+side*.12,.07,z+.05],[x+side*.17,waist,z-.06],.067,'#263f43',.083,7)
-    s.box([x+side*.12,.06,z+.095],[.15,.095,.24],'#dddcba')
-  }
-  s.cylinder([x,waist+.21,z-.05],.197,.141,.43,staffKit,9)
-  for (const side of [-1,1]) {
-    s.segment([x+side*.171,waist+.33,z-.03],[x+side*.196,waist+.06,z+.105],.052,staffKit,.052,6)
-    s.orb([x+side*.196,waist+.04,z+.108],[.058,.064,.058],'#c48f71',7)
-  }
-  s.spectatorHead([x,waist+.55,z-.036],'#c48f71','#4b4740')
-}
-function tennisBallKids(s: Shapes, shadows: Vec3[]) {
-  for (const side of [-1,1]) {
-    const x = side*8.95, z = side*1.65
-    courtStaff(s,x,z)
-    shadows.push({x,y:.42,z})
   }
 }
 
@@ -374,7 +355,6 @@ export function buildArena(sport: SportId) {
     scenery.box([0,-.31,0],[86,.40,100],'#608479')
     court(scenery,'tennis')
     tennisBowl(scenery,crowd)
-    tennisBallKids(scenery,shadowTrees)
     for (const [x,z] of stadiumRing) shadowTrees.push({x,y:.50,z})
   } else if (sport === 'bowling') {
     bowling(scenery)

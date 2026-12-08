@@ -1,17 +1,18 @@
 import { robotPose, robotReach, type RobotPlan, type RobotStroke } from './tennisRobot'
-import { reboundInStadium, resetFadeSeconds, tennisCallSeconds } from './tennisCourt'
+import { firstServeBounce, reboundFromNet, reboundInStadium, resetFadeSeconds, sweepTennisNet, tennisCallSeconds, tennisServiceLine as serviceLine, type NetContact } from './tennisCourt'
 import { Vector3 } from 'three'
 import type { Action, Entity, GameConfig, GameEngine, GameFrame, LocalText } from '../core/types'
 import { solveArm, TENNIS_RACKET } from '../motion/arm'
 import { PoseTimeline } from '../motion/timeline'
 import type { MotionPose, TennisCollision, TennisPresentation, TennisTelemetry, Vec3 } from '../motion/types'
-import { opposite, TennisScore, type Side } from './tennisScore'
+import { opposite, TennisScore, tennisScoreClips, type Side } from './tennisScore'
+import type { TennisEffect, TennisEvent, TennisNetRipple } from '../core/tennisEvents'
 import { aimFlight, ballRadius, bounce, closestOnStrings, fly, launchMeasuredShot, makeBall, readStroke, sweepStrings, worldRacket, xyz,
   type PhysicalShot, type RacketFrame, type StringContact, type StrokeKind } from './tennisPhysics'
 
 import { assistedSweep, playingStroke, rallyMargin, StrokeHistory } from './tennisContact'
 
-const halfLength = 11.885, serviceLine = 6.4, fixedStep = 1 / 120
+const halfLength = 11.885, fixedStep = 1 / 120
 const text = (es: string, en: string): LocalText => ({ es, en })
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
 const sideOf = (slot: number) => (slot % 2) as Side
@@ -66,6 +67,12 @@ export function createGame(config: GameConfig): GameEngine {
   let lastOverheadPreparation = -Infinity
   let phase: Phase = 'ready', hitter = 0, receiver = 1, faults = 0, bounces = 0
   let serveInFlight = false, netTouch = false, timer = 0, accumulator = 0, clock = 0, practice = 0
+  let looseBall = false, lastNetHit = -Infinity, surpriseUntil = -Infinity
+  let pointWinner: Side | undefined
+  let netRipple: Omit<TennisNetRipple,'age'> | undefined
+  let audio: TennisEvent[] = []
+  const swingAt = avatars.map(()=>-Infinity)
+  const swinging = avatars.map(()=>false)
   let expectedX = 0, cue = text('Primer servicio', 'First serve')
   let pending: { player: number; command: Action; time: number } | null = null
   let event: GameFrame['event'], impact: TennisTelemetry['impact']
@@ -80,10 +87,30 @@ export function createGame(config: GameConfig): GameEngine {
   const emit = (kind: NonNullable<GameFrame['event']>['kind']) => { event = { id: (event?.id ?? 0) + 1, kind } }
   const scatter = () => Math.random() * 2 - 1
   const nextSide = () => opposite(sideOf(hitter))
+  const enqueue = (item: TennisEvent) => {
+    if (audio.length === 64) audio.shift()
+    audio.push(item)
+  }
+  const say = (...clips: string[]) => enqueue({kind:'call',clips})
+  const effect = (kind: TennisEffect, speed: number, at: Vec3 = pos, touch?: number) =>
+    enqueue({kind,speed,at:xyz(at),spin:ball.spin.length(),touch})
+  function courtBounce() {
+    if (velocity.y < -.17) effect('bounce',-velocity.y)
+    bounce(ball)
+  }
+  function stadiumBounce() {
+    return reboundInStadium(pos,velocity,ballRadius,(kind,speed)=>effect(kind,speed))
+  }
+  function announceResult(side: Side) {
+    const focus = Math.max(0,config.players.findIndex(player=>player.id === 'local'))
+    say('match',side === sideOf(focus) ? 'victory' : 'defeat')
+  }
 
   function ready() {
     lastOverheadPreparation = -Infinity
     phase = 'ready'
+    looseBall = false
+    pointWinner = undefined
     resetFade = bounceCall ? resetFadeSeconds : 0
     bounceCall = undefined
     timer = 0
@@ -112,15 +139,23 @@ export function createGame(config: GameConfig): GameEngine {
     cue = faults === 0 ? text('Primer servicio', 'First serve') : text('Segundo servicio', 'Second serve')
   }
 
-  function point(side: Side, reason: LocalText) {
+  function point(side: Side, reason: LocalText, call?: string) {
     if (phase === 'flight' && side === sideOf(hitter) && nearestMiss) lastMiss = nearestMiss
+    const games = score.games[side]
     score.award(side)
+    pointWinner = side
     faults = 0
     pending = null
-    if (!bounceCall) velocity.set(0, 0, 0)
-    if (score.winner !== null && !bounceCall) {
+    if (!bounceCall && !looseBall) velocity.set(0, 0, 0)
+    if (call) say(call)
+    if (score.winner === null) {
+      say(...(score.games[side]>games ? ['game'] : tennisScoreClips(score,sideOf(score.server(count)))),
+        ...(score.matchPoint ? ['matchPoint'] : []))
+    }
+    if (score.winner !== null && !bounceCall && !looseBall) {
       phase = 'finished'
       cue = text('Set para ' + teamName(side), 'Set to ' + teamName(side))
+      announceResult(side)
       emit('win')
       return
     }
@@ -131,13 +166,14 @@ export function createGame(config: GameConfig): GameEngine {
   }
 
   function fault() {
-    if (faults === 1) { point(nextSide(), text('Doble falta', 'Double fault')); return }
+    if (faults === 1) { point(nextSide(), text('Doble falta', 'Double fault'),'doubleFault'); return }
     faults++
     phase = 'between'
     cue = text('Falta de servicio', 'Service fault')
     timer = bounceCall ? tennisCallSeconds : 1.1
     pending = null
-    if (!bounceCall) velocity.set(0, 0, 0)
+    if (!bounceCall && !looseBall) velocity.set(0, 0, 0)
+    say('fault')
     emit('miss')
   }
 
@@ -283,6 +319,7 @@ export function createGame(config: GameConfig): GameEngine {
     hitter = player
     bounces = 0
     netTouch = false
+    lastNetHit = -Infinity
     serveInFlight = serving
     if (!serving) receiver = nearestSlot(nextSide(), targetX, targetZ)
     stride[player].x = stride[player].z = 0
@@ -303,6 +340,9 @@ export function createGame(config: GameConfig): GameEngine {
         backhand: contact.shot.backhand, lobStyle: contact.shot.lobStyle}) }
     trail = [xyz(pos)]
     trailTime = 0
+    enqueue({kind:'live'})
+    effect('strings',velocity.length(),contact?.hit.point ?? pos,kind === 'drop' ? .24 : volley ? .70 : 1)
+    if (kind === 'smash' || velocity.length()>25) surpriseUntil = tickTime+425
     emit('hit')
     if (!serving && human(player) && config.mode === 'training' && ++practice >= 8) {
       phase = 'finished'
@@ -347,6 +387,7 @@ export function createGame(config: GameConfig): GameEngine {
     ball.spin.set(0, 0, 0)
     trail = [xyz(pos)]
     cue = text('Pelota al aire', 'Ball toss')
+    enqueue({kind:'live'})
   }
 
   function act(player: number, command: Action) {
@@ -393,38 +434,57 @@ export function createGame(config: GameConfig): GameEngine {
       const p = avatars[i]
       p.arm = solveArm(pose)
       g.current = worldRacket(p.arm, p, p.yaw!)
+      if (g.previous && now>swingAt[i]+215 && (phase === 'ready' || phase === 'toss' || phase === 'flight')) {
+        const speed = g.previous.rotation.angleTo(g.current.rotation)*120
+        if (speed>3.1 && !swinging[i]) {
+          effect('swing',speed,g.current.center)
+          swingAt[i] = now
+          swinging[i] = true
+        } else if (speed<1.6) swinging[i] = false
+      }
     }
   }
 
   function ground() {
     function markBounce(kind: NonNullable<TennisPresentation['bounceCall']>['kind']) {
       bounceCall = { kind, at: {x:pos.x, y:0, z:pos.z} }
-      bounce(ball)
+      courtBounce()
     }
     const localZ = pos.z*signOf(nextSide())
+    if (netTouch && bounces===0 && localZ<=0) {
+      courtBounce()
+      looseBall = true
+      if (serveInFlight) fault()
+      else point(nextSide(),text('Red','Net'),'net')
+      return
+    }
     if (bounces === 0) {
       if (serveInFlight) {
         const boxSign = signOf(sideOf(hitter)) * (score.pointNumber % 2 === 0 ? 1 : -1)
-        if (localZ <= 0 || localZ > serviceLine+.033 || Math.abs(pos.x) > 4.148 || pos.x*boxSign > .033) { markBounce('out'); fault(); return }
-        if (netTouch) {
+        const service = firstServeBounce(pos.x,localZ,boxSign,netTouch)
+        if (service === 'fault') { markBounce('out'); fault(); return }
+        if (service === 'let') {
+          courtBounce()
+          looseBall = true
           phase = 'between'
           cue = text('Let · Repite el saque', 'Let · Serve again')
           timer = 1
+          say('let')
           return
         }
       } else if (localZ <= 0 || localZ > halfLength+.033 || Math.abs(pos.x) > width+.033) {
         markBounce('out')
-        point(nextSide(), text('Fuera', 'Out'))
+        point(nextSide(), text('Fuera', 'Out'),'out')
         return
       }
     } else {
       markBounce('doubleBounce')
-      point(sideOf(hitter), text('Segundo bote', 'Double bounce'))
+      point(sideOf(hitter), text('Segundo bote', 'Double bounce'),'doubleBounce')
       return
     }
     bounces++
     flightAge = 0
-    bounce(ball)
+    courtBounce()
   }
 
   function positionPlayers(dt: number) {
@@ -468,6 +528,15 @@ export function createGame(config: GameConfig): GameEngine {
   }
 
   const from = new Vector3(), to = new Vector3()
+  function deflectNet(contact: NetContact, dt: number, now: number) {
+    pos.set(contact.x,contact.y+contact.ny*.002,contact.z+contact.nz*.002)
+    const speed = reboundFromNet(velocity,ball.spin,contact)
+    effect(contact.surface,speed)
+    netTouch = true
+    lastNetHit = now
+    netRipple = {x:contact.x,y:contact.y,strength:Math.min(1,.17+speed/18),direction:Math.sign(-contact.nz)||1}
+    fly(ball,dt*(1-contact.fraction),false)
+  }
   function trackedContact(dt: number, before: number, now: number, start = 0) {
     const serving = phase === 'toss'
     let best: { player: number; contact: StringContact; assisted: boolean } | undefined
@@ -544,11 +613,11 @@ export function createGame(config: GameConfig): GameEngine {
     }
     if (phase === 'finished') return
     if (phase === 'between') {
-      if (bounceCall) {
+      if (bounceCall || looseBall) {
         fly(ball,dt)
-        reboundInStadium(pos,velocity,ballRadius)
+        stadiumBounce()
         if (pos.y <= ballRadius && velocity.y < 0) {
-          bounce(ball)
+          courtBounce()
           if (Math.abs(velocity.y) < .24) {
             velocity.y = 0
             velocity.x *= .90
@@ -562,6 +631,7 @@ export function createGame(config: GameConfig): GameEngine {
           bounceCall = undefined
           phase = 'finished'
           cue = text('Set para ' + teamName(score.winner), 'Set to ' + teamName(score.winner))
+          announceResult(score.winner)
           emit('win')
         }
       }
@@ -599,16 +669,20 @@ export function createGame(config: GameConfig): GameEngine {
       return
     }
     const floorT = velocity.y < 0 && pos.y <= ballRadius ? clamp((from.y-ballRadius)/(from.y-pos.y),0,1) : Infinity
-    if (from.z*pos.z < 0) {
-      const at = from.z/(from.z-pos.z)
-      const x = from.x+(pos.x-from.x)*at, y = from.y+(pos.y-from.y)*at
-      const netHeight = .914+.156*Math.abs(x)/(width+.91)
-      if (Math.abs(x) <= width+.91 && y <= netHeight+ballRadius && at < floorT) {
-        if (serveInFlight && y > netHeight+ballRadius-.09) { netTouch = true; velocity.z *= .76; velocity.y *= .72 }
-        else { if (serveInFlight) fault(); else point(nextSide(),text('Red','Net')); return }
-      }
+    const net = now-lastNetHit>55 ? sweepTennisNet(from,to,ballRadius) : undefined
+    const collisionT = Math.min(floorT,net?.fraction ?? Infinity)
+    if (trackedContact(dt,collisionT,now)) return
+    if (net && net.fraction<floorT) {
+      deflectNet(net,dt,now)
+      return
     }
-    if (trackedContact(dt, floorT, now)) return
+    if (floorT>1 && stadiumBounce()) {
+      looseBall = true
+      if (serveInFlight && !bounces) fault()
+      else if (bounces) point(sideOf(hitter),text('Barrera','Barrier'))
+      else point(nextSide(),text('Fuera','Out'),'out')
+      return
+    }
     if (floorT <= 1) {
       pos.lerpVectors(from, to, floorT)
       ground()
@@ -618,7 +692,9 @@ export function createGame(config: GameConfig): GameEngine {
         from.copy(pos)
         fly(ball, remaining)
         to.copy(pos)
-        if (trackedContact(remaining, 1, now, floorT)) return
+        const netAfterBounce = now-lastNetHit>55 ? sweepTennisNet(from,to,ballRadius) : undefined
+        if (trackedContact(remaining,netAfterBounce?.fraction ?? 1,now,floorT)) return
+        if (netAfterBounce) deflectNet(netAfterBounce,remaining,now)
       }
     }
     if (pending) {
@@ -630,6 +706,7 @@ export function createGame(config: GameConfig): GameEngine {
   }
 
   ready()
+  say('start')
   return {
     step(dt, nowMs) {
       const seconds = clamp(dt,0,.25)
@@ -640,6 +717,11 @@ export function createGame(config: GameConfig): GameEngine {
         tick(fixedStep,clock-accumulator*1000)
       }
     }, act, track,
+    drainTennisEvents() {
+      const events = audio
+      audio = []
+      return events
+    },
     frame() {
       const active = phase === 'ready' || phase === 'toss' ? hitter : receiver
       const nearBall = phase === 'flight' && swingCue(receiver)
@@ -654,6 +736,12 @@ export function createGame(config: GameConfig): GameEngine {
       // Rendering may predict a few milliseconds. Only measured poses reach sweepStrings.
       const players = avatars.map(({ flash: _flash, ...p }, player) => {
         const g = grips[player], pose = g.enabled ? g.timeline.sample(clock) : null
+        p.faceKey = name(player)
+        p.expression = phase === 'finished' && score.winner !== null
+          ? (sideOf(player) === score.winner ? 'celebrate' : 'defeat')
+          : pointWinner !== undefined ? (sideOf(player) === pointWinner ? 'happy' : 'frustrated')
+            : phase === 'flight' && player === receiver && tickTime<surpriseUntil ? 'surprised'
+              : phase === 'flight' || phase === 'toss' ? 'focus' : 'ready'
         if (!pose) { p.arm = undefined; return p }
         // The measured arm is already solved if there was no prediction on this frame.
         p.arm = pose === g.pose && p.arm ? p.arm : solveArm(pose)
@@ -677,6 +765,7 @@ export function createGame(config: GameConfig): GameEngine {
               points: score.label(side), games: score.games[side],
             })),
           }, ballVelocity:xyz(velocity), ballSpin:xyz(ball.spin), impact, trail:trail.slice(), controllers,
+          netRipple: netRipple && clock-lastNetHit<480 ? {...netRipple,age:(clock-lastNetHit)/1000} : undefined,
           collision:{ ballRadius, miss:lastMiss, rackets:grips.flatMap((g,player) => {
             if (!g.current) return []
             const {x,y,z,w} = g.current.rotation

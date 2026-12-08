@@ -1,4 +1,5 @@
 import type { ArmPose, MotionPose, TennisTelemetry } from "../motion/types";
+import type { TennisEvent, TennisExpression } from "./tennisEvents";
 
 export type SportId =
   | "tennis"
@@ -47,6 +48,8 @@ export interface Entity {
   avatar?: AvatarStyle;
   action?: string;
   arm?: ArmPose;
+  faceKey?: string;
+  expression?: TennisExpression;
 }
 export interface GameFrame {
   entities: Entity[];
@@ -64,6 +67,7 @@ export interface GameEngine {
   step(dt: number, nowMs?: number): void;
   act(playerIndex: number, action: Action): void;
   track?(playerIndex: number, pose: MotionPose | null, receivedMs: number): void;
+  drainTennisEvents?(): TennisEvent[];
   frame(): GameFrame;
   dispose?(): void;
 }

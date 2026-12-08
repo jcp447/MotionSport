@@ -1,3 +1,5 @@
+import type { TennisNetRipple } from '../core/tennisEvents'
+
 /** Metres, seconds and radians. In athlete space +Y is up and +Z faces the net. */
 export interface Vec3 { x: number; y: number; z: number }
 export interface Quat extends Vec3 { w: number }
@@ -45,6 +47,7 @@ export interface TennisTelemetry {
   presentation?: TennisPresentation
   ballVelocity: Vec3
   ballSpin: Vec3
+  netRipple?: TennisNetRipple
   trail: Vec3[]
   collision?: TennisCollision
   impact?: {

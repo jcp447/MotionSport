@@ -5,7 +5,7 @@ import { arenas, buildArena } from "./arenas";
 import { FlatView } from "./flat";
 import { cameraShot } from "./camera";
 import { contactColors, drawContactOverlay, type ContactLayer } from "./tennisContactOverlay";
-import { TennisShadows, netEnd, tennisCallPosition, tennisNetShadow, tennisSun, nextTennisSun } from "./tennisAppearance";
+import { TennisShadows, netEnd, tennisCallPosition, tennisNetOffset, tennisNetShadow, tennisSun, nextTennisSun } from "./tennisAppearance";
 import { tennisMaterial } from "./tennisMaterials";
 import { tennisResultWon } from "../games/tennisScore";
 import { animateTennisResult } from "./tennisResult";
@@ -103,6 +103,9 @@ export class Renderer {
   private tennisTile?: THREE.DataTexture;
   private tennisShadows?: TennisShadows;
   private tennisNetShadow?: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  private netVertices?: THREE.BufferAttribute;
+  private netRest?: Float32Array;
+  private netMoving = false;
   private environmentShadows: Vec3[] = [];
   private shadowPoint = new THREE.Vector3();
   private shadowAxis = new THREE.Vector3();
@@ -146,9 +149,12 @@ export class Renderer {
       this.scene.add(scenery.mesh(this.material), this.crowd);
       if (courtNet) {
         const netMesh = courtNet.mesh(this.material);
-        const vertices: number[] = [];
-        tennisNetShadow((a,b) => vertices.push(a.x,a.y,a.z,b.x,b.y,b.z), this.sunDirection);
-        const geometry = new THREE.BufferGeometry().setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+        const vertices = netMesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+        this.netVertices = vertices.setUsage(THREE.DynamicDrawUsage);
+        this.netRest = Float32Array.from(vertices.array);
+        const shadowVertices: number[] = [];
+        tennisNetShadow((a,b) => shadowVertices.push(a.x,a.y,a.z,b.x,b.y,b.z), this.sunDirection);
+        const geometry = new THREE.BufferGeometry().setAttribute("position",new THREE.Float32BufferAttribute(shadowVertices,3));
         this.tennisNetShadow = new THREE.LineSegments(geometry,
           new THREE.LineBasicMaterial({color:"#362e27", transparent:true, opacity:.28, depthWrite:false}));
         this.scene.add(netMesh,this.tennisNetShadow);
@@ -220,6 +226,16 @@ export class Renderer {
       const winning = frame.finished && tennisResultWon(frame,Number(this.focus.slice(1)));
       this.crowd.position.y = this.sport !== "tennis" || winning
         ? Math.sin(this.time*5)*.045 : 0;
+    }
+    const ripple = frame.tennis?.netRipple;
+    if (this.netVertices && this.netRest && (ripple || this.netMoving)) {
+      for (let i=0;i<this.netVertices.count;i++) {
+        const at = i*3;
+        const phase = ripple ? tennisNetOffset(this.netRest[at],this.netRest[at+1],ripple) : 0;
+        this.netVertices.setZ(i,this.netRest[at+2]+phase);
+      }
+      this.netVertices.needsUpdate = true;
+      this.netMoving = !!ripple;
     }
     const shadows = this.tennisShadows;
     if (shadows) {
@@ -327,6 +343,7 @@ export class Renderer {
     this.canvas.removeEventListener("webglcontextlost", this.lost);
     this.trace?.dispose();
     this.scene.traverse((object) => {
+      if (object instanceof Athlete) object.releaseFace();
       if (object instanceof THREE.Mesh) object.geometry.dispose();
     });
     this.tennisNetShadow?.geometry.dispose();

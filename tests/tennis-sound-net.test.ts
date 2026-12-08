@@ -1,0 +1,141 @@
+import { expect, it } from 'vitest'
+import { Quaternion, Vector3 } from 'three'
+import type { GameConfig } from '../src/core/types'
+import type { TennisEvent } from '../src/core/tennisEvents'
+import { createGame } from '../src/games/tennis'
+import { firstServeBounce, netTop, reboundFromNet, reboundInStadium, sweepTennisNet } from '../src/games/tennisCourt'
+import { ballRadius, fly, launchMeasuredShot, makeBall } from '../src/games/tennisPhysics'
+import { TennisScore, tennisScoreClips } from '../src/games/tennisScore'
+import { tennisNetOffset } from '../src/render/tennisAppearance'
+import { buildArena } from '../src/render/arenas'
+import { tennisFaceProfile } from '../src/render/tennisFace'
+import voice from '../src/audio/tennisVoiceClips.json'
+
+const config: GameConfig = {sport:'tennis',mode:'quick',difficulty:'normal',doubles:false,
+  players:[{id:'one',name:'Ana',color:'#bdf458'},{id:'two',name:'Luis',color:'#da835e'}]}
+
+it('separates a fast mesh rebound, a dead ball and different tape deflections',()=>{
+  const sample = (height: number, speed: number, spinX = 0) => {
+    const hit = sweepTennisNet({x:0,y:height,z:.8},{x:0,y:height,z:-.8},ballRadius)
+    expect(hit).toBeDefined()
+    const v = {x:.15,y:0,z:-speed}, spin = {x:spinX,y:0,z:0}
+    reboundFromNet(v,spin,hit!)
+    return {hit,v,spin}
+  }
+  const mesh = sample(.70,18), dead = sample(.70,1.3)
+  const tape = sample(1.047,18), grazing = sample(1.083,18), lowTape = sample(.96,18)
+  expect(mesh.hit!.surface).toBe('mesh')
+  expect(mesh.v.z).toBeGreaterThan(2)
+  expect(dead.v.z).toBeLessThan(.1)
+  expect(tape.hit!.surface).toBe('tape')
+  expect(tape.v.y).toBeGreaterThan(6)
+  expect(tape.v.z).toBeLessThan(0)
+  expect(grazing.v.z).toBeLessThan(tape.v.z)
+  expect(lowTape.v.z).toBeGreaterThan(4)
+  expect(sample(1.047,18,80).v).not.toEqual(tape.v)
+  expect(sweepTennisNet({x:0,y:1.13,z:.2},{x:0,y:1.13,z:-.2},ballRadius)).toBeUndefined()
+  const over = sweepTennisNet({x:1,y:1.2,z:0},{x:1,y:.97,z:0},ballRadius)
+  expect(over?.surface).toBe('tape')
+  expect(over!.y).toBeCloseTo(netTop(1)+ballRadius+.026,3)
+})
+
+it.each([[.81,0,.1,'crosses'],[.13,0,0,'short'],[.80,-.81,0,'short'],[.65,-.44,-1,'short']] as const)
+  ('makes the quality of the stroke determine whether it clears the net (%s %s %s)',(power,openness,brush,result)=>{
+    const ball = makeBall()
+    ball.position.set(1,1.18,8)
+    launchMeasuredShot(ball,{kind:'forehand',power,openness,brush,aim:0,backhand:false,sideSpin:0,lobStyle:null},-1,4.115,1)
+    let outcome = ''
+    for (let i=0;i<320;i++) {
+      const previous = ball.position.clone()
+      fly(ball,1/120)
+      if (sweepTennisNet(previous,ball.position,ballRadius) || (ball.position.y<ballRadius && ball.position.z>=0)) {
+        outcome = 'short'; break
+      }
+      if (ball.position.z<-.4) { outcome = 'crosses'; break }
+    }
+    expect(outcome).toBe(result)
+  })
+
+it('replays a net serve only after a legal bounce in the diagonal box',()=>{
+  expect(firstServeBounce(-2.2,5.1,1,true)).toBe('let')
+  expect(firstServeBounce(2.2,5.1,-1,true)).toBe('let')
+  expect(firstServeBounce(-2.2,5.1,1,false)).toBe('good')
+  for (const [x,z] of [[2.2,5.1],[-2.2,-.4],[-5,4.2],[-2.2,7]])
+    expect(firstServeBounce(x,z,1,true)).toBe('fault')
+})
+
+it('emits ordered effects at each physical bounce and announces the point in server order',()=>{
+  const game = createGame(config)
+  expect(game.drainTennisEvents!()).toEqual([{kind:'call',clips:['start']}])
+  game.act(0,{kind:'serve',power:.6,aim:0,spin:0})
+  const items = [...game.drainTennisEvents!()]
+  expect(items.map(event=>event.kind)).toEqual(['live','strings'])
+  for (let i=0;i<720 && !game.frame().tennis!.presentation?.bounceCall;i++) {
+    game.step(1/120)
+    items.push(...game.drainTennisEvents!())
+  }
+  const bounces = items.filter((event): event is Extract<TennisEvent,{speed:number}>=>event.kind==='bounce')
+  expect(bounces).toHaveLength(2)
+  expect(bounces[0].speed).toBeGreaterThan(bounces[1].speed)
+  expect(bounces.every(event=>Math.abs(event.at.y-ballRadius)<.002)).toBe(true)
+  expect(items.filter(event=>event.kind==='call').flatMap(event=>event.clips)).toEqual(['doubleBounce','score-1-0'])
+  expect(game.frame().entities.slice(0,2).map(entity=>entity.expression)).toEqual(['happy','frustrated'])
+  expect(game.drainTennisEvents!()).toEqual([])
+})
+
+it('makes a rapid racket swing audible without inventing a ball impact',()=>{
+  const game = createGame(config)
+  const events: TennisEvent[] = []
+  for (let i=0;i<88;i++) {
+    const time = i*1000/120
+    const q = new Quaternion().setFromAxisAngle(new Vector3(0,1,0),Math.max(0,Math.min(.9,(i-18)*.075)))
+    game.track!(1,{q,epoch:0,time,hand:'right',omega:{x:0,y:8,z:0},acceleration:{x:0,y:0,z:0}},time)
+    game.step(1/120,time)
+    events.push(...game.drainTennisEvents!())
+  }
+  expect(events.filter(event=>event.kind==='swing')).toHaveLength(1)
+  expect(events.some(event=>event.kind==='strings')).toBe(false)
+  expect(game.frame().tennis!.impact).toBeUndefined()
+})
+
+it('resolves a stadium collision with the corresponding material and anchors the net ripple at the posts',()=>{
+  const material: string[] = []
+  for (const y of [.5,2.4]) reboundInStadium({x:17,y,z:0},{x:20,z:0},ballRadius,kind=>material.push(kind))
+  expect(material).toEqual(['wall','stands'])
+  const ripple = {x:1,y:.84,age:0,strength:.8,direction:-1}
+  expect(tennisNetOffset(1,.84,ripple)).toBeLessThan(-.2)
+  expect(tennisNetOffset(1,.84,{...ripple,age:.38})).toBeCloseTo(0,2)
+  expect(tennisNetOffset(6.395,1,ripple)).toBe(0)
+  expect(buildArena('tennis').shadowTrees).toHaveLength(8)
+})
+
+it('announces deuce, advantage and match point from tennis scoring',()=>{
+  const score = new TennisScore(1)
+  for (let i=0;i<3;i++) { score.award(0); score.award(1) }
+  expect(tennisScoreClips(score,0)).toEqual(['deuce'])
+  expect(score.matchPoint).toBe(false)
+  score.award(0)
+  expect(tennisScoreClips(score,0)).toEqual(['advServer'])
+  expect(tennisScoreClips(score,1)).toEqual(['advReceiver'])
+  expect(score.matchPoint).toBe(true)
+  score.award(0)
+  expect(score.winner).toBe(0)
+})
+
+it('has non-overlapping bilingual voice clips and stable distinct faces by identity',()=>{
+  expect(Object.keys(voice.es)).toEqual(Object.keys(voice.en))
+  for (const language of [voice.en,voice.es]) {
+    let end = 0
+    for (const [start,duration] of Object.values(language)) {
+      expect(start).toBeGreaterThanOrEqual(end)
+      expect(duration).toBeGreaterThan(.1)
+      end = start+duration
+    }
+    expect(language['advServer']).toBeDefined()
+    expect(language['score-1-2']).toBeDefined()
+    expect(language['number-61']).toBeDefined()
+  }
+  const player = {id:'p0',kind:'player',x:0,y:0,z:0,faceKey:'Lucía'} as const
+  expect(tennisFaceProfile({...player,id:'p1'})).toEqual(tennisFaceProfile(player))
+  expect(tennisFaceProfile({...player,faceKey:'Bruno'})).not.toEqual(tennisFaceProfile(player))
+})

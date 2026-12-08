@@ -1,5 +1,13 @@
 # Informe de validación
 
+## Sonido, locutor, red y expresiones del tenis
+
+Las pruebas comparan golpes preparados y mal ejecutados, y separan la malla de la cinta mediante un barrido de la pelota. Incluyen rebote hacia el sacador, pelota casi parada, roce que sigue y cinta que eleva la pelota. El primer bote del saque distingue entre let y falta según el cuadro. También se comprueba la deformación amortiguada de la red, anclada en ambos postes.
+
+El motor publica el golpe, los botes y los contactos del estadio desde el paso de física que los detecta. La consola programa el audio antes de dibujar ese fotograma. Las pruebas comprueban dos botes con intensidades distintas y un balanceo de un mando simulado sin golpe de pelota. Playwright inspecciona el inicio del locutor, los efectos y las locuciones consecutivas del punto, además de los tres controles de volumen.
+
+Las voces de ambos idiomas se precalculan y forman parte de la caché PWA. La cara se pinta sobre una única superficie curva por avatar y se actualiza al cambiar la expresión. Se inspeccionaron los perfiles faciales en una captura de Chromium. Queda por comprobar con móviles físicos si la mezcla, la latencia percibida y la dificultad junto a la red resultan cómodas.
+
 ## Pantalla dividida y presentación del tenis
 
 En un individual con dos mandos conectados, la consola crea dos cámaras sobre el mismo estado de juego. Playwright vincula dos contextos por WebRTC, comprueba los dos encuadres en horizontal y vertical, provoca un segundo bote compartido y comprueba la vuelta a una cámara al cerrar un mando. El ensayo activa también el respaldo Canvas tras perder WebGL. Las pruebas de cámara prueban ambos fondos, incluidas pelotas profundas detrás del jugador.

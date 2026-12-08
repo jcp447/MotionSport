@@ -12,6 +12,9 @@ export function unlockSound() {
     /* Audio is optional. */
   }
 }
+export function runningSoundContext() {
+  return enabled && context?.state === "running" ? context : undefined;
+}
 export function playTone(kind: "hit" | "score" | "win" | "miss" | "select") {
   if (!enabled || !context || context.state !== "running") return;
   const notes =
