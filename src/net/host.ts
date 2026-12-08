@@ -1,18 +1,23 @@
 import type { MotionPose } from '../motion/types'
 import type { Action } from '../core/types'
-import { decodeSignal, encodeSignal, gather, LinkError, localPeer, randomId } from './signal'
+import { applyRemote, connectionMs, decodeSignal, encodeSignal, gather, candidateSummary, invitationMs, linkError, LinkError,
+  localPeer, randomId, type NetError } from './signal'
+import { PairingTrace } from './diagnostics'
 import { Wire, PoseInbox, type Packet, type Profile } from './wire'
 
-export interface PeerInfo extends Profile { id: string; connected: boolean; rtt: number | null; loss: number }
+export interface PeerInfo extends Profile { id: string; connected: boolean; recovering?: boolean; rtt: number | null; loss: number }
 type Seat = {
   info: PeerInfo
   wire: Wire | null
   supportsPose: boolean
+  pairingKey: string
   tracking?: { run: number; inbox: PoseInbox }
 }
-type Ticket = { id: string; key: string; wire: Wire; answered: boolean; timer: ReturnType<typeof setTimeout> }
+type Acceptance = { sdp: string; result: Promise<string>; resolve: (id: string) => void; reject: (error: LinkError) => void }
+type Ticket = { id: string; key: string; wire: Wire; acceptance?: Acceptance; timer: ReturnType<typeof setTimeout> }
 export class HostRoom {
   readonly id = randomId()
+  readonly diagnostics = new PairingTrace()
   private seats = new Map<string, Seat>()
   private ticket?: Ticket
   private listeners = new Set<() => void>()
@@ -52,27 +57,42 @@ export class HostRoom {
       if (!previous || previous.info.connected) throw new LinkError('denied')
     } else if (this.seats.size >= 4) throw new LinkError('full')
     this.cancelInvite()
+    this.diagnostics.reset()
+    const trace = this.diagnostics.scope()
+    trace.mark('offer')
     const id = reconnectId || randomId(), key = randomId()
-    const peer = localPeer()
+    let peer: RTCPeerConnection
+    try { peer = localPeer() }
+    catch (e) { trace.mark('error', linkError(e).code); throw e }
     let authorized = false
-    const wire: Wire = new Wire(peer, {
+    let wire: Wire
+    try { wire = new Wire(peer, {
       open: () => {},
       packet: packet => {
-        if (packet.t === 'hello' && !authorized && this.ticket?.key === key && this.ticket.answered && packet.key === key) {
+        const active = this.ticket
+        if (packet.t === 'hello' && !authorized && active?.key === key && active.acceptance && packet.key === key) {
           const previous = this.seats.get(id)
           if (previous) { this.clearTracking(previous); previous.wire?.end(false) }
-          clearTimeout(this.ticket.timer)
+          clearTimeout(active.timer)
           this.ticket = undefined
           authorized = true
-          const seat = { wire, supportsPose: packet.poseVersion === 1,
+          wire.authorize()
+          const seat = { wire, pairingKey: key, supportsPose: packet.poseVersion === 1,
             info: { ...packet.profile, id, connected: true, loss: 0, rtt: null } }
           this.seats.set(id, seat)
           this.syncGame(seat)
           this.publish()
+          trace.mark('connected')
+          active.acceptance.resolve(id)
           return
         }
         const seat = this.seats.get(id)
-        if (!authorized || seat?.wire !== wire) { wire.end(); return }
+        if (!authorized || seat?.wire !== wire) {
+          wire.send({ t: 'bye', reason: 'rejected' })
+          wire.end(true, 'rejected')
+          return
+        }
+        if (packet.t === 'hello' && packet.key === key) { this.syncGame(seat); return }
         if (packet.t === 'pose' || packet.t === 'pose-end') {
           const tracking = seat.tracking
           if (!tracking || tracking.run !== packet.run) return
@@ -104,46 +124,71 @@ export class HostRoom {
         const seat = this.seats.get(id)
         if (seat?.wire === wire && seat.info.connected === stale) {
           seat.info.connected = !stale
+          seat.info.recovering = stale
           if (stale) this.clearTracking(seat)
           else this.syncGame(seat)
           this.publish()
         }
       },
-      end: () => {
-        if (this.ticket?.key === key) this.cancelInvite()
+      end: reason => {
+        if (this.ticket?.key === key) this.cancelInvite(reason)
+        else if (authorized) trace.mark('closed', reason)
         const seat = this.seats.get(id)
         if (seat?.wire === wire) {
           this.clearTracking(seat)
           seat.wire = null
-          Object.assign(seat.info, { connected: false, rtt: null }); this.publish()
+          Object.assign(seat.info, { connected: false, recovering: false, rtt: null }); this.publish()
         }
       },
-    }, true)
-    this.ticket = { id, key, wire, answered: false, timer: setTimeout(() => this.cancelInvite(), 300_000) }
+    }, true, trace) } catch (e) {
+      peer.close()
+      trace.mark('error', linkError(e).code)
+      throw linkError(e)
+    }
+    this.ticket = { id, key, wire, timer: setTimeout(() => this.cancelInvite('expired'), invitationMs) }
     try {
-      const sdp = await gather(peer, await peer.createOffer())
+      const sdp = await gather(peer, await peer.createOffer(), trace)
       if (this.ticket?.key !== key) throw new LinkError('expired')
       return encodeSignal({ v: 1, kind: 'offer', room: this.id, key, sdp })
-    } catch (e) { if (this.ticket?.key === key) this.cancelInvite(); throw e }
+    } catch (e) {
+      const error = linkError(e)
+      if (this.ticket?.key === key) this.cancelInvite(error.code)
+      throw error
+    }
   }
-  async accept(code: string) {
+  accept(code: string): Promise<string> {
     const signal = decodeSignal(code, 'answer')
     const ticket = this.ticket
-    if (!ticket || ticket.answered || signal.room !== this.id || signal.key !== ticket.key) throw new LinkError('expired')
-    ticket.answered = true
-    try {
-      await ticket.wire.peer.setRemoteDescription({ type: 'answer', sdp: signal.sdp })
-      if (this.ticket !== ticket) return
-      clearTimeout(ticket.timer)
-      ticket.timer = setTimeout(() => this.cancelInvite(), 35_000)
-    } catch { if (this.ticket === ticket) ticket.answered = false; throw new LinkError('invalid') }
-  }
-  cancelInvite() {
-    if (this.ticket) {
-      clearTimeout(this.ticket.timer)
-      this.ticket.wire.end(false)
-      this.ticket = undefined
+    if (signal.room !== this.id) throw new LinkError('expired')
+    if (!ticket || signal.key !== ticket.key) {
+      const seat = [...this.seats.values()].find(seat => seat.info.connected && seat.pairingKey === signal.key)
+      if (seat) return Promise.resolve(seat.info.id)
+      throw new LinkError('expired')
     }
+    if (ticket.acceptance) {
+      if (ticket.acceptance.sdp === signal.sdp) return ticket.acceptance.result
+      throw new LinkError('rejected')
+    }
+    let resolve!: Acceptance['resolve'], reject!: Acceptance['reject']
+    const result = new Promise<string>((ok, fail) => { resolve = ok; reject = fail })
+    ticket.acceptance = { sdp: signal.sdp, result, resolve, reject }
+    this.diagnostics.mark('checking', candidateSummary(signal.sdp))
+    clearTimeout(ticket.timer)
+    ticket.timer = setTimeout(() => this.cancelInvite(ticket.wire.pairingTimeout()), connectionMs)
+    void applyRemote(ticket.wire.peer, signal).catch(() => {
+      if (this.ticket === ticket) this.cancelInvite('negotiation')
+    })
+    return result
+  }
+  cancelInvite(reason: NetError = 'cancelled') {
+    const ticket = this.ticket
+    if (!ticket) return
+    this.ticket = undefined
+    clearTimeout(ticket.timer)
+    this.diagnostics.mark(reason === 'cancelled' ? 'closed' : 'error', reason)
+    if (ticket.acceptance && reason !== 'cancelled') void this.diagnostics.inspect(ticket.wire.peer)
+    ticket.wire.end(false)
+    ticket.acceptance?.reject(new LinkError(reason))
   }
   setGame(sport: string | null, status = '', playerIds?: readonly string[]) {
     if (playerIds) this.participants = new Set(playerIds)

@@ -51,3 +51,7 @@
 .ms-progress { justify-content:space-between; color:#305239; font-size:12px; font-weight:700; }
 .ms-connected { display:flex; align-items:center; justify-content:center; gap:6px; color:#477528; }
 @media(max-height:650px){ .ms-qr-surface{width:min(290px,49vh,82vw)} .ms-net-body{padding:16px} }
+
+.ms-net-diagnostics { margin-top: 1rem }
+.ms-net-diagnostics p { font-size: .83rem }
+.ms-net-diagnostics ol { max-height: 10rem; overflow: auto; margin: .5rem 0; padding: 0 0 0 1.3rem; font-size: .79rem; font-variant-numeric: tabular-nums }

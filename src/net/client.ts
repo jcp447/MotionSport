@@ -1,18 +1,23 @@
 import type { MotionPose } from '../motion/types'
 import type { Action, AvatarStyle } from '../core/types'
-import { decodeSignal, encodeSignal, gather, LinkError, localPeer } from './signal'
+import { applyRemote, decodeSignal, encodeSignal, gather, candidateSummary, invitationMs, linkError, LinkError, localPeer,
+  type NetError, type Signal } from './signal'
+import { PairingTrace, type TraceSink } from './diagnostics'
 import { normalizeProfile, validAction, validPose, Wire } from './wire'
 
-type State = 'idle' | 'negotiating' | 'connecting' | 'connected' | 'disconnected' | 'closed'
-interface ClientInfo { state: State; poseTracking: boolean; sport: string | null; status: string; rtt: number | null; loss: number; reason: string }
+type State = 'idle' | 'negotiating' | 'connecting' | 'connected' | 'recovering' | 'disconnected' | 'closed'
+interface ClientInfo { state: State; poseTracking: boolean; sport: string | null; status: string; rtt: number | null; loss: number; reason: string; fault?: NetError; answer?: string }
 const initial: ClientInfo = { state: 'idle', poseTracking: false, sport: null, status: '', rtt: null, loss: 0, reason: '' }
 export class ControllerLink {
+  readonly diagnostics = new PairingTrace()
   private snapshot: ClientInfo = initial
   private profile = normalizeProfile('Player', '#a6d559', false)
   private wire?: Wire
   private listeners = new Set<() => void>()
   private sequence = 0
   private deadline?: ReturnType<typeof setTimeout>
+  private greeting?: ReturnType<typeof setInterval>
+  private negotiation?: { code: string; result: Promise<string> }
   private authorized = false
   private poseRun?: number
   private sentPose = false
@@ -35,47 +40,91 @@ export class ControllerLink {
     this.profile = { ...this.profile, calibrated: value }
     if (this.authorized) this.wire?.send({ t: 'profile', profile: this.profile })
   }
-  async answer(code: string): Promise<string> {
+  answer(code: string): Promise<string> {
+    if (this.negotiation?.code === code) return this.negotiation.result
     const offer = decodeSignal(code, 'offer')
+    if (this.authorized) throw new LinkError('denied')
     this.dispose()
-    this.patch({ ...initial, state: 'negotiating' })
-    const peer = localPeer()
-    const wire = new Wire(peer, {
-      open: () => { wire.send({ t: 'hello', key: offer.key, profile: this.profile, poseVersion: 1 }) },
-      packet: packet => {
-        if (packet.t === 'game') {
-          clearTimeout(this.deadline)
-          this.authorized = true
-          if (this.poseRun !== packet.poseRun) {
-            this.sentPose = false
-            this.nextPoseAt = -Infinity
-          }
-          this.poseRun = packet.poseVersion === 1 ? packet.poseRun : undefined
-          this.patch({ state: 'connected', sport: packet.sport, status: packet.status, reason: '', poseTracking: packet.poseVersion === 1 })
-        } else if (packet.t === 'bye') {
-          this.dispose()
-          this.patch({ ...initial, state: 'disconnected', reason: packet.reason })
-        } else wire.end()
-      },
-      quality: (rtt, loss) => { if (this.authorized) this.patch({ rtt, loss }) },
-      stale: stale => {
-        if (this.authorized) this.patch({ state: stale ? 'disconnected' : 'connected', reason: stale ? 'network' : '' })
-      },
-      end: () => {
-        this.dispose()
-        this.patch({ ...initial, state: 'disconnected', reason: 'network' })
-      },
-    }, false)
-    this.wire = wire
+    this.diagnostics.reset()
+    const trace = this.diagnostics.scope()
+    trace.mark('answer', candidateSummary(offer.sdp))
+    this.patch({ ...initial, state: 'negotiating', answer: undefined, fault: undefined })
+    const result = this.prepareAnswer(offer, trace)
+    this.negotiation = { code, result }
+    void result.catch(() => { if (this.negotiation?.result === result) this.negotiation = undefined })
+    return result
+  }
+
+  private async prepareAnswer(offer: Signal, trace: TraceSink): Promise<string> {
+    let peer: RTCPeerConnection | undefined
+    let wire: Wire | undefined
     try {
-      await peer.setRemoteDescription({ type: 'offer', sdp: offer.sdp })
-      const sdp = await gather(peer, await peer.createAnswer())
-      if (this.wire !== wire) throw new LinkError('expired')
-      this.patch({ state: 'connecting' })
-      // Allow enough time to physically transfer all QR frames before ICE can start.
-      this.deadline = setTimeout(() => wire.end(), 300_000)
-      return encodeSignal({ ...offer, kind: 'answer', sdp })
-    } catch (e) { if (this.wire === wire) wire.end(); throw e }
+      peer = localPeer()
+      wire = new Wire(peer, {
+        open: () => {
+          trace.mark('hello')
+          const greet = () => {
+            if (!this.authorized && this.wire === wire) wire?.send({ t: 'hello', key: offer.key, profile: this.profile, poseVersion: 1 })
+          }
+          this.greeting = setInterval(greet, 1000)
+          greet()
+        },
+        packet: packet => {
+          if (packet.t === 'game') {
+            clearTimeout(this.deadline)
+            clearInterval(this.greeting)
+            if (!this.authorized) trace.mark('connected')
+            this.authorized = true
+            wire?.authorize()
+            if (this.poseRun !== packet.poseRun) {
+              this.sentPose = false
+              this.nextPoseAt = -Infinity
+            }
+            this.poseRun = packet.poseVersion === 1 ? packet.poseRun : undefined
+            this.patch({ state: 'connected', sport: packet.sport, status: packet.status, reason: '', fault: undefined,
+              answer: undefined, poseTracking: packet.poseVersion === 1 })
+          } else if (packet.t === 'bye') {
+            const fault = packet.reason === 'rejected' || packet.reason === 'kicked' ? 'rejected' : 'interrupted'
+            trace.mark('closed', fault)
+            this.dispose()
+            this.patch({ ...initial, state: 'disconnected', reason: packet.reason, fault, answer: undefined })
+          } else wire?.end(true, 'rejected')
+        },
+        quality: (rtt, loss) => { if (this.authorized) this.patch({ rtt, loss }) },
+        stale: stale => {
+          if (this.authorized) this.patch({ state: stale ? 'recovering' : 'connected', reason: stale ? 'network' : '' })
+        },
+        end: fault => {
+          if (this.wire !== wire) return
+          trace.mark('error', fault)
+          this.dispose()
+          this.patch({ ...initial, state: 'disconnected', reason: 'network', fault, answer: undefined })
+        },
+      }, false, trace)
+      this.wire = wire
+      await applyRemote(peer, offer)
+      const sdp = await gather(peer, await peer.createAnswer(), trace)
+      if (this.wire !== wire) throw new LinkError('cancelled')
+      const answer = encodeSignal({ ...offer, kind: 'answer', sdp })
+      // Until the host reads the answer there is no remote application channel
+      // to distinguish scanning time from the first ICE/DTLS attempt.
+      this.deadline = setTimeout(() => {
+        if (!wire) return
+        const failure = wire.pairingTimeout()
+        wire.end(true, failure === 'timeout' && peer?.iceConnectionState === 'new' ? 'expired' : failure)
+      }, invitationMs)
+      this.patch({ state: 'connecting', answer })
+      return answer
+    } catch (e) {
+      const error = linkError(e)
+      if (this.wire === wire) {
+        if (!wire) peer?.close()
+        trace.mark('error', error.code)
+        this.dispose()
+        this.patch({ ...initial, state: 'disconnected', reason: 'network', fault: error.code, answer: undefined })
+      }
+      throw error
+    }
   }
   private send(kind: 'action' | 'motion', action: Action) {
     return this.snapshot.state === 'connected' && validAction(action)
@@ -106,6 +155,8 @@ export class ControllerLink {
     this.sentPose = false
     this.nextPoseAt = -Infinity
     clearTimeout(this.deadline)
+    clearInterval(this.greeting)
+    this.negotiation = undefined
     this.authorized = false
     this.wire?.end(false)
     this.wire = undefined
@@ -113,6 +164,6 @@ export class ControllerLink {
   close() {
     this.wire?.send({ t: 'bye', reason: 'left' })
     this.dispose()
-    this.patch({ ...initial, state: 'closed' })
+    this.patch({ ...initial, state: 'closed', fault: undefined, answer: undefined })
   }
 }

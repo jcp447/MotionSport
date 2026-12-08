@@ -1,5 +1,7 @@
 import type { Action, AvatarStyle } from '../core/types'
 import type { MotionPose, Vec3 } from '../motion/types'
+import type { TraceSink } from './diagnostics'
+import { recoveryMs, type NetError } from './signal'
 export type Profile = { name: string; color: string; calibrated: boolean; avatar?: AvatarStyle }
 export type Packet =
   | { t: 'hello'; key: string; profile: Profile; poseVersion?: 1 }
@@ -9,7 +11,7 @@ export type Packet =
   | { t: 'pose'; run: number; seq: number; pose: MotionPose }
   | { t: 'pose-end'; run: number; seq: number }
   | { t: 'ping' | 'pong'; seq: number }
-  | { t: 'bye'; reason: 'left' | 'kicked' }
+  | { t: 'bye'; reason: 'left' | 'kicked' | 'rejected' }
 export function validAction(a: unknown): a is Action {
   if (!a || typeof a !== 'object') return false
   const { kind, power, aim, spin } = a as Action
@@ -93,7 +95,7 @@ export function readPacket(raw: unknown): Packet | null {
       case 'action': case 'motion': if (!validAction(p.action)) return null
         return Number.isSafeInteger(p.seq) && p.seq >= 0 ? p : null
       case 'ping': case 'pong': return Number.isSafeInteger(p.seq) && p.seq >= 0 ? p : null
-      case 'bye': return p.reason === 'left' || p.reason === 'kicked' ? p : null
+      case 'bye': return p.reason === 'left' || p.reason === 'kicked' || p.reason === 'rejected' ? p : null
       default: return null
     }
   } catch { return null }
@@ -103,12 +105,14 @@ interface Hooks {
   packet: (p: Packet) => void
   quality: (rtt: number | null, loss: number) => void
   stale: (disconnected: boolean) => void
-  end: () => void
+  end: (reason: NetError) => void
 }
 export class Wire {
   private channels = new Map<string, RTCDataChannel>()
   private ended = false
   private opened = false
+  private authorized = false
+  private degraded = false
   private interval?: ReturnType<typeof setInterval>
   private grace?: ReturnType<typeof setTimeout>
   private heartbeat = 0
@@ -119,15 +123,30 @@ export class Wire {
   private checked = performance.now()
   private violations = 0
   private lastMotion = -1
-  constructor(readonly peer: RTCPeerConnection, private hooks: Hooks, hosting: boolean) {
+  constructor(readonly peer: RTCPeerConnection, private hooks: Hooks, hosting: boolean, private trace?: TraceSink) {
     peer.onconnectionstatechange = peer.oniceconnectionstatechange = () => {
       if (this.ended) return
-      const states: string[] = [peer.connectionState, peer.iceConnectionState]
-      if (states.includes('failed') || states.includes('closed')) { this.end(); return }
-      const stale = states.includes('disconnected')
-      this.hooks.stale(stale)
-      if (stale && !this.grace) this.grace = setTimeout(() => this.end(), 15_000)
-      if (!stale && this.grace) { clearTimeout(this.grace); this.grace = undefined }
+      const { connectionState, iceConnectionState } = peer
+      this.trace?.mark('transport', `ICE ${iceConnectionState} · RTC ${connectionState}`)
+      if (connectionState === 'closed' || iceConnectionState === 'closed') { this.end(true, 'interrupted'); return }
+      // ICE can briefly report disconnected/failed while it resolves a remote
+      // candidate, then select that route on the same connection. The pairing
+      // ticket owns the deadline until both channels and the greeting are ready.
+      if (!this.authorized) return
+      const states: string[] = [connectionState, iceConnectionState]
+      const lost = states.includes('disconnected') || states.includes('failed')
+      if (lost && !this.degraded) {
+        this.degraded = true
+        this.trace?.mark('recovering')
+        this.hooks.stale(true)
+        this.grace = setTimeout(() => this.end(true, 'interrupted'), recoveryMs)
+      } else if (this.degraded && connectionState === 'connected'
+        && (iceConnectionState === 'connected' || iceConnectionState === 'completed')) {
+        this.degraded = false
+        clearTimeout(this.grace)
+        this.hooks.stale(false)
+        this.trace?.mark('connected', 'ICE')
+      }
     }
     if (hosting) {
       this.bind(peer.createDataChannel('events', { ordered: true }))
@@ -139,7 +158,14 @@ export class Wire {
   private bind(c: RTCDataChannel) {
     if (this.ended || !['events','motion'].includes(c.label) || this.channels.has(c.label)) { c.close(); return }
     this.channels.set(c.label, c)
-    c.onclose = c.onerror = () => this.end()
+    const channelFailure = (event: 'closed' | 'error') => {
+      this.trace?.mark('channels', `${c.label} ${event} · ICE ${this.peer.iceConnectionState} · SCTP ${this.peer.sctp?.state ?? '—'}`)
+      if (event === 'error' && !this.opened && c.readyState !== 'closed' && this.peer.sctp?.state !== 'closed') return
+      const noRoute = !this.opened && this.peer.iceConnectionState === 'failed'
+      this.end(true, noRoute ? 'unreachable' : this.opened && event === 'closed' ? 'interrupted' : 'channels')
+    }
+    c.onclose = () => channelFailure('closed')
+    c.onerror = () => channelFailure('error')
     c.onmessage = ({ data }: MessageEvent<unknown>) => {
       const now = performance.now()
       this.tokens = Math.min(120, this.tokens + (now - this.checked) * 0.075)
@@ -168,14 +194,24 @@ export class Wire {
     const ready = () => {
       if (this.ended || this.opened || this.channels.size !== 2 || [...this.channels.values()].some(channel => channel.readyState !== 'open')) return
       this.opened = true
+      this.trace?.mark('channels')
+      void this.trace?.inspect(this.peer)
       this.hooks.open()
+      if (this.ended) return
       this.interval = setInterval(() => this.probe(), 1000)
       this.probe()
     }
     c.onopen = ready
     ready()
   }
-  private violate() { if (++this.violations >= 20) this.end() }
+  authorize() { this.authorized = true }
+  pairingTimeout(): NetError {
+    if (this.opened) return 'timeout'
+    if (this.peer.iceConnectionState === 'connected' || this.peer.iceConnectionState === 'completed') return 'channels'
+    const lost = ['disconnected', 'failed']
+    return lost.includes(this.peer.iceConnectionState) || lost.includes(this.peer.connectionState) ? 'unreachable' : 'timeout'
+  }
+  private violate() { if (++this.violations >= 20) this.end(true, 'rejected') }
   private sample(ok: boolean) {
     this.samples.push(ok)
     if (this.samples.length > 20) this.samples.shift()
@@ -198,7 +234,7 @@ export class Wire {
     if (channel.bufferedAmount > (packet.t === 'pose' ? 512 : quick ? 4096 : 32_768)) return false
     try { channel.send(JSON.stringify(packet)); return true } catch { return false }
   }
-  end(notify = true) {
+  end(notify = true, reason: NetError = 'interrupted') {
     if (this.ended) return
     this.ended = true
     clearTimeout(this.grace)
@@ -206,6 +242,6 @@ export class Wire {
     this.peer.onconnectionstatechange = this.peer.oniceconnectionstatechange = this.peer.ondatachannel = null
     for (const c of this.channels.values()) { c.onclose = c.onopen = c.onerror = c.onmessage = null; c.close() }
     this.peer.close()
-    if (notify) this.hooks.end()
+    if (notify) this.hooks.end(reason)
   }
 }

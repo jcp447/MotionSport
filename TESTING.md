@@ -1,5 +1,13 @@
 # Informe de validación
 
+## Vinculación local y recuperación de WebRTC
+
+Se observó en navegadores Linux que una consola Chromium podía informar de un estado agregado fallido al recibir una respuesta de Firefox, incluso cuando ICE terminaba seleccionando una ruta milisegundos después. El cierre inmediato de `Wire` destruía esa misma conexión. El momento de las comprobaciones cambia al invertir quién crea la oferta y quién prepara la respuesta. Esta reproducción identifica un fallo concreto del código, mientras que los equipos Windows y Android del usuario y su cortafuegos quedan por verificar.
+
+La consola instala las credenciales antes de entregar los candidatos a WebRTC y conserva el intento hasta la confirmación del canal fiable o su plazo real de negociación. Se prueban invitaciones duplicadas, una respuesta de una invitación cancelada, un nuevo intento tras el rechazo, cuatro mandos simultáneos y el regreso al mismo puesto. Los ensayos con navegador inyectan estados transitorios de ICE sobre conexiones WebRTC reales y verifican que el canal vuelva a transportar acciones. Las poses siguen usando el canal no fiable de baja latencia.
+
+El diagnóstico distingue QR inválido, incompatibilidad, negociación rechazada, tiempo de espera, ausencia de ruta y cierre de canales. Los registros conservan solo fases, tiempos, estados y recuentos. La prueba de interfaz recupera el código correcto tras pegar uno inválido y comprueba la decodificación de los QR publicados en ambos sentidos.
+
 ## Locutor en inglés y apoyos del tenis
 
 Las pruebas completan un partido ganado y otro perdido y verifican que el punto final emita una sola frase de resultado. Playwright carga la pista inglesa con la interfaz en español, intercepta la programación de los efectos de ambos botes y comprueba que «2nd Bounce» siga en pantalla mientras el locutor anuncia solo la puntuación.

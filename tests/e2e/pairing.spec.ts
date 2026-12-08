@@ -73,7 +73,13 @@ test("reads the rendered offer and answer and delivers a phone serve", async ({
       .getByRole("button", { name: "Leer respuesta del móvil" })
       .click();
     await page.getByText("Pegar un código", { exact: true }).click();
-    await page.getByRole("textbox", { name: "Código recibido" }).fill(answerQr.complete);
+    const received = page.getByRole("textbox", { name: "Código recibido" });
+    await received.fill("MS1.incompleto");
+    await page.getByRole("button", { name: "Conectar mando" }).click();
+    await expect(page.getByRole('alert')).toContainText('Código incompleto o incorrecto');
+    await page.getByText('Diagnóstico de conexión', { exact: true }).click();
+    await expect(page.getByText(/Error · invalid$/)).toBeVisible();
+    await received.fill(answerQr.complete);
     await page.getByRole("button", { name: "Conectar mando" }).click();
     await expect(
       page.getByText("Mando vinculado", { exact: true }),
