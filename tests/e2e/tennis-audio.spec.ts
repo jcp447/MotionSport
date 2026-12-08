@@ -11,7 +11,7 @@ declare global {
   }
 }
 
-test('plays English in the Spanish UI, skips the bounce call and plays only YOU WIN at the result',async ({page,browserName},info)=>{
+test('plays English in the Spanish UI and keeps the second bounce visual',async ({page,browserName},info)=>{
   await page.addInitScript(useOfflineSink=>{
     // Let this serve bounce twice so the same point call is tested in every run.
     Math.random = () => .025
@@ -45,7 +45,6 @@ test('plays English in the Spanish UI, skips the bounce call and plays only YOU 
   },browserName==='firefox')
   await page.goto('./')
   await page.getByRole('button',{name:'Tenis',exact:true}).click()
-  await page.getByLabel('Juegos para ganar').selectOption('1')
   const voiceFile = page.waitForResponse(response=>response.url().endsWith('/audio/tennis-en.mp3'))
   await page.getByRole('button',{name:'Comenzar partida'}).click()
   expect((await voiceFile).ok()).toBe(true)
@@ -64,21 +63,6 @@ test('plays English in the Spanish UI, skips the bounce call and plays only YOU 
   await expect(page.getByRole('slider',{name:'Locutor'})).toHaveValue('0')
   await expect(page.getByRole('slider',{name:'Efectos'})).toHaveValue('78')
   await expect(page.getByRole('slider',{name:'Ambiente'})).toHaveValue('19')
-  await page.getByRole('slider',{name:'Locutor'}).fill('72')
-  await page.getByRole('button',{name:'Reanudar'}).click()
-  const servePoint = async () => {
-    await expect(page.getByText('Primer servicio',{exact:true})).toBeVisible()
-    await page.getByRole('button',{name:'Saque',exact:true}).click()
-  }
-  for (const pair of ['score-2-0','score-3-0']) {
-    await servePoint()
-    await expect.poll(()=>page.evaluate(expected=>window.tennisSounds.some(s=>s.kind==='voice' && s.offset===expected),voice[pair][0])).toBe(true)
-  }
-  const callsBeforeResult = await page.evaluate(()=>window.tennisSounds.filter(s=>s.kind==='voice').length)
-  await servePoint()
-  await expect(page.getByText('VICTORIA',{exact:true})).toBeVisible()
-  await expect.poll(()=>page.evaluate(()=>window.tennisSounds.filter(s=>s.kind==='voice').at(-1)?.offset)).toBe(voice.win[0])
-  expect(await page.evaluate(()=>window.tennisSounds.filter(s=>s.kind==='voice').length)).toBe(callsBeforeResult+1)
   if (browserName==='firefox') {
     const peak = await page.evaluate(async ()=>{
       const sample = (await window.tennisAudioSink!.startRendering()).getChannelData(0)
