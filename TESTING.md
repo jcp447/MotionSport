@@ -6,6 +6,8 @@ Las pruebas completan un partido ganado y otro perdido y verifican que el punto 
 
 Las pruebas de locomoción recorren la marcha, el esprint, la inversión de sentido, la preparación del golpe y la parada a 30, 60 y 120 FPS simulados. Comprueban el orden talón, planta, punta y despegue, la posición fija en pista de los pivotes de apoyo, la altura de los vértices del pie sobre el suelo y la longitud constante del muslo y la pantorrilla. La percepción de las transiciones y la fluidez en dispositivos físicos quedan pendientes.
 
+Se revisó la unión entre el pie y el tobillo en vistas 3D de navegador. La misma escena, con una cámara y dos tenistas, registra 28 llamadas de dibujo antes y después del cambio y pasa de 26 618 a 26 730 triángulos.
+
 ## Sonido, locutor, red y expresiones del tenis
 
 Las pruebas comparan golpes preparados y mal ejecutados, y separan la malla de la cinta mediante un barrido de la pelota. Incluyen rebote hacia el sacador, pelota casi parada, roce que sigue y cinta que eleva la pelota. El primer bote del saque distingue entre let y falta según el cuadro. También se comprueba la deformación amortiguada de la red, anclada en ambos postes.

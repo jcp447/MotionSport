@@ -211,7 +211,7 @@ export class Athlete extends THREE.Group {
         const calf = new Shapes(true)
         calf.finish = 'fabric'
         calf.orb([0,0,0],[.096,.096,.096],dark,8)
-        calf.segment([0,0,0],[0,-calfLength+.06,0],.094,dark,.078,9)
+        calf.segment([0,0,0],[0,-calfLength,0],.094,dark,.062,9)
         const shin = calf.mesh(material)
         this.calves.push(shin)
         this.add(shin)
