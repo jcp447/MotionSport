@@ -78,9 +78,37 @@ it('emits ordered effects at each physical bounce and announces the point in ser
   expect(bounces).toHaveLength(2)
   expect(bounces[0].speed).toBeGreaterThan(bounces[1].speed)
   expect(bounces.every(event=>Math.abs(event.at.y-ballRadius)<.002)).toBe(true)
-  expect(items.filter(event=>event.kind==='call').flatMap(event=>event.clips)).toEqual(['doubleBounce','score-1-0'])
+  expect(items.filter(event=>event.kind==='call').flatMap(event=>event.clips)).toEqual(['score-1-0'])
   expect(game.frame().entities.slice(0,2).map(entity=>entity.expression)).toEqual(['happy','frustrated'])
   expect(game.drainTennisEvents!()).toEqual([])
+})
+
+it.each(['win','lose'])('uses only the %s line on the match result',clip=>{
+  const game = createGame({...config,tennisGames:1})
+  const advance = (until: ()=>boolean) => {
+    const events: TennisEvent[] = []
+    for (let frame=0;frame<1400 && !until();frame++) {
+      game.step(1/120)
+      events.push(...game.drainTennisEvents!())
+    }
+    expect(until()).toBe(true)
+    return events
+  }
+  const ready = () => game.frame().status.en==='First serve'
+  game.drainTennisEvents!()
+  for (let point=0;point<4;point++) {
+    const serve = {kind:'serve',power:.6,aim:clip==='win' ? 0 : point%2 ? 1 : -1,spin:0}
+    if (clip==='lose') {
+      game.act(0,serve)
+      const faults = advance(()=>game.frame().status.en==='Second serve')
+      expect(faults).toContainEqual({kind:'call',clips:['fault']})
+    }
+    game.act(0,serve)
+    const events = advance(point===3 ? ()=>game.frame().finished : ready)
+    const spoken = events.filter(event=>event.kind==='call' || event.kind==='result')
+    if (point===3) expect(spoken).toEqual([{kind:'result',clip}])
+    else expect(spoken.some(event=>event.kind==='call' && event.clips.some(key=>key.startsWith('score-')))).toBe(true)
+  }
 })
 
 it('makes a rapid racket swing audible without inventing a ball impact',()=>{
@@ -122,19 +150,18 @@ it('announces deuce, advantage and match point from tennis scoring',()=>{
   expect(score.winner).toBe(0)
 })
 
-it('has non-overlapping bilingual voice clips and stable distinct faces by identity',()=>{
-  expect(Object.keys(voice.es)).toEqual(Object.keys(voice.en))
-  for (const language of [voice.en,voice.es]) {
-    let end = 0
-    for (const [start,duration] of Object.values(language)) {
-      expect(start).toBeGreaterThanOrEqual(end)
-      expect(duration).toBeGreaterThan(.1)
-      end = start+duration
-    }
-    expect(language['advServer']).toBeDefined()
-    expect(language['score-1-2']).toBeDefined()
-    expect(language['number-61']).toBeDefined()
+it('packs a single English announcer with non-overlapping score and result clips',()=>{
+  let end = 0
+  for (const [start,duration] of Object.values(voice)) {
+    expect(start).toBeGreaterThanOrEqual(end)
+    expect(duration).toBeGreaterThan(.1)
+    end = start+duration
   }
+  for (const key of ['advServer','score-1-2','number-61','win','lose']) expect(voice).toHaveProperty(key)
+  for (const key of ['es','doubleBounce','match','victory','defeat']) expect(voice).not.toHaveProperty(key)
+})
+
+it('keeps stable and distinct faces by identity',()=>{
   const player = {id:'p0',kind:'player',x:0,y:0,z:0,faceKey:'Lucía'} as const
   expect(tennisFaceProfile({...player,id:'p1'})).toEqual(tennisFaceProfile(player))
   expect(tennisFaceProfile({...player,faceKey:'Bruno'})).not.toEqual(tennisFaceProfile(player))

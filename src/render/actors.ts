@@ -3,6 +3,7 @@ import type { Entity, SportId } from '../core/types'
 import { Shapes } from './shapes'
 import type { ArmPose } from '../motion/types'
 import { TennisLocomotion, solveTennisLegs, thighLength, calfLength, tennisCourtYaw } from './tennisLocomotion'
+import { tennisFootGeometry } from './tennisFoot'
 import { TennisFace, faceDepth, faceHeight, tennisFaceCanvas, tennisFaceProfile } from './tennisFace'
 import { tennisBall, tennisColors, tennisBallRadius, tennisHandleTail } from './tennisAppearance'
 import { TENNIS_RACKET } from '../motion/arm'
@@ -89,7 +90,7 @@ export class Athlete extends THREE.Group {
   private legs: THREE.Object3D[] = []
   private tennisPelvis = new THREE.Vector3()
   private calves: THREE.Mesh[] = []
-  private shoes: THREE.Mesh[] = []
+  private tennisFeet: THREE.Mesh[] = []
   private footwork?: TennisLocomotion
   private face?: TennisFace
   private action = ''
@@ -210,11 +211,11 @@ export class Athlete extends THREE.Group {
         const calf = new Shapes(true)
         calf.finish = 'fabric'
         calf.orb([0,0,0],[.096,.096,.096],dark,8)
-        calf.segment([0,0,0],[0,-calfLength+.06,0],.094,dark,.078,9)
+        calf.segment([0,0,0],[0,-calfLength,0],.094,dark,.062,9)
         const shin = calf.mesh(material)
         this.calves.push(shin)
         this.add(shin)
-        shoe.orb([0,-.015,.043],[.104,.098,.156],dark,10)
+        shoe.geometry(tennisFootGeometry(),dark)
       } else {
         leg.segment([0, 0, 0], [side * .05, -.29, .052], .136, dark, .115)
         leg.segment([side * .05, -.25, .051], [side * .08, -.57, -.06], .103, skin[n], .075)
@@ -224,9 +225,9 @@ export class Athlete extends THREE.Group {
       }
       if (shoe !== leg) {
         const node = shoe.mesh(material)
-
+        node.name = 'tennis-foot'
         this.add(node)
-        this.shoes.push(node)
+        this.tennisFeet.push(node)
       }
       const foot = leg.mesh(material)
       foot.position.set(side * .147, .79, 0)
@@ -267,12 +268,13 @@ export class Athlete extends THREE.Group {
       const { lateral, forward } = this.footwork
       const { offset, legs } = solveTennisLegs(e,this.footwork)
       for (let i=0;i<2;i++) {
-        const {hip,knee,ankle} = legs[i]
+        const {hip,knee,ankle,pitch,yaw} = legs[i]
         this.legs[i].position.copy(hip)
         this.legs[i].quaternion.setFromUnitVectors(down,direction.subVectors(knee,hip).normalize())
         this.calves[i].position.copy(knee)
         this.calves[i].quaternion.setFromUnitVectors(down,direction.subVectors(ankle,knee).normalize())
-        this.shoes[i].position.copy(ankle)
+        this.tennisFeet[i].position.copy(ankle)
+        this.tennisFeet[i].rotation.set(pitch,yaw,0,'YXZ')
       }
       this.tennisPelvis.copy(offset)
       this.trunk.rotation.x += forward*.021

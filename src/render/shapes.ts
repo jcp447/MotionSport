@@ -58,6 +58,10 @@ export class Shapes {
     this.add(new THREE.BoxGeometry(1, 1, 1), color, position, size, rotation)
   }
 
+  geometry(geometry: THREE.BufferGeometry, color: Paint) {
+    this.add(geometry,color,origin,unit)
+  }
+
   orb(position: Point, scale: Point, color: Paint, segments = 10) {
     this.add(new THREE.SphereGeometry(1, segments, Math.max(4, Math.floor(segments / 2))), color, position, scale)
   }

@@ -103,7 +103,7 @@ export function createGame(config: GameConfig): GameEngine {
   }
   function announceResult(side: Side) {
     const focus = Math.max(0,config.players.findIndex(player=>player.id === 'local'))
-    say('match',side === sideOf(focus) ? 'victory' : 'defeat')
+    enqueue({kind:'result',clip:side === sideOf(focus) ? 'win' : 'lose'})
   }
 
   function ready() {
@@ -147,8 +147,8 @@ export function createGame(config: GameConfig): GameEngine {
     faults = 0
     pending = null
     if (!bounceCall && !looseBall) velocity.set(0, 0, 0)
-    if (call) say(call)
     if (score.winner === null) {
+      if (call) say(call)
       say(...(score.games[side]>games ? ['game'] : tennisScoreClips(score,sideOf(score.server(count)))),
         ...(score.matchPoint ? ['matchPoint'] : []))
     }
@@ -479,7 +479,7 @@ export function createGame(config: GameConfig): GameEngine {
       }
     } else {
       markBounce('doubleBounce')
-      point(sideOf(hitter), text('Segundo bote', 'Double bounce'),'doubleBounce')
+      point(sideOf(hitter), text('Segundo bote', 'Double bounce'))
       return
     }
     bounces++

@@ -1,12 +1,20 @@
 # Informe de validación
 
+## Locutor en inglés y apoyos del tenis
+
+Las pruebas completan un partido ganado y otro perdido y verifican que el punto final emita una sola frase de resultado. Playwright carga la pista inglesa con la interfaz en español, intercepta la programación de los efectos de ambos botes y comprueba que «2nd Bounce» siga en pantalla mientras el locutor anuncia solo la puntuación.
+
+Las pruebas de locomoción recorren la marcha, el esprint, la inversión de sentido, la preparación del golpe y la parada a 30, 60 y 120 FPS simulados. Comprueban el orden talón, planta, punta y despegue, la posición fija en pista de los pivotes de apoyo, la altura de los vértices del pie sobre el suelo y la longitud constante del muslo y la pantorrilla. La percepción de las transiciones y la fluidez en dispositivos físicos quedan pendientes.
+
+Se revisó la unión entre el pie y el tobillo en vistas 3D de navegador. La misma escena, con una cámara y dos tenistas, registra 28 llamadas de dibujo antes y después del cambio y pasa de 26 618 a 26 730 triángulos.
+
 ## Sonido, locutor, red y expresiones del tenis
 
 Las pruebas comparan golpes preparados y mal ejecutados, y separan la malla de la cinta mediante un barrido de la pelota. Incluyen rebote hacia el sacador, pelota casi parada, roce que sigue y cinta que eleva la pelota. El primer bote del saque distingue entre let y falta según el cuadro. También se comprueba la deformación amortiguada de la red, anclada en ambos postes.
 
-El motor publica el golpe, los botes y los contactos del estadio desde el paso de física que los detecta. La consola programa el audio antes de dibujar ese fotograma. Las pruebas comprueban dos botes con intensidades distintas y un balanceo de un mando simulado sin golpe de pelota. Playwright inspecciona el inicio del locutor, los efectos y las locuciones consecutivas del punto, además de los tres controles de volumen. En Firefox headless el ensayo usa el renderizador de audio sin salida física y comprueba también la señal resultante.
+El motor publica el golpe, los botes y los contactos del estadio desde el paso de física que los detecta. La consola programa el audio antes de dibujar ese fotograma. Las pruebas comprueban dos botes con intensidades distintas y un balanceo de un mando simulado sin golpe de pelota. Playwright inspecciona el inicio del locutor, los efectos, la puntuación y los tres controles de volumen. En Firefox headless el ensayo usa el renderizador de audio sin salida física y comprueba también la señal resultante.
 
-Las voces de ambos idiomas se precalculan y forman parte de la caché PWA. La cara se pinta sobre una única superficie curva por avatar y se actualiza al cambiar la expresión. Se inspeccionaron los perfiles faciales en una captura de Chromium. Queda por comprobar con móviles físicos si la mezcla, la latencia percibida y la dificultad junto a la red resultan cómodas.
+La pista inglesa se precalcula y forma parte de la caché PWA. La cara se pinta sobre una única superficie curva por avatar y se actualiza al cambiar la expresión. Se inspeccionaron los perfiles faciales en una captura de Chromium. Queda por comprobar con móviles físicos si la mezcla, la latencia percibida y la dificultad junto a la red resultan cómodas.
 
 ## Pantalla dividida y presentación del tenis
 

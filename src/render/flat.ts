@@ -8,6 +8,7 @@ import type { TennisNetRipple } from '../core/tennisEvents'
 import type { TennisExpression } from '../core/tennisEvents'
 import { faceHeight, paintTennisFace, tennisFaceCanvas, tennisFaceProfile } from './tennisFace'
 import { TennisLocomotion, solveTennisLegs, tennisCourtYaw, tennisStrokeStance } from './tennisLocomotion'
+import { ankleHeight, footSections } from './tennisFoot'
 import type { CourtViewport } from './courtViewports'
 import { TENNIS_RACKET } from '../motion/arm'
 import { contactColors, drawContactOverlay } from './tennisContactOverlay'
@@ -287,11 +288,21 @@ export class FlatView {
           const yaw = gait.yaw, cos = Math.cos(yaw), sin = Math.sin(yaw)
           const local = (v: Vec3): V => [e.x+cos*v.x+sin*v.z,e.y+v.y,e.z-sin*v.x+cos*v.z]
           const {offset,legs} = solveTennisLegs(e,gait)
-          for (const {hip,knee,ankle} of legs) {
+          for (const {hip,knee,ankle,pitch,yaw:footYaw} of legs) {
             this.line(local(hip),local(knee),ink,scale*.19)
             this.line(local(knee),local(ankle),ink,scale*.16)
-            const f = this.project(...local(ankle))
-            this.oval(f.x,f.y,.14*f.scale,.078*f.scale,ink)
+            const c = Math.cos(pitch), s = Math.sin(pitch)
+            const fc = Math.cos(footYaw), fs = Math.sin(footYaw)
+            const footPoint = (x: number,y: number,z: number) => {
+              const along = y*s+z*c
+              return local({x:ankle.x+fc*x+fs*along,y:ankle.y+y*c-z*s,z:ankle.z-fs*x+fc*along})
+            }
+            const edges = (side: number,sole: boolean) => footSections.map(([z,width,top])=>
+              footPoint(side*width,sole ? -ankleHeight : top,z))
+            const left = edges(-1,false), right = edges(1,false)
+            this.polygon([...edges(-1,true),...left.slice().reverse()],ink)
+            this.polygon([...edges(1,true),...right.slice().reverse()],ink)
+            this.polygon([...left,...right.reverse()],ink)
           }
           const torso = this.project(...local({x:offset.x,y:1.11+offset.y,z:offset.z}))
           const face = this.project(...local({x:offset.x,y:faceHeight+offset.y,z:offset.z}))

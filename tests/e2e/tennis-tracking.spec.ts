@@ -245,7 +245,8 @@ test('a paired receiver can let a serve pass and return the next one with a meas
     await expect(scoreboard).toBeVisible()
     await serve.click()
     await expect(scoreboard).toHaveAttribute('data-hidden','true')
-    await expect(call.getByText('2nd Bounce', {exact:true})).toBeVisible()
+    // The marker keeps the kind of its last rendered call after it fades.
+    await expect(call).toHaveAttribute('data-call','doubleBounce')
     await expect(scoreboard).toHaveAttribute('data-hidden','false')
     await expect(miss).toContainText('Movimiento insuficiente')
     await expect(impact).toHaveAttribute('data-kind', 'serve')

@@ -60,7 +60,6 @@ export function Match({
     split = useRef(splitCourt),
     diagnostics = useRef(false),
     mix = useRef(tennisMix),
-    audioLanguage = useRef(lang),
     finishRef = useRef(finish);
   useEffect(() => {
     finishRef.current = finish;
@@ -70,7 +69,6 @@ export function Match({
   }, [paused]);
   useEffect(() => { diagnostics.current = details }, [details]);
   useEffect(() => { mix.current = tennisMix }, [tennisMix]);
-  useEffect(() => { audioLanguage.current = lang }, [lang]);
   useEffect(() => { split.current = splitCourt }, [splitCourt]);
   useEffect(() => {
     if (!frame?.finished)
@@ -101,7 +99,7 @@ export function Match({
         low ? "low" : "auto",
         "p" + Math.max(0, config.players.findIndex(player => player.id === "local")),
       );
-      const audio = tennisSound && new tennisSound.TennisAudio(audioLanguage.current);
+      const audio = tennisSound && new tennisSound.TennisAudio();
       let previous = performance.now(),
         elapsed = 0,
         shown = -1,
@@ -148,7 +146,7 @@ export function Match({
           elapsed += gameDt;
         }
         const state = read();
-        if (audio) audio.update(engine.drainTennisEvents?.() ?? [],mix.current,pause.current || replaying.current,audioLanguage.current);
+        if (audio) audio.update(engine.drainTennisEvents?.() ?? [],mix.current,pause.current || replaying.current);
         if (!done && elapsed >= logAt) {
           history.push(structuredClone(state));
           if (history.length > 90) history.shift();
