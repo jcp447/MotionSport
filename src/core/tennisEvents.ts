@@ -4,6 +4,7 @@ export type TennisEffect = 'strings' | 'bounce' | 'swing' | 'mesh' | 'tape' | 'w
 export type TennisEvent =
   | { kind: TennisEffect; at: Vec3; speed: number; spin?: number; touch?: number }
   | { kind: 'call'; clips: string[] }
+  | { kind: 'result'; clip: 'win' | 'lose' }
   | { kind: 'live' }
 
 export type TennisExpression = 'ready' | 'focus' | 'happy' | 'frustrated' | 'surprised' | 'celebrate' | 'defeat'

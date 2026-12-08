@@ -8,6 +8,7 @@ import { createGame } from '../src/games/tennis'
 import { TennisScore, tennisResultWon } from '../src/games/tennisScore'
 import { animateTennisResult } from '../src/render/tennisResult'
 import { calfLength, solveTennisLegs, TennisLocomotion, thighLength } from '../src/render/tennisLocomotion'
+import { ankleHeight, heelPivot, toePivot } from '../src/render/tennisFoot'
 
 afterEach(()=>vi.restoreAllMocks())
 
@@ -38,11 +39,13 @@ it.each([0,Math.PI])('retains the lengths and support foot across a sprint and r
     e.z += i<44 ? .052 : i<88 ? -.038 : 0
     walk.update(e,1/60)
     const {legs} = solveTennisLegs(e,walk)
-    expect(legs.some(({ankle})=>Math.abs(ankle.y-.115)<.001)).toBe(true)
-    for (const {hip,knee,ankle} of legs) {
+    const sole = (ankle: Vector3,pitch: number,z: number) => ankle.y-ankleHeight*Math.cos(pitch)-z*Math.sin(pitch)
+    expect(legs.some(({ankle,pitch})=>Math.abs(sole(ankle,pitch,pitch<0 ? heelPivot : toePivot))<.001)).toBe(true)
+    for (const {hip,knee,ankle,pitch} of legs) {
       expect(hip.distanceTo(knee)).toBeCloseTo(thighLength,8)
       expect(knee.distanceTo(ankle)).toBeCloseTo(calfLength,8)
-      expect(ankle.y).toBeGreaterThanOrEqual(.11499)
+      expect(sole(ankle,pitch,heelPivot)).toBeGreaterThanOrEqual(-1e-8)
+      expect(sole(ankle,pitch,toePivot)).toBeGreaterThanOrEqual(-1e-8)
     }
   }
 })

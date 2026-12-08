@@ -1,10 +1,9 @@
 import { runningSoundContext } from '../core/audio'
-import type { Lang } from '../core/types'
 import type { TennisEvent } from '../core/tennisEvents'
 import timings from './tennisVoiceClips.json'
 
 import type { TennisMix } from './tennisMix'
-const voiceTiming: Record<Lang,Record<string,number[]>> = timings
+const voiceTiming: Record<string,number[]> = timings
 const clamp = (n: number) => Math.min(1,Math.max(0,n))
 
 // Synthetic grains and transients are rendered from a reusable noise buffer.
@@ -22,8 +21,6 @@ export class TennisAudio {
   private stopped = false
   private previousMix?: TennisMix
   private paused = false
-
-  constructor(private lang: Lang) {}
 
   private open(ctx: AudioContext) {
     this.context = ctx
@@ -53,30 +50,24 @@ export class TennisAudio {
   }
 
   private loadVoice(ctx: AudioContext) {
-    const language = this.lang
-    void fetch(import.meta.env.BASE_URL+'audio/tennis-'+language+'.mp3')
+    void fetch(import.meta.env.BASE_URL+'audio/tennis-en.mp3')
       .then(response => { if (!response.ok) throw new Error('Voice sprite unavailable'); return response.arrayBuffer() })
       .then(bytes=>ctx.decodeAudioData(bytes))
-      .then(decoded=>{ if (!this.stopped && this.lang === language) this.voice = decoded })
+      .then(decoded=>{ if (!this.stopped) this.voice = decoded })
       .catch(()=>{})
   }
 
-  update(events: TennisEvent[], mix: TennisMix, paused: boolean, lang: Lang) {
+  update(events: TennisEvent[], mix: TennisMix, paused: boolean) {
     const ctx = runningSoundContext()
     if (this.stopped) return
     if (!ctx) {
       for (const event of events) {
-        if (event.kind === 'live') this.pending.length = 0
+        if (event.kind === 'live' || event.kind === 'result') this.pending.length = 0
         if (event.kind === 'call' && !paused && mix.announcer) this.pending.push(...event.clips)
+        if (event.kind === 'result' && !paused && mix.announcer) this.pending.push(event.clip)
       }
       if (this.pending.length>16) this.pending.splice(0,this.pending.length-16)
       return
-    }
-    if (lang !== this.lang) {
-      this.stopVoice()
-      this.voice = undefined
-      this.lang = lang
-      if (this.context) this.loadVoice(ctx)
     }
     if (!this.context) this.open(ctx)
     if (paused !== this.paused || mix !== this.previousMix) {
@@ -90,13 +81,17 @@ export class TennisAudio {
     if (paused) return
     for (const item of events) {
       if (item.kind === 'live') this.stopVoice()
+      else if (item.kind === 'result') {
+        this.stopVoice()
+        if (mix.announcer) this.pending.push(item.clip)
+      }
       else if (item.kind === 'call') {
         if (mix.announcer) this.pending.push(...item.clips)
       } else if (mix.effects>0) this.effect(item)
     }
     if (this.voice && this.pending.length) {
       for (const key of this.pending.splice(0)) {
-        const clip = voiceTiming[this.lang][key]
+        const clip = voiceTiming[key]
         if (!clip) continue
         const source = ctx.createBufferSource()
         const start = Math.max(ctx.currentTime+.006,this.nextVoice)
@@ -120,7 +115,7 @@ export class TennisAudio {
     this.nextVoice = 0
   }
 
-  private effect(event: Exclude<TennisEvent,{kind:'live'|'call'}>) {
+  private effect(event: Extract<TennisEvent,{speed:number}>) {
     const ctx = this.context!, at = ctx.currentTime
     const bus = this.effects!, pan = ctx.createStereoPanner()
     pan.pan.value = Math.max(-.8,Math.min(.8,event.at.x/8))
