@@ -316,7 +316,8 @@ export function createGame(config: GameConfig): GameEngine {
           else if (kind==='receive' && ball.position.y>1.55 && g.lift>6 && Math.abs(g.pitch)>.20) kind='set'
           else if (kind==='set' && ball.position.y<1.32 && g.lift<3.6) kind='receive'
           if (g.lift>6 && (kind==='spike'||kind==='block')) jump(p)
-          plan(i,kind,g.power,g.aim,g.spin,g.pitch*.45,kind==='spike' ? .30 : kind==='block' ? .22 : .055,true,.88)
+          const tilt=kind==='set' ? g.pitch : g.pitch*.45
+          plan(i,kind,g.power,g.aim,g.spin,tilt,kind==='spike' ? .30 : kind==='block' ? .22 : .055,true,.88)
         }
       }
     }
