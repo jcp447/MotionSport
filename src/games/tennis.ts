@@ -536,6 +536,12 @@ export function createGame(config: GameConfig): GameEngine {
     lastNetHit = now
     netRipple = {x:contact.x,y:contact.y,strength:Math.min(1,.17+speed/18),direction:Math.sign(-contact.nz)||1}
     fly(ball,dt*(1-contact.fraction),false)
+    if (!serveInFlight && velocity.z*signOf(nextSide())>.25) {
+      expectedX = pos.x+velocity.x*.42
+      receiver = nearestSlot(nextSide(),expectedX,pos.z+velocity.z*.42)
+      nextPreparationCheck = now+125
+      findIntercept()
+    }
   }
   function trackedContact(dt: number, before: number, now: number, start = 0) {
     const serving = phase === 'toss'
