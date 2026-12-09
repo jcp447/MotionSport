@@ -1,4 +1,4 @@
-import { beachCourt } from '../core/volleyball'
+import { beachCourt, volleyballTuning } from '../core/volleyball'
 import * as THREE from 'three'
 import type { Entity, SportId } from '../core/types'
 import { Shapes } from './shapes'
@@ -212,6 +212,7 @@ export class Athlete extends THREE.Group {
         hand.orb([0,.049,0],[.100,.128,.057],face!.skin,10)
         hand.orb([side*.075,.018,.024],[.041,.059,.044],face!.skin,8)
         const palm = hand.mesh(material)
+        palm.scale.setScalar(volleyballTuning.handScale)
         this.add(palm)
         this.volleyballHands.push(palm)
         node.visible = false

@@ -1,6 +1,7 @@
 import { beachCourt, isPoseSport } from '../core/volleyball'
 import { projectTennisShadow } from './tennisAppearance'
 import { BeachDust } from './beachDust'
+import { drawVolleyballContactOverlay, volleyballContactColors } from './volleyballContactOverlay'
 import * as THREE from "three";
 import type { GameFrame, SportId } from "../core/types";
 import { Athlete, sportsProp } from "./actors";
@@ -103,6 +104,7 @@ export class Renderer {
   private objects = new Map<string, THREE.Object3D>();
   private crowd?: THREE.Mesh;
   private trace?: TennisTrace;
+  private volleyTrace?: THREE.LineSegments<THREE.BufferGeometry,THREE.LineBasicMaterial>;
   private beachDust?: BeachDust;
   private tennisTile?: THREE.DataTexture;
   private tennisShadows?: TennisShadows;
@@ -329,6 +331,31 @@ export class Renderer {
       this.trace.visible = true;
       this.trace.update(frame.tennis, frame.entities.find(e => e.id === "ball"));
     } else if (this.trace) this.trace.visible = false;
+    if (diagnostics && frame.volleyball) {
+      if (!this.volleyTrace) {
+        const geometry=new THREE.BufferGeometry();
+        for (const attr of ["position","color"])
+          geometry.setAttribute(attr,new THREE.BufferAttribute(new Float32Array(512*3),3).setUsage(THREE.DynamicDrawUsage));
+        this.volleyTrace=new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({vertexColors:true,depthTest:false}));
+        this.volleyTrace.frustumCulled=false;
+        this.volleyTrace.renderOrder=2;
+        this.scene.add(this.volleyTrace);
+      }
+      const {geometry}=this.volleyTrace;
+      const position=geometry.getAttribute("position"), color=geometry.getAttribute("color");
+      const activeColor=new THREE.Color(volleyballContactColors.active), restColor=new THREE.Color(volleyballContactColors.inactive);
+      let n=0;
+      drawVolleyballContactOverlay(frame.volleyball.diagnostics,(a,b,active)=>{
+        const tint=active ? activeColor : restColor;
+        for (const p of [a,b]) {
+          position.setXYZ(n,p.x,p.y,p.z);
+          color.setXYZ(n++,tint.r,tint.g,tint.b);
+        }
+      });
+      this.volleyTrace.visible=true;
+      position.needsUpdate=color.needsUpdate=true;
+      geometry.setDrawRange(0,n);
+    } else if (this.volleyTrace) this.volleyTrace.visible=false;
     // Update the world once, then draw both views into the same framebuffer.
     // In split view the courts together cover the original pixel area.
     view.setScissorTest(split);
@@ -367,6 +394,8 @@ export class Renderer {
     this.destroyed = true;
     this.canvas.removeEventListener("webglcontextlost", this.lost);
     this.trace?.dispose();
+    this.volleyTrace?.geometry.dispose();
+    this.volleyTrace?.material.dispose();
     this.scene.traverse((object) => {
       if (object instanceof Athlete) object.releaseFace();
       if (object instanceof THREE.Mesh) {

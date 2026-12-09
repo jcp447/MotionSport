@@ -25,8 +25,9 @@ Los volúmenes del **locutor**, los **efectos** y el **ambiente** de tenis y vol
 ## Voleibol de playa
 
 1. Elige **Voleibol**, la dificultad y un objetivo de 5, 10, 15 o 21 puntos. Con dos personas, elige entre compartir equipo o enfrentaros. Con cuatro mandos se forman dos equipos humanos. La IA completa los puestos libres. Cuando hay humanos en ambos lados se muestran dos vistas, una por equipo.
-2. Vincula cada mando por QR. Calibra con el móvil horizontal, pantalla hacia arriba y extremo superior hacia la consola. Recibe y coloca con el mismo empuje al llegar el balón. La altura del contacto decide si el personaje usa antebrazos o dedos. Inclina la pantalla para dirigir el balón hacia delante, atrás o a los lados.
-3. Balancea hacia delante para sacar de abajo. Con los pies en el suelo, eleva el móvil rápido con la pantalla hacia arriba para saltar o bloquear. En un saque en salto, gira después la pantalla hacia la consola y golpea hacia delante y abajo cuando el balón esté alto. Ese gesto también remata desde el suelo. Deja **Solo táctil** activo si prefieres utilizar los botones.
+2. Vincula cada mando por QR. Calibra con el móvil horizontal, pantalla hacia arriba y extremo superior hacia la consola. En recepción, eleva el móvil sin saltar. Para colocar, empuja al llegar el balón. Inclina la pantalla para dirigirlo hacia delante, atrás o a los lados.
+3. Balancea hacia delante para sacar de abajo. En ataque, bloqueo o saque, eleva el móvil con la pantalla hacia arriba para que salte el personaje. Para rematar o completar un saque en salto, gira la pantalla hacia la consola y golpea hacia delante y abajo. Ese golpe también permite rematar desde el suelo. Deja **Solo táctil** activo si prefieres utilizar los botones.
+   Activa **Diagnóstico** en la consola para ver la superficie de contacto, su separación del balón y cómo se interpretó el último gesto.
 4. La pista de arena mide 8 × 16 m y usa una red de 2,24 m. Cada intercambio vale un punto y se gana con dos de ventaja. Hay hasta tres toques por equipo y, en esta variante arcade, el bloqueo queda fuera de ese cómputo. Puedes jugar el balón desde fuera de las líneas y enviarlo al otro campo entre las antenas. Tras un balón fuera, el indicador señala el lugar y la pelota sigue moviéndose durante unos dos segundos.
 
 ## Qué se puede jugar
