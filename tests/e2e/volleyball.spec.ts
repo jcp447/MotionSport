@@ -93,9 +93,10 @@ test('puts linked volleyball controllers on the chosen teams and shares two came
   } finally { await Promise.all(contexts.map(context=>context.close())) }
 })
 
-test('a linked volleyball controller sends exactly one jump on press while sensors stay active',async ({page,browser})=>{
+test('a linked volleyball controller sends exactly one jump on press while sensors stay active',async ({page,browser,browserName})=>{
   test.setTimeout(90_000)
-  const context=await browser.newContext({viewport:{width:390,height:844}})
+  const nativeTouch=browserName==='chromium'
+  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:nativeTouch,isMobile:nativeTouch})
   try {
     const phone=await context.newPage()
     await phone.addInitScript(()=>{
@@ -130,8 +131,13 @@ test('a linked volleyball controller sends exactly one jump on press while senso
     const before=await vibrationCount()
     await jump.dispatchEvent('pointerdown',{pointerType:'touch',button:0,isPrimary:false})
     expect(await vibrationCount()).toBe(before)
-    await jump.hover()
-    await phone.mouse.down()
+    const cdp=nativeTouch ? await context.newCDPSession(phone) : undefined
+    if(cdp) {
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:button.x+button.width/2,y:button.y+button.height/2}]})
+    } else {
+      await jump.hover()
+      await phone.mouse.down()
+    }
     await expect.poll(vibrationCount).toBe(before+1)
     const player=page.getByTestId('volleyball-player-diagnostic')
     await expect(player).toHaveAttribute('data-jump','serve')
@@ -140,7 +146,8 @@ test('a linked volleyball controller sends exactly one jump on press while senso
     await phone.evaluate(()=>Reflect.set(window,'pitch',24))
     await expect.poll(()=>orientation.textContent()).not.toBe(beforePose)
     expect(await vibrationCount()-before).toBe(1)
-    await phone.mouse.up()
+    if(cdp) await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+    else await phone.mouse.up()
     await expect(phone.getByText('Calibrado',{exact:true})).toBeVisible()
     expect(await vibrationCount()-before).toBe(1)
     await expect(player).toHaveAttribute('data-jump-at',sentAt!)

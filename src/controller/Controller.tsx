@@ -184,7 +184,9 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
             if (!event.repeat) perform({ kind: 'jump', power: 0, aim: 0, spin: 0 })
           }}
           onClick={event => {
-            if (event.detail === 0) perform({ kind: 'jump', power: 0, aim: 0, spin: 0 })
+            // A touch release can dispatch a PointerEvent click with detail zero.
+            if (event.detail === 0 && !(event.nativeEvent as PointerEvent).pointerType)
+              perform({ kind: 'jump', power: 0, aim: 0, spin: 0 })
           }}
           onContextMenu={event => event.preventDefault()}>{t('SALTAR', 'JUMP')}</button>
         {!tracked && <button className="ctrl-solid" type="button" onClick={()=>sendTouch('spike')}>{actionName('spike',lang)}</button>}
