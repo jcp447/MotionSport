@@ -133,7 +133,11 @@ export function virtualVolleySurface(kind:VolleyballHit, power:number, aim:numbe
   const velocity=normal.clone()
   if (placement) velocity.copy(placement)
   else if (pass) velocity.set(-forward*aim*(2.5+power*7),2.1+power*7,-forward*(spin<-.45 ? -.9-power*4 : 1.4+power*5.7))
-  else if (serving) velocity.set(-forward*aim*(2.1+power*5.7),2.2+power*(kind==='jumpServe'?4.4:7.8),-forward*(4.5+power*10.4))
+  else if (serving) {
+    const trim=kind==='overhand' ? clamp((power-.66)*5,0,.36) : 0
+    const lift=2.2+power*(kind==='jumpServe'?4.4:7.8)-trim
+    velocity.set(-forward*aim*(2.1+power*5.7),lift,-forward*(4.5+power*10.4))
+  }
   else velocity.set(-forward*aim*(2.4+power*10.5),kind==='tip'?3.5:-1.55-power*2.7,-forward*(kind==='tip'?4.1+power*2:5.1+power*15.1))
   return {normal:velocity.clone().normalize(),velocity:velocity.addScaledVector(handVelocity,.11),
     angular:new Vector3(spin*-forward*12,spin*6,0),radial}
