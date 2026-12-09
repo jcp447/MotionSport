@@ -1,21 +1,22 @@
 import { Quaternion, Vector3 } from 'three'
 import type { Action, Entity, GameConfig, GameEngine, GameFrame } from '../core/types'
 import type { TennisEvent, TennisEffect, TennisNetRipple } from '../core/tennisEvents'
-import { beachCourt, volleyballSlot, volleyballTuning, type VolleyballDiagnostic, type VolleyballFrame, type VolleyballGesture, type VolleyballHit, type VolleyballJump, type VolleyballRole } from '../core/volleyball'
+import { beachCourt, volleyballSlot, volleyballTuning, type VolleyballDiagnostic, type VolleyballFrame, type VolleyballGesture, type VolleyballHit, type VolleyballJump, type VolleyballRole, type VolleyballSwingPhase } from '../core/volleyball'
 import type { ArmPose, MotionPose } from '../motion/types'
 import { PoseTimeline } from '../motion/timeline'
-import { volleyballGesture, volleyballHands, volleyballIntent, volleyballPlatform } from '../motion/volleyballHands'
+import { volleyballBody, volleyballGesture, volleyballHands, volleyballIntent, volleyballPlatform } from '../motion/volleyballHands'
 import { makeBall, gravity, magnusAcceleration, xyz } from './ballPhysics'
 import { makeOpponentPicker } from './courtRoster'
 import { avatar, clamp, Events, opposite, sideName, sideSign, sideWinner, skill, words, type Side, type Slot } from './sportTools'
-import { beachBall, bounceVolleyball, flyVolleyball, measuredVolleySurface, platformGap, reboundVolleyballNet, strikeVolleyball, sweepPlatform,
+import { beachBall, bounceVolleyball, flyVolleyball, isVolleyAttack, measuredVolleySurface, platformGap, reboundVolleyballNet, strikeVolleyball, sweepPlatform,
   virtualVolleySurface, volleyballNet, type Platform, type VolleySurface } from './volleyballPhysics'
 
 const {width,depth,net,radius,standOffset,standEnd}=beachCourt
 const selectOpponents = makeOpponentPicker()
 const dtFixed = 1/120
+const serveRunUp = .26, jumpLoad = .145, earliestJumpServe = .53, jumpServeStrike = .85
 const contacts = ['underhand','overhand','float','jumpServe','receive','set','spike','tip','block'] as const
-const jumpForHit = {spike:'attack', block:'block', jumpServe:'serve'} as const
+const jumpForHit = {spike:'attack', block:'block'} as const
 const isServe = (kind: VolleyballHit) => contacts.indexOf(kind)<4
 const label: Record<VolleyballHit,ReturnType<typeof words>> = {
   receive:words('Recepción','Receive'), set:words('Colocación','Set'), spike:words('Remate','Spike'),
@@ -37,7 +38,8 @@ export function volleyballTouch(count: number, previous: number, player: number,
 
 type Gesture = ReturnType<typeof volleyballGesture>
 type Plan = Pick<Action,'power'|'aim'|'spin'> & {
-  kind:VolleyballHit; since:number; hitAt:number; until:number; motion:boolean; placement?:Vector3; pulse?:Gesture; input?:VolleyballGesture; soonest?:number
+  kind:VolleyballHit; since:number; hitAt:number; until:number; motion:boolean; placement?:Vector3; pulse?:Gesture; input?:VolleyballGesture
+  pitch?:number
 }
 type Intercept = { time:number; at:Vector3 }
 interface Athlete {
@@ -48,6 +50,8 @@ interface Athlete {
   jumpIntent?:number; jumpKind?:VolleyballJump; jumpPress?:VolleyballDiagnostic['jump']; jumpPeak:number
   surface?:Platform; surfaceActive:boolean
   gesture?:VolleyballDiagnostic['gesture']; missedJumps:number; duplicates:number
+  serveJumpAt?:number; offenseContact?:number; windup:boolean
+  phoneReach?:Vector3; phoneVelocity:Vector3
 }
 function roster(config: GameConfig): Slot[] {
   const available = selectOpponents(config,4)
@@ -64,7 +68,8 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
   const slots = roster(config), level = skill(config.difficulty), score = [0,0], events = new Events(), audio: TennisEvent[] = []
   const players: Athlete[] = slots.map((slot,i)=>({x:i<2 ? -1.65 : 1.65,z:sideSign(slot.side)*(i<2 ? 5 : 2.5),
     y:0,vx:0,vz:0,vy:0,crouch:0,loading:0,landing:0,footstep:0,hands:volleyballHands('ready',0),
-    expected:'ready',timeline:new PoseTimeline(),hand:'right',lastSample:-Infinity,takeoff:-Infinity,role:'waiting',liftHeld:false,strokeHeld:false,usedStroke:false,repeatReported:false,surfaceActive:false,missedJumps:0,jumpPeak:0,duplicates:0}))
+    expected:'ready',timeline:new PoseTimeline(),hand:'right',lastSample:-Infinity,takeoff:-Infinity,role:'waiting',liftHeld:false,strokeHeld:false,usedStroke:false,repeatReported:false,surfaceActive:false,missedJumps:0,jumpPeak:0,duplicates:0,
+    windup:false,phoneVelocity:new Vector3()}))
   const target = config.volleyballPoints ?? (config.mode==='training' ? 5 : 15)
   const ball = makeBall(), probe = makeBall(), from = new Vector3(), movement=new Vector3()
   const turn = new Quaternion(), up=new Vector3(0,1,0)
@@ -91,7 +96,8 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
     out=undefined; pointWinner=undefined; defending=opposite(served)
     players.forEach((p,i)=>{
       Object.assign(p,{x:(i<2?-1:1)*1.75,z:sideSign(slots[i].side)*(i===server ? depth+.45 : i<2 ? 5.05 : 2.75),
-        y:0,vx:0,vz:0,vy:0,loading:0,landing:0,crouch:0,expected:'ready',role:'waiting',plan:undefined,jumpIntent:undefined,attackJump:false,previous:undefined,previousKind:undefined,previousNormal:undefined,surface:undefined,surfaceActive:false,takeoff:-Infinity})
+        y:0,vx:0,vz:0,vy:0,loading:0,landing:0,crouch:0,expected:'ready',role:'waiting',plan:undefined,jumpIntent:undefined,attackJump:false,previous:undefined,previousKind:undefined,previousNormal:undefined,surface:undefined,surfaceActive:false,takeoff:-Infinity,
+        serveJumpAt:undefined,jumpKind:undefined,offenseContact:undefined,windup:false})
     })
     const p=players[server], side=sideSign(served)
     ball.position.set(p.x+side*(p.hand==='right'?.18:-.18),1.05,p.z-side*.47)
@@ -100,6 +106,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
   }
   function point(side:Side, reason:ReturnType<typeof words>, position?:Vector3) {
     if (phase==='point'||phase==='finished') return
+    for (const p of players) p.serveJumpAt=undefined
     pointWinner=side; score[side]++; started=clock; phase='point'; prediction=undefined; attackPrediction=undefined; flutter=0
     out=position ? {kind:'out',at:{x:position.x,y:0,z:position.z}} : undefined
     notice=words(reason.es+' · '+sideName(slots,side),reason.en+' · '+sideName(slots,side))
@@ -130,12 +137,13 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
 
   function forecast(kind:VolleyballHit, side:Side): Intercept|undefined {
     const sign=sideSign(side)
-    const desired=kind==='receive' ? 1.06 : kind==='set' ? 1.86 : 2.92
+    const attackReach=volleyballBody.contactHeight+volleyballTuning.jumpHeight.attack
+    const desired=kind==='receive' ? 1.06 : kind==='set' ? 1.86 : attackReach-.44
     let best:Intercept|undefined, error=Infinity
     for (let k=0;k<flightLength;k++) {
       const {at,vy}=flight[k], time=(k+1)/30
       if (at.z*sign<.14 || vy>1.3) continue
-      if (at.y<.34 || at.y>(kind==='spike' ? 3.60 : kind==='set' ? 2.27 : 1.74)) continue
+      if (at.y<.34 || at.y>(kind==='spike' ? attackReach+radius : kind==='set' ? 2.27 : 1.74)) continue
       const deviation=Math.abs(at.y-desired)+time*.080
       if (deviation<error) { error=deviation; best={time,at} }
     }
@@ -180,28 +188,32 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
 
   function jump(p:Athlete,kind:VolleyballJump) {
     if (p.y>0 || p.loading>0 || p.landing>0 || clock-p.takeoff<.34) return false
-    p.loading=.145; p.takeoff=clock; p.jumpKind=kind; p.jumpPeak=0
+    p.loading=jumpLoad; p.takeoff=clock; p.jumpKind=kind; p.jumpPeak=0
     p.attackJump=kind==='attack'
+    p.windup=p.attackJump||kind==='serve'; p.offenseContact=undefined
     return true
   }
   function plan(i:number,kind:VolleyballHit,power:number,aim:number,spin:number,lead:number,
-    motion=false,placement?:Vector3) {
+    motion=false,placement?:Vector3,pitch?:number) {
     const p=players[i]
     if (p.plan && clock<p.plan.until) return
     p.plan={ kind,power:clamp(power),aim:clamp(aim,-1,1),spin:clamp(spin,-1,1),
-      since:clock,hitAt:clock+lead,until:clock+lead+(motion ? kind==='block'?.66:kind==='receive'?volleyballTuning.receptionWindow:.15 : .24),motion,placement }
-    if (slots[i].human<0 && (kind==='spike'||kind==='block'||kind==='jumpServe')) jump(p,jumpForHit[kind])
+      since:clock,hitAt:clock+lead,until:clock+lead+(motion ? kind==='block'?.66:kind==='receive'?volleyballTuning.receptionWindow:.15 : .24),motion,placement,pitch }
+    if (slots[i].human<0 && (kind==='spike'||kind==='block')) jump(p,jumpForHit[kind])
     if (kind!=='block') effect('swing',3+power*7,ball.position)
   }
   function toss(i:number,kind:VolleyballHit,action?:Action,motion=false) {
     const p=players[i], sign=sideSign(slots[i].side)
-    const lead=kind==='underhand' ? .21 : kind==='jumpServe' ? .52 : .39
+    const lead=kind==='underhand' ? .21 : kind==='jumpServe' ? jumpServeStrike : .39
     if (action) plan(i,kind,action.power,action.aim,action.spin,motion?.015:lead,motion)
     const hand=p.hand==='right'?-1:1
     ball.position.set(p.x-sign*hand*.18,kind==='jumpServe' ? 1.46 : kind==='underhand' ? 1.05 : 1.67,p.z-sign*.47)
-    ball.velocity.set(0,kind==='jumpServe' ? 5.85 : kind==='underhand' ? .72 : 2.12,0)
+    ball.velocity.set(0,kind==='jumpServe' ? 6.62 : kind==='underhand' ? .72 : 2.12,0)
     ball.spin.setScalar(0); last=i; started=clock; phase='toss'
-    pendingJumpServe=kind==='jumpServe' && motion
+    pendingJumpServe=kind==='jumpServe'
+    if (pendingJumpServe) {
+      p.serveJumpAt=clock+serveRunUp; p.windup=true; p.offenseContact=undefined
+    }
     audio.push({kind:'live'})
   }
 
@@ -225,9 +237,11 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
 
     ball.position.copy(centerAt)
     const speed=ball.velocity.length()
-    strikeVolleyball(ball,kind,surface)
+    const power=strikeVolleyball(ball,kind,surface)
+    if (isVolleyAttack(kind)) players[i].offenseContact=clock
     flutter=kind==='float' || (kind==='jumpServe' && ball.spin.length()<3) ? dtFixed : 0
-    impact={kind,player:i,at:xyz(pointAt),normal:xyz(surface.normal),outgoing:xyz(probeFrom.copy(ball.velocity).multiplyScalar(ballSpeed))}
+    impact={kind,player:i,at:xyz(pointAt),normal:xyz(surface.normal),outgoing:xyz(probeFrom.copy(ball.velocity).multiplyScalar(ballSpeed)),
+      rawSpeed:power.raw*ballSpeed,limitedSpeed:power.limited*ballSpeed}
     notice=label[kind]; phase='rally'; atContact=clock; pendingJumpServe=false
     attacking=side; last=i; nextForecast=0
     effect(kind==='receive' ? 'forearms' : kind==='set' ? 'fingertips' : blocking ? 'block' : 'volleyHit',
@@ -246,15 +260,20 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
     }
     if (phase!=='rally') return
     if (p.expected==='block') {
-      const preparation = attacking===defending && touches>0 && side!==attacking ? prediction : undefined
-      const t=preparation ? preparation.time+.15 : (sideSign(side)*.28-ball.position.z)/(ball.velocity.z*ballSpeed||.00001)
+      if (p.y>0 || p.loading>0 || p.landing>0 || side===attacking) return
+      // Wait until the attacker commits, not the previous pass that sets them up.
+      const opponent=players[receiver]
+      const preparation=attacking===defending && opponent.attackJump ? attackPrediction : undefined
+      const t=preparation ? preparation.time+Math.abs(preparation.at.z)/16 :
+        impact && !isServe(impact.kind) && ball.velocity.z*sideSign(side)>0
+          ? (sideSign(side)*.28-ball.position.z)/(ball.velocity.z*ballSpeed) : -1
       if (t>.07 && t<.66 && (preparation || ball.position.y+ball.velocity.y*t*ballSpeed-gravity*(t*ballSpeed)**2*.5>net-.12-.18*(1-level)))
         plan(i,'block',.42+level*.18,0,0,Math.max(.23,t))
       return
     }
     if (i!==receiver || !prediction || p.expected==='ready' || (headingOut && attacking!==side)) return
     let kind=cue()
-    const lead=prediction.time, minimum=kind==='spike' ? .44 : .15
+    const lead=prediction.time, minimum=kind==='spike' ? .49 : .15
     if (lead>minimum+.13 || lead<.025) return
     if (kind==='spike' && (lead<.21 || (score[0]+score[1])%5===3)) kind='tip'
     const gap=players[opposite(side)].x+players[opposite(side)+2].x
@@ -268,12 +287,19 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
     const time=kind==='set'?1.19:1.04
     const placement=attack ? undefined : new Vector3((mate.x*.77-prediction.at.x)/time+error*4,
       (kind==='set'?6.45:4.2)+error*3-late*.9,(sign*setDepth-prediction.at.z)/time+error*5)
+    const pitch=kind==='spike'
+      ? clamp((net+radius+.28-prediction.at.y)/Math.max(1.05,Math.abs(prediction.at.z))*.72-.065,-.36,.19)+error*.36
+      : undefined
     plan(i,kind,kind==='spike' ? .60+level*.24 : .50+error*.2,clamp(aiming,-.97,.97),
-      kind==='spike' ? .38+error*.23 : .04,Math.max(.035,lead+error*.16+late),false,placement)
+      kind==='spike' ? .44+error*.49 : .04,Math.max(.035,lead+error*.16+late),false,placement,pitch)
   }
 
   function move(i:number,dt:number) {
     const p=players[i], slot=slots[i], sign=sideSign(slot.side)
+    if (p.serveJumpAt!==undefined && clock>=p.serveJumpAt) {
+      p.serveJumpAt=undefined
+      jump(p,'serve')
+    }
     const active=phase==='rally' && i===receiver && defending===slot.side
     const opponentApproach=defending!==slot.side && attacking===defending && touches>0 ? prediction : undefined
     const nearNet = impact && !isServe(impact.kind) && Math.abs(ball.position.z)<3.4 && ball.position.y>net-.14 && ball.velocity.z*sign>0
@@ -289,11 +315,12 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
       x=p.x; z=p.z
     } else if (active && prediction) {
       const at=(p.attackJump ? attackPrediction : undefined)?.at ?? prediction.at
-      const kind=p.plan?.kind ?? cue(), hands=volleyballPlatform(kind,p.hands,p.hand)
+      const kind=p.plan?.kind ?? (p.attackJump?'spike':cue()), hands=volleyballPlatform(kind,p.hands,p.hand)
       const offset=hands.a.clone().lerp(hands.b,.5)
+      const attackApproach=(p.attackJump || slots[i].human<0 && isVolleyAttack(kind)) ? radius*.92 : 0
       const blend=kind==='receive' && slots[i].human>=0 ? .92 : kind==='spike' ? .67 : .52
       x=at.x + sign*offset.x*blend
-      z=sign*clamp(at.z*sign+Math.max(.25,offset.z),.43,depth+4.0)
+      z=sign*clamp(at.z*sign+Math.max(p.attackJump&&p.windup?.38:.25,offset.z)+attackApproach,.43,depth+4.0)
     } else if (block) {
       x=clamp(blockAim,-width,width); z=sign*.46
     } else if (phase==='rally' && prediction && defending===slot.side) {
@@ -319,7 +346,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
     p.z=sign*Math.max(.40,(p.z+p.vz*dt)*sign)
     if (p.loading>0) {
       p.loading=Math.max(0,p.loading-dt)
-      p.crouch=.17*Math.sin((1-p.loading/.145)*Math.PI*.78)
+      p.crouch=.17*Math.sin((1-p.loading/jumpLoad)*Math.PI*.78)
       if (!p.loading) {
         p.vy=Math.sqrt(2*gravity*volleyballTuning.jumpHeight[p.jumpKind??'normal'])
         p.y=.001; effect('sandStep',3,new Vector3(p.x,0,p.z))
@@ -376,17 +403,38 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
     }
   }
 
+  function swingPhase(p:Athlete,i:number):VolleyballSwingPhase|undefined {
+    if (p.serveJumpAt!==undefined) return 'toss'
+    if (p.jumpKind!=='attack' && p.jumpKind!=='serve') return
+    if (p.loading>0) return 'takeoff'
+    if (p.landing>0) return 'landing'
+    if (p.y<=0) return
+    if (p.offenseContact!==undefined) return clock-p.offenseContact<.11?'contact':'followThrough'
+    if (p.plan && isVolleyAttack(p.plan.kind) && (p.plan.motion||clock>=p.plan.hitAt-.12)) return 'forward'
+    if (p.attackJump || pendingJumpServe && i===server) return 'preparation'
+  }
+
   function pose(i:number,dt:number) {
     const p=players[i], sample=p.timeline.sample(inputTime,false)
     const side=sideSign(slots[i].side)
     const gesture=sample && volleyballGesture(sample)
+    if (!sample && p.phoneReach) { p.phoneReach=undefined; p.phoneVelocity.setScalar(0) }
+    const jumpServe=phase==='toss' && pendingJumpServe && i===server
+    const airborneAttack=jumpServe || phase==='rally'&&p.attackJump
     if (p.plan && (clock>p.plan.until || p.plan.motion && p.plan.kind!=='block' && !sample)) {
       if (p.plan.input) note(p,p.plan.input,p.plan.kind,'rejected',sample?'noContact':'stale')
       p.plan=undefined
     }
     if (sample && gesture && sample.time>p.lastSample && slots[i].human>=0) {
+      if (sample.displacement) {
+        const reach=new Vector3().copy(sample.displacement)
+        const elapsed=(sample.time-p.lastSample)/1000
+        if (p.phoneReach && elapsed>0 && elapsed<.08)
+          p.phoneVelocity.lerp(movement.subVectors(reach,p.phoneReach).divideScalar(elapsed),1-Math.exp(-45*elapsed))
+        p.phoneReach=reach
+      }
       p.lastSample=sample.time; p.hand=sample.hand
-      const play=phase==='rally', serving=(phase==='serve'||phase==='toss')&&i===server
+      const play=phase==='rally', serving=phase==='serve'&&i===server
       const liftEdge=gesture.lift && !p.liftHeld
       if (gesture.lift) p.liftHeld=true
       else if (gesture.acceleration.y<2.8) p.liftHeld=false
@@ -396,10 +444,13 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
       } else p.quietSince=undefined
 
       const active=p.plan
+      const preparing=gesture.windup || p.phoneVelocity.z<-.065
+      const advance=gesture.forwardStrike && !preparing
       if (active?.motion && active.kind!=='block') {
         const effort=(input:Gesture)=>input.angular+input.linear*.25
-        if (!active.pulse || effort(gesture)>effort(active.pulse)) active.pulse=gesture
-        if (play && gesture.attack && (active.kind==='receive'||active.kind==='set'||active.kind==='tip')) {
+        if (airborneAttack && isVolleyAttack(active.kind) && preparing) p.plan=undefined
+        else if ((!airborneAttack || advance) && (!active.pulse || effort(gesture)>effort(active.pulse))) active.pulse=gesture
+        if (play && !airborneAttack && gesture.attack && (active.kind==='receive'||active.kind==='set'||active.kind==='tip')) {
           const attack=volleyballIntent(gesture,ball.position.y-p.y)
           if (attack!==active.kind) {
             active.kind=attack; active.input='attack'; active.until=clock+.17
@@ -407,7 +458,26 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
           }
         }
       }
-      if (liftEdge && play && !p.usedStroke && !p.attackJump && p.role!=='block') {
+      if (airborneAttack) {
+        if (preparing) {
+          p.windup=true
+          if (!p.usedStroke) {
+            p.strokeHeld=false
+            note(p,'attack',jumpServe?'jumpServe':'spike','rejected','preparation')
+          }
+        } else if (advance && !p.plan && !p.strokeHeld && !p.usedStroke) {
+          const kind=jumpServe ? 'jumpServe' : gesture.angular+gesture.linear*.25>6.1 ? 'spike' : 'tip'
+          if (p.y<(jumpServe?.47:.17) || jumpServe && clock-started<earliestJumpServe)
+            note(p,'attack',kind,'rejected','early')
+          else {
+            p.windup=false; p.strokeHeld=true
+            measuredPlan(i,kind,'attack',gesture)
+            note(p,'attack',kind,'accepted','forward')
+          }
+        } else if (!p.plan && !p.usedStroke && gesture.push) {
+          note(p,'attack',jumpServe?'jumpServe':'spike','rejected','notForward')
+        }
+      } else if (liftEdge && play && !p.usedStroke && p.role!=='block') {
         const kind=p.role==='receive' ? 'receive' : volleyballIntent(gesture,ball.position.y-p.y)
         if (p.plan?.motion && p.role==='receive') {
           p.plan.kind=kind; p.plan.input='lift'; p.plan.until=p.plan.since+volleyballTuning.receptionWindow
@@ -417,49 +487,37 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
           measuredPlan(i,kind,'lift',gesture)
         if (p.plan?.input==='lift') p.strokeHeld=true
       } else if (!p.strokeHeld && !p.plan) {
-        if (phase==='serve' && serving && gesture.forward && !gesture.lift) {
+        if (serving && gesture.forward && !gesture.lift && p.phoneVelocity.z>-.065) {
           p.strokeHeld=true
           toss(i,'underhand',{kind:'underhand',power:0,aim:0,spin:0},true)
-          if (p.plan) {
-            const strike=p.plan as Plan
-            strike.input='forward'; strike.pulse=gesture; note(p,'forward','underhand','accepted')
+          const strike=p.plan as Plan|undefined
+          if (strike) {
+            strike.input='forward'; strike.pulse=gesture
+            note(p,'forward','underhand','accepted')
           }
-        } else if (serving && pendingJumpServe && gesture.attack) {
-          p.strokeHeld=true
-          measuredPlan(i,'jumpServe','attack',gesture)
-          if (p.plan && p.y<.10 && p.loading>0) {
-            const strike=p.plan as Plan
-            strike.soonest=clock+p.loading+.035; strike.until=strike.soonest+.15
-          }
-        } else if (play && p.expected!=='block' && gesture.push && !gesture.lift &&
-          (!p.attackJump || gesture.attack)) {
+        } else if (play && p.expected!=='block' && gesture.push && !gesture.lift) {
           p.strokeHeld=true
           const input=gesture.attack?'attack':'push'
           const kind=volleyballIntent(gesture,ball.position.y-p.y)
-          if (i===receiver || ball.position.distanceTo(movement.set(p.x,1.5+p.y,p.z))<2.1) {
+          if (i===receiver || ball.position.distanceTo(movement.set(p.x,1.5+p.y,p.z))<2.1)
             measuredPlan(i,kind,input,gesture)
-            if (p.plan && gesture.attack && p.loading>0) {
-              const strike=p.plan as Plan
-              strike.soonest=clock+p.loading+.035; strike.until=strike.soonest+.17
-            }
-          } else note(p,input,kind,'rejected','outOfReach')
+          else note(p,input,kind,'rejected','outOfReach')
         }
       }
     }
     const strike=p.plan
-    let kind=strike?.kind ?? (p.attackJump?'spike':p.expected)
-    if (!strike && gesture && kind!=='block') {
-      if (phase==='toss' && pendingJumpServe && i===server) kind='jumpServe'
-      else if (phase==='rally' && i===receiver && !p.attackJump) kind=gesture.normal.z>.63 && ball.position.y-p.y>1.47
-        ? 'spike' : ball.position.y-p.y>1.52 ? 'set' : 'receive'
-    }
-    let swing=0
+    const followingServe=p.jumpKind==='serve' && p.offenseContact!==undefined && p.y>0
+    let kind=strike?.kind ?? (jumpServe||followingServe?'jumpServe':p.attackJump?'spike':p.expected)
+    if (!strike && gesture && kind!=='block' && phase==='rally' && i===receiver && !airborneAttack && !followingServe)
+      kind=gesture.normal.z>.63 && ball.position.y-p.y>1.47 ? 'spike' : ball.position.y-p.y>1.52 ? 'set' : 'receive'
+    let swing=airborneAttack && p.windup && (!strike||strike.motion) ? -.43 : 0
     if (strike && !strike.motion) {
       const progress=(clock-strike.hitAt)/Math.max(.12,strike.hitAt-strike.since)
       swing=.18*Math.sin(clamp(progress+.73,0,1.6)*Math.PI)-.11*Math.max(0,-progress)
     }
+    const reach=kind==='receive'?1.02:isVolleyAttack(kind)?volleyballBody.contactHeight:1.82
     const adjustment=prediction && i===receiver && kind!=='block'
-      ? clamp((prediction.at.y-(p.y+(kind==='receive'?1.02:1.82)))*.43,-.24,kind==='receive'?.22:.15) : 0
+      ? clamp((prediction.at.y-p.y-reach)*.43,isVolleyAttack(kind)?-.37:-.24,kind==='receive'?.22:.15) : 0
     // Real motion drives the wrists between contact windows as well as during them.
     p.hands=volleyballHands(kind,p.crouch,sample??undefined,swing,adjustment,p.hands,1-Math.exp(-(sample?48:31)*dt))
     p.surfaceActive=false
@@ -482,9 +540,8 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
       return
     }
     if ((phase!=='rally' && (phase!=='toss' || i!==server)) || clock-atContact<.075) return
-    if (strike.soonest!==undefined && clock<strike.soonest) return
     if (kind==='block' && (p.y<.14 || p.loading>0)) return
-    if (kind==='jumpServe' && p.y<.57) return
+    if (kind==='jumpServe' && (p.y<.47 || clock-started<earliestJumpServe)) return
     if (!strike.motion && clock<strike.hitAt-(kind==='block'?.095:.12)) return
     if (phase==='toss' && clock-started<(kind==='underhand'?.02:.17)) return
     if (phase==='rally' && kind==='block' && [current.a,current.b].some(hand=>Math.abs(hand.z)<.073 && Math.abs(hand.x)<width && hand.y>net-.15 && hand.y<net+.028)) {
@@ -495,6 +552,9 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
     p.surfaceActive=true
     const hit=sweepPlatform(from,ball.position,previous??current,current)
     if (!hit) return
+    // A palm brushing the top may travel almost parallel to the ball. A
+    // descending ball meeting a rising hand behind its wrist is still preparation.
+    if (airborneAttack && strike.motion && hit.radial.z*side>.055) return
     const at=from.clone().lerp(ball.position,hit.t)
     const velocity=hit.carry.divideScalar(dt)
     if (strike.motion && gesture && normal && previousNormal) normal.lerp(previousNormal,1-hit.t).normalize()
@@ -503,8 +563,8 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
     const retained=pulse && gesture ? clamp(1-(clock-strike.since)/pulseWindow)*.72 : 0
     const surface=strike.motion && gesture && normal
       ? measuredVolleySurface(strike.kind,normal,gesture.acceleration.lerp(pulse?.acceleration??gesture.acceleration,retained).applyQuaternion(turn),
-        gesture.omega.lerp(pulse?.omega??gesture.omega,retained).applyQuaternion(turn),velocity,hit.radial)
-      : virtualVolleySurface(strike.kind,strike.power,strike.aim,strike.spin,side,hit.radial,velocity,strike.placement)
+        gesture.omega.lerp(pulse?.omega??gesture.omega,retained).applyQuaternion(turn),velocity,hit.radial,hit.lever)
+      : virtualVolleySurface(strike.kind,strike.power,strike.aim,strike.spin,side,hit.radial,velocity,strike.placement,strike.pitch)
     if (contact(i,strike.kind,surface,hit.point,at)) {
       if (strike.motion && strike.kind!=='block') p.usedStroke=true
       p.plan=undefined; p.surfaceActive=false
@@ -603,7 +663,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
         p.previous=undefined; p.previousNormal=undefined; p.lastSample=-Infinity
         // A transport gap invalidates the sweep and pending input, not a held gesture.
         // Only a new quiet sample can rearm a stroke.
-        p.quietSince=undefined
+        p.quietSince=undefined; p.phoneReach=undefined; p.phoneVelocity.setScalar(0)
         if (p.plan?.motion && p.plan.kind!=='block') p.plan=undefined
       }
     },
@@ -612,9 +672,9 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
       const p=players[i]
       if (!p || slots[i].human!==index || phase==='point' || phase==='finished') return
       if (a.kind==='jump') {
-        if (p.jumpIntent!==undefined || p.loading>0 || p.y>0) return
+        if (p.jumpIntent!==undefined || p.serveJumpAt!==undefined || p.loading>0 || p.y>0) return
         const pressedAt=Math.round(clock*1000)
-        if (phase==='serve' && i===server && jump(p,'serve')) {
+        if (phase==='serve' && i===server && p.landing===0) {
           p.jumpPress={pressedAt,kind:'serve',result:'accepted'}
           toss(i,'jumpServe',undefined,true)
         } else if (phase==='rally') {
@@ -631,7 +691,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
         const kind=contacts.find(k=>k===a.kind && k!=='jumpServe' && isServe(k)) ?? (Math.abs(a.spin)>.42?'overhand':'underhand')
         toss(i,kind,a)
       } else if (phase==='toss' && pendingJumpServe && i===server && a.kind==='spike') {
-        plan(i,'jumpServe',a.power,a.aim,a.spin,Math.max(0,.52-(clock-started)))
+        plan(i,'jumpServe',a.power,a.aim,a.spin,Math.max(0,jumpServeStrike-(clock-started)))
       } else if (phase==='rally' && i===receiver && a.kind!=='block') {
         const kind=contacts.find(k=>k===a.kind&&!isServe(k)) ?? cue()
         plan(i,kind,a.power,a.aim,a.spin,.12)
@@ -660,10 +720,15 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
           velocity:xyz(probeFrom.copy(ball.velocity).multiplyScalar(ballSpeed)),spin:xyz(probeFrom.copy(ball.spin).multiplyScalar(ballSpeed)),
           magnus:xyz(magnusAcceleration(ball,beachBall,probeFrom).multiplyScalar(ballSpeed**2)),
           trajectory:diagnostics && phase==='rally' ? flight.slice(0,flightLength).filter((_,i)=>i%3===0).map(f=>xyz(f.at)) : [],
-          diagnostics:players.flatMap((p,player)=>slots[player].human<0?[]:[{
-            player,role:p.role,state:p.loading>0?'loading':p.y>0?'airborne':p.landing>0?'landing':'ground',
+          diagnostics:players.flatMap((p,player)=>slots[player].human<0&&!diagnostics?[]:[{
+            player,human:slots[player].human>=0,role:p.role,state:p.loading>0?'loading':p.y>0?'airborne':p.landing>0?'landing':'ground',
             gesture:p.gesture,jump:p.jumpPress,jumpPeak:p.jumpPeak,
             handAboveNet:p.y+Math.max(p.hands[0].center.y,p.hands[1].center.y)-net,
+            swingPhase:swingPhase(p,player),phoneSpeed:p.phoneVelocity.length(),
+            shoulders:diagnostics ? [p.hands[0],p.hands[1]].map(hand=>
+              xyz(new Vector3().copy(hand.shoulder).applyAxisAngle(up,slots[player].side===0?Math.PI:0)
+                .add(new Vector3(p.x,p.y,p.z)))) as VolleyballDiagnostic['shoulders'] : undefined,
+            maxHandReach:volleyballBody.maxPalmReach,
             missedJumps:p.missedJumps,duplicates:p.duplicates,
             surface:p.surface&&{a:xyz(p.surface.a),b:xyz(p.surface.b),radius:p.surface.radius,gap:platformGap(ball.position,p.surface),active:p.surfaceActive},
           }])},

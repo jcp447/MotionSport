@@ -4,12 +4,12 @@ import { createGame, volleyballSetWon, volleyballTouch } from '../src/games/voll
 import { beachCourt, beachStands, volleyballSlot, volleyballTuning } from '../src/core/volleyball'
 import type { GameConfig, GameEngine } from '../src/core/types'
 import type { MotionPose } from '../src/motion/types'
-import type { VolleyballHit } from '../src/core/volleyball'
+import type { VolleyballFrame, VolleyballHit } from '../src/core/volleyball'
 import { flatPhone, stringsToPhone } from '../src/motion/grip'
 import { tennisNetOffset } from '../src/render/tennisAppearance'
 import { magnusAcceleration, makeBall } from '../src/games/ballPhysics'
-import { beachBall, bounceVolleyball, flyVolleyball, measuredVolleySurface, reboundVolleyballNet, strikeVolleyball, sweepPlatform, volleyballNet } from '../src/games/volleyballPhysics'
-import { volleyballGesture, volleyballHands, volleyballIntent } from '../src/motion/volleyballHands'
+import { beachBall, bounceVolleyball, flyVolleyball, measuredVolleySurface, reboundVolleyballNet, strikeVolleyball, sweepPlatform, virtualVolleySurface, volleyballNet, volleyballPower } from '../src/games/volleyballPhysics'
+import { volleyballBody, volleyballGesture, volleyballHands, volleyballIntent } from '../src/motion/volleyballHands'
 import { cameraShot } from '../src/render/camera'
 import { usesSplitVolleyball } from '../src/render/courtViewports'
 
@@ -101,15 +101,19 @@ it.each(['right','left'] as const)('shows deliberate screen orientation at rest 
 
 function jumpServe(swingAt:number,open:number) {
   const game=createGame(config)
-  let highest=0
+  let highest=0, prepared=false, backswing=0
+  const phases=new Set<string>()
   for(let n=0;n<490;n++){
     const device=flatPhone.clone(), accel=new Vector3(), gyro=new Vector3()
-    if(n>=35&&n<62) accel.y=13
+    if(n>=72&&n<138) {
+      device.slerp(new Quaternion(0,0,1,0),.9)
+      accel.set(0,n<100?8:13,n<100?-9:4); gyro.x=-8
+    }
     if(n>=swingAt-12){
       const facing=new Quaternion(0,0,1,0).premultiply(new Quaternion().setFromAxisAngle(axis,-open))
       device.slerp(facing,Math.min(1,(n-(swingAt-12))/10))
     }
-    if(n>=swingAt&&n<swingAt+9){accel.set(0,-6,25);gyro.x=-7}
+    if(n>=swingAt&&n<swingAt+12){accel.set(0,-5,25);gyro.x=-7}
     if(n%2===0) game.track!(0,phonePose(device,n*1000/120,accel,gyro),n*1000/120)
     if(n===55) {
       expect(game.frame().volleyball?.inPlay).toBe(false)
@@ -118,17 +122,28 @@ function jumpServe(swingAt:number,open:number) {
       expect(game.frame().volleyball?.diagnostics[0].jump).toMatchObject({kind:'serve',result:'accepted'})
     }
     game.step(1/120,n*1000/120)
-    highest=Math.max(highest,game.frame().entities[1].y)
+    const frame=game.frame(), row=frame.volleyball!.diagnostics[0]
+    highest=Math.max(highest,frame.entities[1].y)
+    if (row.swingPhase) phases.add(row.swingPhase)
+    if (n>=72&&n<swingAt) {
+      expect(frame.volleyball?.impact).toBeUndefined()
+      expect(row.surface?.active).not.toBe(true)
+      prepared ||= row.gesture?.reason==='preparation'
+      backswing=Math.min(backswing,frame.entities[1].hands![0].wrist.z)
+    }
   }
-  return {game,highest}
+  return {game,highest,prepared,backswing,phases}
 }
 
-it('waits for the jump button on serve and penalizes a late or missing strike',()=>{
-  const good=jumpServe(115,.28), late=jumpServe(180,.28), noSwing=jumpServe(1000,0)
+it('allows a full preparation on the toss and requires deliberate forward contact during the jump',()=>{
+  const good=jumpServe(160,.10), late=jumpServe(222,.28), noSwing=jumpServe(1000,0)
+  expect(good.prepared).toBe(true)
+  expect(good.backswing).toBeLessThan(-.10)
+  expect([...good.phases]).toEqual(['toss','takeoff','preparation','forward','contact','followThrough','landing'])
   expect(good.highest).toBeGreaterThan(.8)
   expect(good.game.frame().entities[1].y).toBe(0)
   expect(good.game.frame().volleyball?.impact?.kind).toBe('jumpServe')
-  expect(good.game.frame().volleyball?.impact?.at.y).toBeGreaterThan(2.5)
+  expect(good.game.frame().volleyball?.impact?.at.y).toBeGreaterThan(3.05)
   expect(good.game.frame().scores.map(s=>s.value)).toEqual(['1','0'])
   for(const missed of [late,noSwing]){
     expect(missed.game.frame().volleyball?.impact).toBeUndefined()
@@ -171,26 +186,30 @@ it.each(['attack','block'] as const)('jumps only on the button in %s context',mo
   game.act(0,{kind:'overhand',power:.6,aim:0,spin:0})
   let prev=0, fired=-Infinity, receiver=-1, hits=0, setting=false
   let takeoff=Infinity, jumpPlayer=-1, swing=Infinity, accepted=false, airborne=0, spikeHeight=0, handAboveNet=0
+  let woundUpInAir=false, spike:VolleyballFrame['impact']
   for(let n=0;n<640;n++){
     const frame=game.frame(), volley=frame.volleyball!, ball=frame.entities[0]
     if(frame.event&&frame.event.id!==prev){
       prev=frame.event.id
       if(frame.event.kind==='hit'&&volley.impact!.player%2===1){
         hits++
-        if(volley.impact!.kind==='spike') spikeHeight=frame.entities[1+volley.impact!.player].y
+        if(volley.impact!.kind==='spike') {
+          spike=volley.impact
+          spikeHeight=frame.entities[1+spike!.player].y
+        }
       }
     }
     if(volley.inPlay&&frame.activePlayer%2===1&&volley.velocity.y<0){
-      if(receiver===-1&&ball.y<1.50){fired=n;receiver=frame.activePlayer}
-      else if(hits===1&&!setting&&receiver!==frame.activePlayer&&n>fired+43&&ball.y<2.10){
-        game.act(frame.activePlayer,{kind:'set',power:.26,aim:0,spin:0}); setting=true
+      if(receiver===-1&&ball.y<(mode==='attack'?1.48:1.42)){fired=n;receiver=frame.activePlayer}
+      else if(hits===1&&!setting&&receiver!==frame.activePlayer&&n>fired+43&&ball.y<(mode==='attack'?2.10:1.90)){
+        game.act(frame.activePlayer,{kind:'set',power:mode==='attack'?.34:.27,aim:0,spin:mode==='attack'?-.70:0}); setting=true
       }
     }
     if(jumpPlayer===-1&&hits>=1){
       const row=mode==='block'
         ? volley.diagnostics.find(d=>d.player%2===0&&d.role==='block'&&Math.abs(frame.entities[d.player+1].z)<2.05)
         : volley.diagnostics.find(d=>d.player%2===1&&d.role==='attack'&&hits===2&&Math.abs(frame.entities[d.player+1].z)<3.15)
-      if(row&&(mode==='block'||ball.y>2.23&&volley.velocity.y<3)){takeoff=n;jumpPlayer=row.player}
+      if(row&&(mode==='block'||ball.y>2.25&&volley.velocity.y<3)){takeoff=n;jumpPlayer=row.player}
     }
     if(jumpPlayer!==-1){
       const row=volley.diagnostics[jumpPlayer], y=frame.entities[jumpPlayer+1].y
@@ -203,18 +222,22 @@ it.each(['attack','block'] as const)('jumps only on the button in %s context',mo
       accepted ||= row.jump?.result==='accepted' && row.jump.kind===mode
       airborne=Math.max(airborne,y)
       handAboveNet=Math.max(handAboveNet,row.handAboveNet)
-      if(mode==='attack'&&hits===2&&swing===Infinity&&y>.60&&volley.velocity.y<1.6&&ball.y<3.41) swing=n
+      if(mode==='attack'&&y>.1&&n<swing&&row.gesture?.reason==='preparation') {
+        expect(row.surface?.active).not.toBe(true)
+        woundUpInAir=true
+      }
+      if(mode==='attack'&&hits===2&&swing===Infinity&&y>1.27&&volley.velocity.y<1.6&&ball.y<3.78) swing=n
     }
     const time=n*1000/120
     for(let i=0;i<4;i++) if(n%2===0){
-      const up=i===jumpPlayer&&n>=takeoff&&n<takeoff+9
+      const up=i===jumpPlayer&&n>=takeoff&&n<takeoff+(mode==='attack'?33:14)
       const hit=i===jumpPlayer&&n>=swing&&n<swing+15
       const push=i===receiver&&n<fired+15
       const attack=i===jumpPlayer && n>=swing
-      const phone=attack?new Quaternion(0,0,1,0).premultiply(new Quaternion().setFromAxisAngle(axis,-.23)):flatPhone.clone()
+      const phone=attack?new Quaternion(0,0,1,0).premultiply(new Quaternion().setFromAxisAngle(axis,.13)):flatPhone.clone()
       if(i%2!==0&&!up&&!attack&&(i!==jumpPlayer||n<takeoff)) phone.premultiply(new Quaternion().setFromAxisAngle(axis,setting?.61:.50))
-      const accel=hit?new Vector3(0,-6,26):up?new Vector3(0,8,0):push?new Vector3(0,8,10):new Vector3()
-      const gyro=hit?new Vector3(0,0,-12):push?new Vector3(0,0,-4.2):new Vector3()
+      const accel=hit?new Vector3(0,-6,18):up?new Vector3(0,8,-4):push?new Vector3(0,8,mode==='attack'?8:6):new Vector3()
+      const gyro=hit?new Vector3(0,0,-12):push?new Vector3(0,0,-(mode==='attack'?8:6)*.42):new Vector3()
       game.track!(i,phonePose(phone,time,accel,gyro),time)
     }
     game.step(1/120,time)
@@ -222,7 +245,14 @@ it.each(['attack','block'] as const)('jumps only on the button in %s context',mo
   expect(accepted).toBe(true)
   expect(airborne).toBeCloseTo(volleyballTuning.jumpHeight[mode],2)
   expect(handAboveNet).toBeGreaterThan(mode==='attack'?.85:.55)
-  if(mode==='attack') expect(spikeHeight).toBeGreaterThan(.60)
+  if(mode==='attack') {
+    expect(woundUpInAir).toBe(true)
+    expect(spikeHeight).toBeGreaterThan(1.20)
+    expect(spike?.at.y).toBeGreaterThan(beachCourt.net+.85)
+    expect(spike?.outgoing.y).toBeLessThan(0)
+    expect(spike?.outgoing.z).toBeGreaterThan(14)
+    expect(game.frame().scores.map(s=>s.value)).toEqual(['0','1'])
+  }
 })
 
 it('retimes the entire ball arc and bounce by 0.9 without shortening its path',()=>{
@@ -264,15 +294,15 @@ it.each(['first touch','second touch','standing attack'] as const)('uses measure
       }
     }
     if(hits.length && ball.z>.36 && ball.y>beachCourt.net) crossed=true
-    const early=player===-1 && ball.y<(scenario==='first touch'?1.63:1.50)
-    const followup=hits.length===1 && player!==frame.activePlayer && n>fired+43 && ball.y<2.10
+    const early=player===-1 && ball.y<(scenario==='first touch'?1.63:1.41)
+    const followup=hits.length===1 && player!==frame.activePlayer && n>fired+43 && ball.y<2.22
     if(volley.inPlay && frame.activePlayer%2===1 && volley.velocity.y<0 && (early||followup)){
       fired=n; player=frame.activePlayer; swings++
     }
     const second=swings===2, attack=second&&scenario==='standing attack'
-    const turn=new Quaternion().setFromAxisAngle(axis,attack?-.45:second?.45:.50)
+    const turn=new Quaternion().setFromAxisAngle(axis,attack?-.42:second?.43:.50)
     const device=(attack?new Quaternion(0,0,1,0):flatPhone.clone()).premultiply(turn)
-    const power=second?(attack?23:16):scenario==='first touch'?27:7
+    const power=second?(attack?23:13):scenario==='first touch'?27:5
     const time=n*1000/120
     for (const index of [1,3]) {
       const push=index===player && n<fired+15
@@ -294,6 +324,7 @@ it('completes team receive–set–spike sequences, blocks and wins physically w
   vi.spyOn(Math,'random').mockImplementation(()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
   const game=createGame({...config,players:[]})
   const hits:string[]=[]
+  const legalSpikes=new Set<number>()
   let event=-1, firstReceive=-1, sequence=false, blockedSpike=false
   for(let i=0;i<120*220;i++){
     game.step(1/120)
@@ -303,7 +334,25 @@ it('completes team receive–set–spike sequences, blocks and wins physically w
       hits.push(hit.kind)
       if(hit.kind==='receive') firstReceive=hit.player
       if(hit.kind==='set'&&hits.at(-2)==='receive') expect(hit.player).toBe((firstReceive+2)%4)
-      if(hit.kind==='spike'&&hits.slice(-3).join('/')==='receive/set/spike') sequence=true
+      if(hit.kind==='spike') {
+        sequence ||= hits.slice(-3).join('/')==='receive/set/spike'
+        const volley=frame.volleyball!, shot=makeBall()
+        const rate=volleyballTuning.ballSpeed
+        shot.position.copy(frame.entities[0])
+        shot.velocity.copy(volley.velocity).divideScalar(rate)
+        shot.spin.copy(volley.spin).divideScalar(rate)
+        const previous=new Vector3()
+        let netContact=false
+        while (shot.position.y>beachCourt.radius && Math.abs(shot.position.z)<beachCourt.depth+1) {
+          previous.copy(shot.position)
+          flyVolleyball(shot,1/120,0,false)
+          if (volleyballNet(previous,shot.position)) { netContact=true; break }
+        }
+        const side=hit.player%2
+        if (!netContact && volley.magnus.y<0 && Math.abs(shot.position.x)<=beachCourt.width &&
+          shot.position.z*(side===0?-1:1)>0 && Math.abs(shot.position.z)<=beachCourt.depth)
+          legalSpikes.add(side)
+      }
       if(hit.kind==='block') {
         expect(hit.at.y).toBeGreaterThan(beachCourt.net-.15)
         expect(hits.slice(-2,-1)).not.toContain('underhand')
@@ -314,6 +363,7 @@ it('completes team receive–set–spike sequences, blocks and wins physically w
   }
   expect(sequence).toBe(true)
   expect(blockedSpike).toBe(true)
+  expect([...legalSpikes].sort()).toEqual([0,1])
   expect(game.frame().finished).toBe(true)
   const score=game.frame().scores.map(t=>+t.value)
   expect(Math.abs(score[0]-score[1])).toBeGreaterThanOrEqual(2)
@@ -367,7 +417,7 @@ function measured(kind:VolleyballHit, normal:Vector3, power:number, spin=0) {
   const ball=makeBall()
   ball.velocity.set(0,-4,0)
   const forward=normal.clone().normalize()
-  const surface=measuredVolleySurface(kind,forward,forward.clone().multiplyScalar(power),new Vector3(0,spin,0),new Vector3(),forward.clone())
+  const surface=measuredVolleySurface(kind,forward,forward.clone().multiplyScalar(power),new Vector3(0,spin,0),new Vector3(),forward.clone(),new Vector3(0,.08,.19))
   strikeVolleyball(ball,kind,surface)
   return ball
 }
@@ -404,7 +454,7 @@ it('selects fingers or forearms on the same input and distinguishes a soft tip f
   expect(volleyballIntent(attack(15),1.9)).toBe('spike')
   const line=measured('spike',new Vector3(0,-.18,1),38)
   const plain=measured('spike',new Vector3(.68,-.18,.74),38)
-  const cross=measured('spike',new Vector3(.68,-.18,.74),38,8)
+  const cross=measured('spike',new Vector3(.68,-.18,.74),38,12)
   const tip=measured('tip',new Vector3(0,.45,1),11)
   expect(Math.abs(line.velocity.x)).toBeLessThan(.02)
   expect(cross.velocity.x).toBeGreaterThan(8)
@@ -416,11 +466,12 @@ it('selects fingers or forearms on the same input and distinguishes a soft tip f
 it.each([-1,1])('makes a powerful brushed ball clear the net and land earlier than its flat equivalent (side %i)',sign=>{
   const getBall=(height:number)=>{
     const ball=makeBall()
-    ball.position.set(0,3.35,-sign*1.35)
-    const face=new Vector3(0,-.075,sign).normalize()
+    ball.position.set(0,3.28,-sign*1.48)
+    const face=new Vector3(0,-.10,sign).normalize()
     const radial=height===0 ? face : new Vector3(0,-height,sign).normalize()
     const acceleration=height===0 ? face.clone().multiplyScalar(33) : new Vector3(0,0,24*sign)
-    const surface=measuredVolleySurface('spike',face,acceleration,new Vector3(-Math.sign(height)*10*sign,0,0),new Vector3(),radial)
+    const surface=measuredVolleySurface('spike',face,acceleration,new Vector3(-Math.sign(height)*10*sign,0,0),
+      new Vector3(),radial,new Vector3(0,.12,.10*sign))
     strikeVolleyball(ball,'spike',surface)
     return ball
   }
@@ -433,9 +484,10 @@ it.each([-1,1])('makes a powerful brushed ball clear the net and land earlier th
   back.velocity.copy(top.velocity)
   const launch=top.velocity.clone()
   expect(launch.z*sign).toBeGreaterThan(16)
-  expect(launch.y).toBeGreaterThan(-2)
+  expect(launch.y).toBeGreaterThan(-2.6)
   expect(magnusAcceleration(top,beachBall,new Vector3()).y).toBeLessThan(-4)
   expect(magnusAcceleration(back,beachBall,new Vector3()).y).toBeGreaterThan(4)
+  expect(magnusAcceleration(flat,beachBall,new Vector3()).length()).toBeLessThan(1e-8)
   const plot=(ball:ReturnType<typeof makeBall>)=>{
     let elapsed=0, clearance=0
     const previous=new Vector3()
@@ -462,7 +514,7 @@ it('changes angular momentum with off-centre contact and preserves incoming spin
     const ball=makeBall(), face=new Vector3(0,0,1)
     ball.spin.set(incoming,0,0)
     const surface=measuredVolleySurface('spike',face,new Vector3(0,0,30),new Vector3(0,wrist,0),
-      new Vector3(),new Vector3(offset,0,1).normalize())
+      new Vector3(),new Vector3(offset,0,1).normalize(),new Vector3(0,.09,.16))
     strikeVolleyball(ball,'spike',surface)
     return ball
   }
@@ -470,6 +522,40 @@ it('changes angular momentum with off-centre contact and preserves incoming spin
   expect(sample(-.65,0,0).spin.y).toBeLessThan(-10)
   expect(sample(0,12,0).spin.y).not.toBeCloseTo(sample(0,0,0).spin.y)
   expect(sample(0,0,18).spin.x).toBeGreaterThan(4)
+})
+
+it.each([-1,1])('gives a centred virtual brush the intended Magnus direction for side %i',forward=>{
+  const forces=[.65,0,-.65].map(spin=>{
+    const ball=makeBall()
+    const radial=new Vector3(0,0,-forward)
+    strikeVolleyball(ball,'spike',virtualVolleySurface('spike',.72,0,spin,forward,radial,new Vector3(),undefined,0))
+    expect(ball.velocity.z*-forward).toBeGreaterThan(14)
+    return magnusAcceleration(ball,beachBall,new Vector3()).y
+  })
+  expect(forces[0]).toBeLessThan(-2)
+  expect(forces[1]).toBeCloseTo(0)
+  expect(forces[2]).toBeGreaterThan(2)
+})
+
+it.each(Object.keys(volleyballPower) as VolleyballHit[])('retains weak %s hits and progressively saturates strong ones',kind=>{
+  const [knee,limit]=volleyballPower[kind]
+  const hit=(power:number)=>{
+    const ball=makeBall()
+    const direction=new Vector3(.3,.15,1).normalize()
+    const speeds=strikeVolleyball(ball,kind,{normal:direction,radial:direction,angular:new Vector3(),
+      velocity:direction.clone().multiplyScalar(power)})
+    expect(ball.velocity.length()).toBeCloseTo(speeds.limited,7)
+    expect(ball.velocity.clone().normalize().dot(direction)).toBeCloseTo(1,7)
+    return speeds
+  }
+  const easy=hit(4), strong=hit(35), extreme=hit(160)
+  expect(easy.limited).toBe(easy.raw)
+  expect(easy.limited).toBeLessThan(knee)
+  expect(strong.limited).toBeGreaterThan(easy.limited)
+  expect(extreme.raw).toBeGreaterThan(limit)
+  expect(extreme.limited).toBeGreaterThan(strong.limited)
+  expect(extreme.limited).toBeLessThanOrEqual(limit)
+  expect(extreme.limited/extreme.raw).toBeLessThan(strong.limited/strong.raw)
 })
 
 it('only exposes stands along the two longitudinal sides',()=>{
@@ -484,9 +570,13 @@ it('only exposes stands along the two longitudinal sides',()=>{
 it('keeps arm lengths across inferred contacts and assigns allies, rivals and two camera views',()=>{
   for(const kind of ['receive','set','spike','block'] as const)
     for(const hand of volleyballHands(kind,.13)) {
-      expect(new Vector3().copy(hand.shoulder).distanceTo(hand.elbow)).toBeCloseTo(.338,7)
-      expect(new Vector3().copy(hand.elbow).distanceTo(hand.wrist)).toBeCloseTo(.306,7)
+      expect(new Vector3().copy(hand.shoulder).distanceTo(hand.elbow)).toBeCloseTo(volleyballBody.links[0],7)
+      expect(new Vector3().copy(hand.elbow).distanceTo(hand.wrist)).toBeCloseTo(volleyballBody.links[1],7)
+      expect(new Vector3().copy(hand.shoulder).distanceTo(hand.center)).toBeLessThanOrEqual(volleyballBody.maxPalmReach+1e-8)
     }
+  const block=volleyballHands('block',0)
+  expect(block[0].center.y).toBeGreaterThan(2.08)
+  expect(block[1].center.y).toBeGreaterThan(2.08)
   for(const together of [true,false]){
     const match={...config,volleyballTogether:together,players:people.slice(0,2)}
     const g=createGame(match), frame=g.frame()
