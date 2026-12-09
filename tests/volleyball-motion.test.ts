@@ -67,6 +67,15 @@ it('calls a wide serve OUT and keeps the physical floor position',()=>{
   expect(frame.scores.map(s=>s.value)).toEqual(['0','1'])
 })
 
+it('keeps the standard touch overhand serve inside while allowing a long serve',()=>{
+  for (const [power,score] of [[.72,['1','0']],[.88,['0','1']]] as const) {
+    const game=createGame(config)
+    game.act(0,{kind:'overhand',power,aim:0,spin:0})
+    run(game,320)
+    expect(game.frame().scores.map(s=>s.value)).toEqual(score)
+  }
+})
+
 const axis=new Vector3(1,0,0)
 const phonePose=(phone:Quaternion, time=0, acceleration=new Vector3(), omega=new Vector3(), hand:MotionPose['hand']='right'):MotionPose=>
   ({q:phone.clone().multiply(stringsToPhone(hand)),omega,acceleration,epoch:0,time,hand})
