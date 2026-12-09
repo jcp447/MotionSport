@@ -162,6 +162,10 @@ export function Match({
           // racket. Tennis catches up in fixed substeps after a missed frame.
           const gameDt = advanced ? Math.min(wallDt, 0.125) : dt;
           engine.step(gameDt, now);
+          for (const contact of engine.drainVolleyballContacts?.() ?? []) {
+            const player = config.players[contact.player];
+            if (player) room.sendVolleyballContact(player.id, contact.pulse);
+          }
           elapsed += gameDt;
         }
         const state = read();

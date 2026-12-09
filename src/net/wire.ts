@@ -4,12 +4,13 @@ import type { TraceSink } from './diagnostics'
 import { recoveryMs, type NetError } from './signal'
 export type Profile = { name: string; color: string; calibrated: boolean; avatar?: AvatarStyle }
 export type Packet =
-  | { t: 'hello'; key: string; profile: Profile; poseVersion?: 1 }
+  | { t: 'hello'; key: string; profile: Profile; poseVersion?: 1; volleyFeedback?: 1 }
   | { t: 'profile'; profile: Profile }
   | { t: 'game'; sport: string | null; status: string; poseVersion?: 1; poseRun?: number }
   | { t: 'action' | 'motion'; action: Action; seq: number }
   | { t: 'pose'; run: number; seq: number; pose: MotionPose }
   | { t: 'pose-end'; run: number; seq: number }
+  | { t: 'volley-contact'; seq: number; pulse: number }
   | { t: 'ping' | 'pong'; seq: number }
   | { t: 'bye'; reason: 'left' | 'kicked' | 'rejected' }
 export function validAction(a: unknown): a is Action {
@@ -85,13 +86,15 @@ export function readPacket(raw: unknown): Packet | null {
     const p = JSON.parse(raw) as Packet
     switch (p?.t) {
       case 'hello': return validProfile(p.profile) && typeof p.key === 'string' && /^[a-f0-9]{32}$/.test(p.key)
-        ? { t: 'hello', key: p.key, profile: normalizeProfile(p.profile.name, p.profile.color, p.profile.calibrated, p.profile.avatar), poseVersion: p.poseVersion === 1 ? 1 : undefined } : null
+        ? { t: 'hello', key: p.key, profile: normalizeProfile(p.profile.name, p.profile.color, p.profile.calibrated, p.profile.avatar),
+          poseVersion: p.poseVersion === 1 ? 1 : undefined, volleyFeedback: p.volleyFeedback === 1 ? 1 : undefined } : null
       case 'profile': return validProfile(p.profile)
         ? { t: 'profile', profile: normalizeProfile(p.profile.name, p.profile.color, p.profile.calibrated, p.profile.avatar) } : null
       case 'game': return (p.sport === null || ['tennis','bowling','golf','boxing','baseball','pingpong','badminton','volleyball'].includes(p.sport))
         && typeof p.status === 'string' && p.status.length <= 120 && (p.poseRun === undefined || counter(p.poseRun)) ? p : null
       case 'pose': return counter(p.run) && counter(p.seq) && validPose(p.pose) ? p : null
       case 'pose-end': return counter(p.run) && counter(p.seq) ? p : null
+      case 'volley-contact': return counter(p.seq) && [10,14,19,24,28].includes(p.pulse) ? p : null
       case 'action': case 'motion': if (!validAction(p.action)) return null
         return Number.isSafeInteger(p.seq) && p.seq >= 0 ? p : null
       case 'ping': case 'pong': return Number.isSafeInteger(p.seq) && p.seq >= 0 ? p : null

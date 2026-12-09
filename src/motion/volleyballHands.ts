@@ -17,6 +17,7 @@ const handCenter = .048*volleyballTuning.handScale
 export const volleyballBody = {
   shoulderHeight:1.39, shoulderHalfWidth:.238, links:[.365,.335] as const,
   maxPalmReach:.365+.335-.008+handCenter, contactHeight:2.13,
+  shoulderLift:.085, shoulderForward:.078,
 }
 
 /** Undo the tennis grip offset to recover the actual outward normal of the calibrated screen. */
@@ -26,7 +27,7 @@ export function volleyballPhone(sample: ArmInput) {
 
 /** A bounded two-arm reach. Both visual palms and contact surfaces use this solution. */
 export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, sample?: ArmInput,
-  swing = 0, heightAdjust = 0, previous?: [ArmPose,ArmPose], blend = 1): [ArmPose,ArmPose] {
+  swing = 0, heightAdjust = 0, previous?: [ArmPose,ArmPose], blend = 1, highReach = 0): [ArmPose,ArmPose] {
   const raised=kind==='block'||kind==='spike'||kind==='tip'||kind==='jumpServe'
   const grip = sample && kind!=='block' ? volleyballPhone(sample) : raised ? new Quaternion() : flatPhone.clone()
   const normal = new Vector3(0,0,1).applyQuaternion(grip)
@@ -38,11 +39,13 @@ export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, s
   const arm = (side: number, index: number): ArmPose => {
     const support = oneHanded && side !== dominant
     const extended=raised && !support
+    const reach=extended ? highReach : 0
     const shoulder = new Vector3(side*volleyballBody.shoulderHalfWidth,
-      volleyballBody.shoulderHeight-crouch+(extended ? .022 : 0),.005)
+      volleyballBody.shoulderHeight-crouch+(extended ? .022 : 0)+reach*volleyballBody.shoulderLift,
+      .005+reach*volleyballBody.shoulderForward)
     const wristTarget = new Vector3(side*(support ? .32 : spread)+normal.x*(extended?.24:.17)+lean.x*.76,
-      (support ? 1.24 : height+heightAdjust+top.y*(extended?.08:.14)+lean.y*.68)-crouch,
-      (support ? .27 : depth+top.z*.05+lean.z*(extended?1.06:.60)+(oneHanded ? swing : swing*.35)))
+      (support ? 1.24 : height+heightAdjust+top.y*(extended?.08*(1-reach):.14)+lean.y*.68+reach*.12)-crouch,
+      (support ? .27 : depth+top.z*.05+lean.z*(extended?1.06:.60)+(oneHanded ? swing : swing*.35)+reach*.045))
     if (previous) wristTarget.lerp(new Vector3().copy(previous[index].wrist),1-blend)
     const {wrist,elbow} = solveArmReach(shoulder,wristTarget.sub(shoulder),side,volleyballBody.links)
     const center = wrist.clone().addScaledVector(top,handCenter)
@@ -51,12 +54,17 @@ export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, s
   return [arm(-1,0),arm(1,1)]
 }
 
-export function volleyballPlatform(kind: VolleyballHit, hands: [ArmPose,ArmPose], dominant: 'right'|'left') {
+export function volleyballPlatform(kind: VolleyballHit, hands: [ArmPose,ArmPose], dominant: 'right'|'left', highReach=0) {
   const [left,right] = hands
   if (overhead(kind) || kind === 'underhand') {
     const hand = hands[dominant === 'right' ? 0 : 1]
     const a=new Vector3().copy(hand.wrist), b=new Vector3().copy(hand.center)
-    if (kind==='spike'||kind==='tip'||kind==='jumpServe') b.sub(a).multiplyScalar(2.1).add(a)
+    if (kind==='spike'||kind==='tip'||kind==='jumpServe') {
+      const pivot=a.clone()
+      b.sub(a).multiplyScalar(2.1+highReach*.18).add(a)
+      a.lerp(new Vector3().copy(hand.center),highReach*.62)
+      return {a,b,pivot,radius:.123-highReach*.014}
+    }
     return {a,b,radius:.123}
   }
   const capPoint = (hand: ArmPose) => new Vector3().copy(hand.center).lerp(new Vector3().copy(hand.elbow),kind === 'receive' ? .26 : 0)

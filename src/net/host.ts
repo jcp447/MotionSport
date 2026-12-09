@@ -11,6 +11,7 @@ type Seat = {
   info: PeerInfo
   wire: Wire | null
   supportsPose: boolean
+  supportsVolleyFeedback: boolean
   pairingKey: string
   tracking?: { run: number; inbox: PoseInbox }
 }
@@ -27,6 +28,7 @@ export class HostRoom {
   private poses = new Set<(id: string, pose: MotionPose | null) => void>()
   private participants = new Set<string>()
   private nextRun = 0
+  private volleySequence = 0
   private snapshot: PeerInfo[] = []
   private game: Extract<Packet, { t: 'game' }> = { t: 'game', sport: null, status: '' }
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }
@@ -34,6 +36,13 @@ export class HostRoom {
   onAction = (fn: (id: string, action: Action) => void) => { this.actions.add(fn); return () => { this.actions.delete(fn) } }
   onMotion = (fn: (id: string, action: Action) => void) => { this.motions.add(fn); return () => { this.motions.delete(fn) } }
   onPose = (fn: (id: string, pose: MotionPose | null) => void) => { this.poses.add(fn); return () => { this.poses.delete(fn) } }
+
+  sendVolleyballContact(id: string, pulse: number) {
+    const seat=this.seats.get(id)
+    if (this.game.sport==='volleyball' && this.game.status==='playing' && this.participants.has(id) &&
+      seat?.info.connected && seat.supportsVolleyFeedback)
+      seat.wire?.send({t:'volley-contact',seq:++this.volleySequence,pulse})
+  }
 
   private clearTracking(seat: Seat) {
     if (seat.tracking?.inbox.active) this.poses.forEach(fn => fn(seat.info.id, null))
@@ -78,7 +87,7 @@ export class HostRoom {
           this.ticket = undefined
           authorized = true
           wire.authorize()
-          const seat = { wire, pairingKey: key, supportsPose: packet.poseVersion === 1,
+          const seat = { wire, pairingKey: key, supportsPose: packet.poseVersion === 1, supportsVolleyFeedback: packet.volleyFeedback === 1,
             info: { ...packet.profile, id, connected: true, loss: 0, rtt: null } }
           this.seats.set(id, seat)
           this.syncGame(seat)

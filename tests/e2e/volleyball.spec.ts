@@ -49,6 +49,11 @@ test('puts linked volleyball controllers on the chosen teams and shares two came
   const contexts=await Promise.all(Array.from({length:4},()=>browser.newContext({viewport:{width:390,height:844}})))
   try {
     const phones=await Promise.all(contexts.map(context=>context.newPage()))
+    for (const phone of phones) await phone.addInitScript(()=>{
+      const state=Object.assign(window,{volleyballPulses:[] as number[]})
+      Object.defineProperty(navigator,'vibrate',{configurable:true,value:(pulse:number)=>{state.volleyballPulses.push(pulse);return true}})
+    })
+    const pulses=()=>Promise.all(phones.map(phone=>phone.evaluate(()=> (Reflect.get(window,'volleyballPulses') ?? []) as number[])))
     const names=['Ari','Bailey','Casey','Dani']
     const link=async (i:number)=>{
       await pairPhone(page,phones[i],i>0)
@@ -74,6 +79,15 @@ test('puts linked volleyball controllers on the chosen teams and shares two came
     await expect(score.locator('b').first()).toHaveText('0')
     await expect(score.getByText('Ari',{exact:true})).toBeVisible()
     await expect(score.getByText('Bailey',{exact:true})).toBeVisible()
+    await phones[0].bringToFront()
+    await phones[0].getByRole('button',{name:'Diagnóstico y sensibilidad'}).click()
+    const feedback=phones[0].getByRole('checkbox',{name:'Respuesta al contacto (vibración o destello)'})
+    await feedback.uncheck()
+    await page.getByRole('button',{name:'Diagnóstico'}).click()
+    await phones[0].getByRole('button',{name:'Saque por arriba',exact:true}).click()
+    await expect(page.getByTestId('volleyball-impact')).toHaveAttribute('data-kind','overhand')
+    expect(await pulses()).toEqual([[],[],[],[]])
+    await feedback.check()
     await leave()
     await start()
     await expect(arena).toHaveAttribute('data-court-layout','columns')
@@ -85,11 +99,14 @@ test('puts linked volleyball controllers on the chosen teams and shares two came
     await start()
     await expect(page.getByRole('region',{name:'Vista de Ari / Casey'})).toBeVisible()
     await expect(page.getByRole('region',{name:'Vista de Bailey / Dani'})).toBeVisible()
+    await phones[0].bringToFront()
     await phones[0].getByRole('button',{name:'Saque por arriba',exact:true}).click()
     await expect(score).toHaveAttribute('data-hidden','true')
     await page.setViewportSize({width:540,height:800})
     await expect(arena).toHaveAttribute('data-court-layout','stacked')
     await expect(score.locator('b').first()).toHaveText('1')
+    await expect.poll(async()=> (await pulses()).map(p=>p.length)).toEqual([1,0,0,0])
+    expect([10,14,19,24,28]).toContain((await pulses())[0][0])
   } finally { await Promise.all(contexts.map(context=>context.close())) }
 })
 
@@ -103,8 +120,16 @@ test('a linked volleyball controller sends exactly one jump on press while senso
       class Permission { static requestPermission() { return Promise.resolve('granted') } }
       for (const sensor of ['DeviceMotionEvent','DeviceOrientationEvent'])
         Object.defineProperty(window,sensor,{configurable:true,value:Permission})
-      const state=Object.assign(window,{pitch:0,jumpVibrations:0})
+      const state=Object.assign(window,{pitch:0,jumpSends:0,jumpVibrations:0})
       Object.defineProperty(navigator,'vibrate',{configurable:true,value:()=>{state.jumpVibrations++; return true}})
+      const send=RTCDataChannel.prototype.send
+      RTCDataChannel.prototype.send=function(this:RTCDataChannel,data:Parameters<RTCDataChannel['send']>[0]){
+        if (typeof data==='string') {
+          const packet=JSON.parse(data)
+          if (packet.t==='action' && packet.action.kind==='jump') state.jumpSends++
+        }
+        Reflect.apply(send,this,[data])
+      } as RTCDataChannel['send']
       setInterval(()=>{
         window.dispatchEvent(Object.assign(new Event('deviceorientation'),{alpha:0,beta:state.pitch,gamma:0,absolute:false}))
       },16)
@@ -128,6 +153,7 @@ test('a linked volleyball controller sends exactly one jump on press while senso
     expect(button.height).toBeGreaterThan(844*.75)
     expect(button.width).toBeGreaterThan(390*.85)
     const vibrationCount=()=>phone.evaluate(()=>Number(Reflect.get(window,'jumpVibrations')))
+    const jumpCount=()=>phone.evaluate(()=>Number(Reflect.get(window,'jumpSends')))
     const before=await vibrationCount()
     await jump.dispatchEvent('pointerdown',{pointerType:'touch',button:0,isPrimary:false})
     expect(await vibrationCount()).toBe(before)
@@ -138,18 +164,19 @@ test('a linked volleyball controller sends exactly one jump on press while senso
       await jump.hover()
       await phone.mouse.down()
     }
-    await expect.poll(vibrationCount).toBe(before+1)
+    await expect.poll(jumpCount).toBe(1)
     const player=page.getByTestId('volleyball-player-diagnostic')
     await expect(player).toHaveAttribute('data-jump','serve')
     await expect(page.getByTestId('volleyball-scoreboard')).toHaveAttribute('data-hidden','true')
     const sentAt=await player.getAttribute('data-jump-at')
     await phone.evaluate(()=>Reflect.set(window,'pitch',24))
     await expect.poll(()=>orientation.textContent()).not.toBe(beforePose)
-    expect(await vibrationCount()-before).toBe(1)
+    expect(await vibrationCount()).toBe(before)
     if(cdp) await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
     else await phone.mouse.up()
     await expect(phone.getByText('Calibrado',{exact:true})).toBeVisible()
-    expect(await vibrationCount()-before).toBe(1)
+    expect(await vibrationCount()).toBe(before)
+    expect(await jumpCount()).toBe(1)
     await expect(player).toHaveAttribute('data-jump-at',sentAt!)
   } finally { await context.close() }
 })

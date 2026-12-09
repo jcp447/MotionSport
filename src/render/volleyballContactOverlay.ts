@@ -2,7 +2,8 @@ import { Vector3 } from 'three'
 import type { VolleyballFrame } from '../core/volleyball'
 import type { Vec3 } from '../motion/types'
 
-export const volleyballContactColors = { active:'#bafa73', inactive:'#69dbea', trajectory:'#ffe690', outgoing:'#ff936d', normal:'#eabfff' }
+export const volleyballContactColors = { active:'#bafa73', inactive:'#69dbea', trajectory:'#ffe690', outgoing:'#ff936d', normal:'#eabfff',
+  radius:'#ffffff', normalImpulse:'#fca5a5', tangentialImpulse:'#5eead4' }
 type Color = keyof typeof volleyballContactColors
 
 export function drawVolleyballContactOverlay(frame:VolleyballFrame, line:(a:Vec3,b:Vec3,color:Color)=>void) {
@@ -36,9 +37,12 @@ export function drawVolleyballContactOverlay(frame:VolleyballFrame, line:(a:Vec3
   }
   for (let i=1;i<frame.trajectory.length;i++) line(frame.trajectory[i-1],frame.trajectory[i],'trajectory')
   if (frame.impact) {
-    const {at,outgoing,normal}=frame.impact
+    const {at,center,outgoing,normal,normalImpulse,tangentialImpulse}=frame.impact
     const point=new Vector3().copy(at)
     line(at,point.clone().addScaledVector(new Vector3().copy(normal),.52),'normal')
     line(at,point.clone().addScaledVector(new Vector3().copy(outgoing),.065),'outgoing')
+    line(center,at,'radius')
+    line(at,point.clone().addScaledVector(new Vector3().copy(normalImpulse),.095),'normalImpulse')
+    line(at,point.clone().addScaledVector(new Vector3().copy(tangentialImpulse),.095),'tangentialImpulse')
   }
 }
