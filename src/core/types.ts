@@ -77,6 +77,7 @@ export interface GameEngine {
   track?(playerIndex: number, pose: MotionPose | null, receivedMs: number): void;
   drainTennisEvents?(): TennisEvent[];
   drainCourtEvents?(): TennisEvent[];
+  drainVolleyballContacts?(): { player: number; pulse: number }[];
   frame(diagnostics?: boolean): GameFrame;
   dispose?(): void;
 }

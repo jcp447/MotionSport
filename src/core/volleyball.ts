@@ -12,6 +12,9 @@ export const volleyballTuning = {
   handScale: 1.40,
   jumpHeight: { attack: 1.48, block: 1.10, serve: 1.18, normal: .78 },
 } as const
+export function volleyballImpactPulse(impulse: number) {
+  return impulse<1.1 ? 10 : impulse<2.6 ? 14 : impulse<4.4 ? 19 : impulse<6.2 ? 24 : 28
+}
 const {standOffset,standEnd}=beachCourt
 export const beachStands = [
   [[standOffset,-standEnd],[standOffset,standEnd]],
@@ -35,8 +38,9 @@ export interface VolleyballDiagnostic {
   swingPhase?: VolleyballSwingPhase
   phoneSpeed: number
   shoulders?: [Vec3,Vec3]
+  handsRelativeToBall?: [Vec3,Vec3]
   maxHandReach: number
-  surface?: { a: Vec3; b: Vec3; radius: number; gap: number; active: boolean }
+  surface?: { a: Vec3; b: Vec3; radius: number; gap: number; active: boolean; allowance: number }
   missedJumps: number
   duplicates: number
 }
@@ -53,7 +57,11 @@ export interface VolleyballFrame {
   out?: { kind: 'out'; at: Vec3 }
   fade: number
   expected?: VolleyballHit
-  impact?: { kind: VolleyballHit; player: number; at: Vec3; normal: Vec3; outgoing: Vec3; rawSpeed: number; limitedSpeed: number }
+  impact?: {
+    kind: VolleyballHit; player: number; at: Vec3; center: Vec3; normal: Vec3; outgoing: Vec3;
+    rawSpeed: number; limitedSpeed: number; normalImpulse: Vec3; tangentialImpulse: Vec3; spinChange: Vec3;
+    assistance: number; reach: number; pulse: number; impulse: number
+  }
   netRipple?: TennisNetRipple
   velocity: Vec3
   spin: Vec3

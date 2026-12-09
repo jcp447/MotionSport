@@ -82,6 +82,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   const [notice, setNotice] = useState('')
   const [holding, setHolding] = useState(false)
   const holdControl = useRef<number | 'keyboard' | null>(null)
+  const volleyballButton = useRef<HTMLButtonElement>(null)
   const lastTouch = useRef(0)
   const lowBattery = useLowBattery()
   const connected = state.state === 'connected'
@@ -103,7 +104,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
     if (pairing || document.hidden) return
     const sent = inGame && link.sendAction(action)
     setLast({ action, time: performance.now(), sent: !!sent })
-    if (prefs.vibration) navigator.vibrate?.(sent ? 22 : 10)
+    if (prefs.vibration && sport!=='volleyball') navigator.vibrate?.(sent ? 22 : 10)
   }
   const continuous = isPoseSport(sport) && (!inGame || state.poseTracking)
   const motion = useGestures(sport, prefs.hand, prefs.sensitivity, effectiveOverride, action => {
@@ -115,6 +116,14 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   })
   const tracked = continuous && motion.active
   const volleyballPlaying = inGame && sport === 'volleyball' && state.status === 'playing'
+  useEffect(() => link.onVolleyballContact(pulse=>{
+    if (document.hidden || !prefs.vibration) return
+    try {
+      if (navigator.vibrate?.(pulse)) motion.protectVolleyballImpact(pulse)
+    } catch { /* The browser or device may disable vibration. */ }
+    volleyballButton.current?.animate?.([{ boxShadow:'inset 0 0 0 6px #fff9', offset:0 },
+      { boxShadow:'inset 0 0 0 0 transparent', offset:1 }],{duration:110})
+  }),[link,prefs.vibration,motion.protectVolleyballImpact])
   const canHold = sport === 'bowling' && motion.access === 'listening' && motion.telemetry.ready
     && !pairing && state.status !== 'paused'
   const cancelHold = () => {
@@ -172,7 +181,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         <span className="ctrl-wordmark"><Gamepad2 size={19} aria-hidden="true"/>MotionSport</span>
       </header>
       {volleyballPlaying && <div className="ctrl-volleyball-input">
-        <button type="button" className="ctrl-volleyball-jump"
+        <button type="button" className="ctrl-volleyball-jump" ref={volleyballButton}
           onPointerDown={event => {
             if (!event.isPrimary || event.button !== 0) return
             event.preventDefault()
@@ -300,7 +309,9 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         </div>}
         {!continuous && <Range label={t('Sensibilidad', 'Sensitivity')} value={prefs.sensitivity} min={.6} max={1.6} show={prefs.sensitivity.toFixed(2) + '×'} change={n => update('sensitivity', n)}/>}
         <div className="ctrl-handed"><b>{t('Mano', 'Hand')}</b><div>{(['left', 'right'] as const).map(h => <button key={h} type="button" aria-pressed={prefs.hand === h} onClick={() => update('hand', h)}>{h === 'left' ? t('Izquierda', 'Left') : t('Derecha', 'Right')}</button>)}</div></div>
-        {'vibrate' in navigator && <label className="ctrl-check"><input type="checkbox" checked={prefs.vibration} onChange={e => update('vibration', e.target.checked)}/>{t('Vibrar al ejecutar una acción', 'Vibrate on action')}</label>}
+        {(sport==='volleyball'||'vibrate' in navigator) && <label className="ctrl-check"><input type="checkbox" checked={prefs.vibration} onChange={e => update('vibration', e.target.checked)}/>{
+          sport==='volleyball' ? t('Respuesta al contacto (vibración o destello)', 'Contact feedback (vibration or flash)') :
+            t('Vibrar al ejecutar una acción', 'Vibrate on action')}</label>}
         <p className="ctrl-help"><CircleHelp size={15}/>{t('La dirección es relativa a la postura de calibración. El mando mide impulsos y giros.', 'Direction is relative to the calibration pose. The controller measures acceleration and rotation.')}</p>
       </Panel>
       {connected && <button className="ctrl-disconnect" type="button" onClick={() => { link.close(); setNotice(t('Has salido de la sala.', 'You left the room.')) }}><Link2 size={16}/>{t('Desvincular mando', 'Disconnect controller')}</button>}

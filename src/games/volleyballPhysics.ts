@@ -22,7 +22,7 @@ export function flyVolleyball(ball: CourtBall, dt: number, flutterAge: number, r
 }
 export function bounceVolleyball(ball: CourtBall) { bounceBall(ball,beachBall) }
 
-export interface Platform { a: Vector3; b: Vector3; radius: number }
+export interface Platform { a: Vector3; b: Vector3; radius: number; pivot?: Vector3 }
 const center = new Vector3(), a = new Vector3(), b = new Vector3(), axis = new Vector3(), point = new Vector3()
 
 export function platformGap(ball:Vector3, platform:Platform) {
@@ -32,9 +32,8 @@ export function platformGap(ball:Vector3, platform:Platform) {
 }
 
 /** Continuous contact on the moving, joint-bound capsule occupied by the hands or forearms. */
-export function sweepPlatform(from: Vector3,to: Vector3,first: Platform,last: Platform) {
-  const radius = beachBall.radius+last.radius
-  const bound = from.distanceTo(to)+Math.max(first.a.distanceTo(last.a),first.b.distanceTo(last.b))
+export function sweepPlatform(from: Vector3,to: Vector3,first: Platform,last: Platform,margin=0) {
+  const bound = from.distanceTo(to)+Math.max(first.a.distanceTo(last.a),first.b.distanceTo(last.b))+Math.abs(last.radius-first.radius)
   let along = 0
   const t = sweepContact(bound, fraction => {
     center.lerpVectors(from,to,fraction)
@@ -43,12 +42,17 @@ export function sweepPlatform(from: Vector3,to: Vector3,first: Platform,last: Pl
     axis.subVectors(b,a)
     along=clamp(point.subVectors(center,a).dot(axis)/Math.max(1e-8,axis.lengthSq()))
     point.copy(a).addScaledVector(axis,along)
-    return point.distanceTo(center)-radius
+    return point.distanceTo(center)-beachBall.radius-(first.radius+(last.radius-first.radius)*fraction)-margin
   })
   if (t===undefined) return
   const radial=center.clone().sub(point).normalize()
-  const contact=point.clone().addScaledVector(radial,last.radius)
-  return {t,point:contact,radial,lever:contact.clone().sub(a),
+  if (radial.lengthSq()<.5) return
+  const handRadius=first.radius+(last.radius-first.radius)*t
+  const handPoint=point.clone().addScaledVector(radial,handRadius)
+  const pivot=(first.pivot??first.a).clone().lerp(last.pivot??last.a,t)
+  // The witness remains on the ball's skin when the timing allowance bridges a gap.
+  return {t,point:center.clone().addScaledVector(radial,-beachBall.radius),radial,lever:handPoint.sub(pivot),
+    assistance:clamp(point.distanceTo(center)-beachBall.radius-handRadius,0,margin),
     carry:last.a.clone().lerp(last.b,along).sub(first.a.clone().lerp(first.b,along))}
 }
 

@@ -39,6 +39,10 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
   const callbacks = useRef({ onAction, tracking })
   const live = useRef(true)
   const pendingRequest = useRef(0)
+  const motorUntil = useRef(-Infinity)
+  const protectVolleyballImpact = useCallback((pulse:number) => {
+    motorUntil.current=performance.now()+pulse+24
+  }, [])
   useEffect(() => {
     live.current = true
     return () => { live.current = false; pendingRequest.current++ }
@@ -104,7 +108,15 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
     }
     function track(reading: ImuReading) {
       const wasReady = fusion.ready
-      const next = fusion.update(reading, hand)
+      const pose = fusion.update(reading, hand)
+      // The short motor settling period can contaminate low-amplitude IMU
+      // readings. Keep sending the quaternion and preserve deliberate swings.
+      const next = pose && reading.t<=motorUntil.current ? {
+        ...pose,
+        acceleration:Math.hypot(pose.acceleration.x,pose.acceleration.y,pose.acceleration.z)<7
+          ? {x:0,y:0,z:0} : pose.acceleration,
+        omega:Math.hypot(pose.omega.x,pose.omega.y,pose.omega.z)<2.4 ? {x:0,y:0,z:0} : pose.omega,
+      } : pose
       if (next) callbacks.current.tracking.onPose(next)
       else if (wasReady && !fusion.ready) callbacks.current.tracking.onEnd()
       if (reading.t - lastDisplay < 100) return
@@ -183,5 +195,6 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
   const armBowling = useCallback(() => engine.armBowling(), [engine])
   const releaseBowling = useCallback(() => engine.releaseBowling(performance.now()), [engine])
   const cancelBowling = useCallback(() => engine.resetWindow(), [engine])
-  return { access, active, start, stop, calibrate, telemetry, points, pose, source, armBowling, releaseBowling, cancelBowling }
+  return { access, active, start, stop, calibrate, telemetry, points, pose, source, armBowling, releaseBowling, cancelBowling,
+    protectVolleyballImpact }
 }

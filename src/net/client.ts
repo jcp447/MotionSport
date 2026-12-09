@@ -23,8 +23,14 @@ export class ControllerLink {
   private poseRun?: number
   private sentPose = false
   private nextPoseAt = -Infinity
+  private lastVolleyContact = -1
+  private volleyContacts = new Set<(pulse: number) => void>()
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }
   getSnapshot = () => this.snapshot
+  onVolleyballContact = (fn: (pulse:number)=>void) => {
+    this.volleyContacts.add(fn)
+    return () => { this.volleyContacts.delete(fn) }
+  }
   private patch(data: Partial<ClientInfo>) {
     this.snapshot = { ...this.snapshot, ...data }
     this.listeners.forEach(fn => fn())
@@ -65,7 +71,7 @@ export class ControllerLink {
         open: () => {
           trace.mark('hello')
           const greet = () => {
-            if (!this.authorized && this.wire === wire) wire?.send({ t: 'hello', key: offer.key, profile: this.profile, poseVersion: 1 })
+            if (!this.authorized && this.wire === wire) wire?.send({ t: 'hello', key: offer.key, profile: this.profile, poseVersion: 1, volleyFeedback: 1 })
           }
           this.greeting = setInterval(greet, 1000)
           greet()
@@ -84,6 +90,12 @@ export class ControllerLink {
             this.poseRun = packet.poseVersion === 1 ? packet.poseRun : undefined
             this.patch({ state: 'connected', sport: packet.sport, status: packet.status, reason: '', fault: undefined,
               answer: undefined, poseTracking: packet.poseVersion === 1 })
+          } else if (packet.t === 'volley-contact') {
+            const {state,sport,status}=this.snapshot
+            if (!this.authorized || state!=='connected' || sport!=='volleyball' || status!=='playing' ||
+                packet.seq<=this.lastVolleyContact) return
+            this.lastVolleyContact=packet.seq
+            this.volleyContacts.forEach(fn=>fn(packet.pulse))
           } else if (packet.t === 'bye') {
             const fault = packet.reason === 'rejected' || packet.reason === 'kicked' ? 'rejected' : 'interrupted'
             trace.mark('closed', fault)
@@ -152,6 +164,7 @@ export class ControllerLink {
     if (!this.wire?.send({ t: 'pose-end', run: this.poseRun, seq: ++this.sequence })) this.wire?.end()
   }
   private dispose() {
+    this.lastVolleyContact = -1
     this.poseRun = undefined
     this.sentPose = false
     this.nextPoseAt = -Infinity

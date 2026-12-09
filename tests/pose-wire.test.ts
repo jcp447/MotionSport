@@ -34,6 +34,16 @@ describe('pose channel', () => {
     expect(readPacket(JSON.stringify({ t: 'profile', profile: { ...profile, avatar: 'invalid' } }))).toBeNull()
   })
 
+  it('only accepts the negotiated feedback capability and the five bounded pulse durations',()=>{
+    const hello={t:'hello',key:'3'.repeat(32),profile:{name:'Test',color:'#88aa55',calibrated:true},volleyFeedback:1}
+    expect(readPacket(JSON.stringify(hello))).toMatchObject({volleyFeedback:1})
+    expect(readPacket(JSON.stringify({...hello,volleyFeedback:2}))).toMatchObject({volleyFeedback:undefined})
+    const packet={t:'volley-contact',seq:7,pulse:19}
+    expect(readPacket(JSON.stringify(packet))).toEqual(packet)
+    for (const bad of [{pulse:0},{pulse:500},{pulse:'24'},{pulse:NaN},{seq:-1},{seq:.5}])
+      expect(readPacket(JSON.stringify({...packet,...bad}))).toBeNull()
+  })
+
   it('drops reordered, duplicate, superseded and excessively delayed samples despite different clock origins', () => {
     const inbox = new PoseInbox()
     expect(inbox.accept(1, sample(10000), 50)).toBe(true)
