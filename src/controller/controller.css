@@ -70,6 +70,10 @@
 .ctrl-screen .ctrl-help,.ctrl-screen .ctrl-warning{font-size:12px}.ctrl-help svg,.ctrl-warning svg{flex:none}
 .ctrl-screen .ctrl-warning{margin:0;color:#854818}.ctrl-disconnect{align-self:flex-start;color:#526250;font-size:13px!important}
 .ctrl-playing .ctrl-intro{display:none}.ctrl-playing .ctrl-connect{padding:13px 17px;order:1}.ctrl-playing .ctrl-header{order:0}
+.ctrl-volleyball-input{order:0;display:grid;grid-template-rows:minmax(5rem,1fr) auto;gap:8px;min-height:max(8rem,calc(100dvh - 5.5rem))}
+.ctrl-volleyball-input .ctrl-solid{justify-content:center}
+.ctrl-screen button.ctrl-volleyball-jump{width:100%;border:2px solid #293d23;border-radius:26px;background:var(--ctrl-bright);color:var(--ctrl-ink);font:800 clamp(2.75rem,13vw,6.5rem)/1 'Barlow Condensed',system-ui,sans-serif;touch-action:none;user-select:none;-webkit-touch-callout:none}
+.ctrl-screen button.ctrl-volleyball-jump:active{background:#b4df49}
 .ctrl-playing .ctrl-connect .ctrl-dark-icon{width:34px;height:34px}.ctrl-playing .ctrl-connect h2{font-size:22px}
 .ctrl-playing .ctrl-connect p{margin:4px 0}.ctrl-playing .ctrl-controls{order:2}.ctrl-playing .ctrl-wrap>section.ctrl-panel,.ctrl-playing .ctrl-wrap>.ctrl-warning,.ctrl-playing .ctrl-disconnect,.ctrl-playing .ctrl-wrap>.ctrl-help{order:3}
 @keyframes ctrl-flash{from{opacity:.35}to{opacity:1}}

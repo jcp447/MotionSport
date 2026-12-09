@@ -12,7 +12,7 @@ export const sportActions: Record<SportId, string[]> = {
   baseball: ['swing', 'pitch', 'bunt', 'power', 'fastball', 'curve', 'changeup'],
   pingpong: ['serve', 'forehand', 'backhand', 'topspin', 'backspin'],
   badminton: ['serve', 'clear', 'drop', 'smash'],
-  volleyball: ['serve','receive','set','spike','block','tip','underhand','overhand','float','jumpServe']
+  volleyball: ['serve','receive','set','spike','tip','underhand','overhand','float']
 }
 const labels: Record<string, [string, string]> = {
   toss: ['Lanzar la pelota', 'Toss ball'],
@@ -24,7 +24,7 @@ const labels: Record<string, [string, string]> = {
   topspin: ['Liftado', 'Topspin'], backspin: ['Cortado', 'Backspin'], clear: ['Despejar', 'Clear'], drop: ['Dejada', 'Drop shot'],
   smash: ['Remate', 'Smash'], receive: ['Recibir', 'Receive'], set: ['Colocar', 'Set'], spike: ['Rematar', 'Spike'],
   tip: ['Finta','Tip'], underhand: ['Saque de abajo','Underhand serve'], overhand: ['Saque por arriba','Overhand serve'],
-  float: ['Saque flotante','Float serve'], jumpServe: ['Saque en salto','Jump serve'],
+  float: ['Saque flotante','Float serve'], jump: ['Saltar','Jump'],
 }
 export const actionName = (kind: string, lang: Lang) => labels[kind]?.[lang === 'es' ? 0 : 1] ?? kind
 export const isSport = (value: string | null): value is SportId => !!value && Object.hasOwn(sportNames, value)

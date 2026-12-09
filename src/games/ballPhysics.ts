@@ -6,7 +6,8 @@ export interface BallSpec {
   radius: number
   physicalRadius: number
   drag: number
-  magnus: number
+  magnus: number | ((velocity:Vector3, spin:Vector3)=>number)
+  magnusLimit?: number
   restitution: number
   friction: number
   spinDecay: number
@@ -20,10 +21,16 @@ export function makeBall() {
 export type CourtBall = ReturnType<typeof makeBall>
 
 const acceleration = new Vector3(), rotationStep = new Quaternion(), axis = new Vector3()
+export function magnusAcceleration(ball: CourtBall, spec: BallSpec, out: Vector3) {
+  const coefficient=typeof spec.magnus==='number' ? spec.magnus : spec.magnus(ball.velocity,ball.spin)
+  out.crossVectors(ball.spin, ball.velocity).multiplyScalar(coefficient)
+  return spec.magnusLimit === undefined ? out : out.clampLength(0, spec.magnusLimit)
+}
+
 /** Spin in world rad/s. Lift is perpendicular to velocity, drag always opposes travel. */
 export function flyBall(ball: CourtBall, spec: BallSpec, dt: number, rotate = true, air?: Vector3) {
   const { position, velocity, spin } = ball
-  acceleration.crossVectors(spin, velocity).multiplyScalar(spec.magnus)
+  magnusAcceleration(ball, spec, acceleration)
     .addScaledVector(velocity, -spec.drag * velocity.length())
   if (air) acceleration.add(air)
   acceleration.y -= gravity

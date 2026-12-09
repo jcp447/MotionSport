@@ -515,8 +515,8 @@ export class FlatView {
       for (const entity of ordered) if (entity.z*side >= 0) this.drawEntity(entity,time)
     } else for (const entity of ordered) this.drawEntity(entity,time)
     if (diagnostics && frame.tennis) this.drawTennisTrace(frame.tennis, frame.entities.find(e => e.id === 'ball'))
-    if (diagnostics && frame.volleyball) drawVolleyballContactOverlay(frame.volleyball.diagnostics,
-      (a,b,active)=>this.line(vec(a),vec(b),active?volleyballContactColors.active:volleyballContactColors.inactive,1))
+    if (diagnostics && frame.volleyball) drawVolleyballContactOverlay(frame.volleyball,
+      (a,b,color)=>this.line(vec(a),vec(b),volleyballContactColors[color],1))
     if (clip) c.restore()
   }
 }

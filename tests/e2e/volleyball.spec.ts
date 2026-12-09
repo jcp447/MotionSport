@@ -92,3 +92,53 @@ test('puts linked volleyball controllers on the chosen teams and shares two came
     await expect(score.locator('b').first()).toHaveText('1')
   } finally { await Promise.all(contexts.map(context=>context.close())) }
 })
+
+test('a linked volleyball controller sends exactly one jump on press while sensors stay active',async ({page,browser})=>{
+  test.setTimeout(90_000)
+  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true})
+  try {
+    const phone=await context.newPage()
+    await phone.addInitScript(()=>{
+      class Permission { static requestPermission() { return Promise.resolve('granted') } }
+      for (const sensor of ['DeviceMotionEvent','DeviceOrientationEvent'])
+        Object.defineProperty(window,sensor,{configurable:true,value:Permission})
+      const state=Object.assign(window,{pitch:0,jumpVibrations:0})
+      Object.defineProperty(navigator,'vibrate',{configurable:true,value:()=>{state.jumpVibrations++; return true}})
+      setInterval(()=>{
+        window.dispatchEvent(Object.assign(new Event('deviceorientation'),{alpha:0,beta:state.pitch,gamma:0,absolute:false}))
+      },16)
+    })
+    await page.goto('./')
+    await pairPhone(page,phone)
+    await phone.getByRole('button',{name:'Activar sensores'}).click()
+    await expect(phone.getByText('Calibrado',{exact:true})).toBeVisible()
+    await page.getByRole('button',{name:'Voleibol',exact:true}).click()
+    await page.getByRole('button',{name:'Comenzar partida'}).click()
+    await page.getByRole('button',{name:'Diagnóstico'}).click()
+    await phone.bringToFront()
+    const jump=phone.getByRole('button',{name:'SALTAR',exact:true})
+    await expect(jump).toBeVisible()
+    await jump.scrollIntoViewIfNeeded()
+    const button=(await jump.boundingBox())!
+    expect(button.height).toBeGreaterThan(844*.75)
+    expect(button.width).toBeGreaterThan(390*.85)
+    const vibrationCount=()=>phone.evaluate(()=>Number(Reflect.get(window,'jumpVibrations')))
+    const before=await vibrationCount()
+    const orientation=phone.getByText('Orientación relativa', {exact:false})
+    const beforePose=await orientation.textContent()
+    await jump.hover()
+    await phone.mouse.down()
+    await expect.poll(vibrationCount).toBe(before+1)
+    const player=page.getByTestId('volleyball-player-diagnostic')
+    await expect(player).toHaveAttribute('data-jump','serve')
+    await expect(page.getByTestId('volleyball-scoreboard')).toHaveAttribute('data-hidden','true')
+    const sentAt=await player.getAttribute('data-jump-at')
+    await phone.evaluate(()=>Reflect.set(window,'pitch',24))
+    await expect.poll(()=>orientation.textContent()).not.toBe(beforePose)
+    expect(await vibrationCount()-before).toBe(1)
+    await phone.mouse.up()
+    await expect(phone.getByText('Calibrado',{exact:true})).toBeVisible()
+    expect(await vibrationCount()-before).toBe(1)
+    await expect(player).toHaveAttribute('data-jump-at',sentAt!)
+  } finally { await context.close() }
+})

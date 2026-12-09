@@ -6,10 +6,11 @@ export const beachCourt = {
   standOffset: 9.7, standEnd: 16,
 } as const
 export const volleyballTuning = {
-  ballSpeed: .8,
+  ballSpeed: .9,
   receptionWindow: .29,
   jumpBuffer: .36,
   handScale: 1.40,
+  jumpHeight: { attack: 1.48, block: 1.10, serve: 1.18, normal: .78 },
 } as const
 const {standOffset,standEnd}=beachCourt
 export const beachStands = [
@@ -20,11 +21,15 @@ export const beachStands = [
 export type VolleyballHit = 'underhand' | 'overhand' | 'float' | 'jumpServe' | 'receive' | 'set' | 'spike' | 'tip' | 'block'
 export type VolleyballRole = 'waiting' | 'receive' | 'set' | 'attack' | 'block' | 'serve'
 export type VolleyballGesture = 'lift' | 'push' | 'attack' | 'forward'
+export type VolleyballJump = keyof typeof volleyballTuning.jumpHeight
 export interface VolleyballDiagnostic {
   player: number
   role: VolleyballRole
   state: 'ground' | 'loading' | 'airborne' | 'landing'
-  gesture?: { input: VolleyballGesture; interpreted?: VolleyballHit | 'jump'; result: 'accepted' | 'buffered' | 'rejected'; reason?: 'noOpportunity' | 'airborne' | 'landing' | 'outOfReach' | 'noContact' | 'stale' }
+  gesture?: { input: VolleyballGesture; interpreted?: VolleyballHit; result: 'accepted' | 'buffered' | 'rejected'; reason?: 'outOfReach' | 'noContact' | 'stale' }
+  jump?: { pressedAt: number; kind?: VolleyballJump; result: 'accepted' | 'buffered' | 'rejected' }
+  jumpPeak: number
+  handAboveNet: number
   surface?: { a: Vec3; b: Vec3; radius: number; gap: number; active: boolean }
   missedJumps: number
   duplicates: number
@@ -46,5 +51,7 @@ export interface VolleyballFrame {
   netRipple?: TennisNetRipple
   velocity: Vec3
   spin: Vec3
+  magnus: Vec3
+  trajectory: Vec3[]
   diagnostics: VolleyballDiagnostic[]
 }

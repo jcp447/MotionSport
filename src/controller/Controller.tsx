@@ -114,6 +114,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
     onEnd: () => link.endPose()
   })
   const tracked = continuous && motion.active
+  const volleyballPlaying = inGame && sport === 'volleyball' && state.status === 'playing'
   const canHold = sport === 'bowling' && motion.access === 'listening' && motion.telemetry.ready
     && !pairing && state.status !== 'paused'
   const cancelHold = () => {
@@ -170,6 +171,24 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         <button type="button" className="ctrl-back" onClick={onExit}><ArrowLeft size={17}/>{t('Volver', 'Back')}</button>
         <span className="ctrl-wordmark"><Gamepad2 size={19} aria-hidden="true"/>MotionSport</span>
       </header>
+      {volleyballPlaying && <div className="ctrl-volleyball-input">
+        <button type="button" className="ctrl-volleyball-jump"
+          onPointerDown={event => {
+            if (!event.isPrimary || event.button !== 0) return
+            event.preventDefault()
+            perform({ kind: 'jump', power: 0, aim: 0, spin: 0 })
+          }}
+          onKeyDown={event => {
+            if (event.key !== ' ' && event.key !== 'Enter') return
+            event.preventDefault()
+            if (!event.repeat) perform({ kind: 'jump', power: 0, aim: 0, spin: 0 })
+          }}
+          onClick={event => {
+            if (event.detail === 0) perform({ kind: 'jump', power: 0, aim: 0, spin: 0 })
+          }}
+          onContextMenu={event => event.preventDefault()}>{t('SALTAR', 'JUMP')}</button>
+        {!tracked && <button className="ctrl-solid" type="button" onClick={()=>sendTouch('spike')}>{actionName('spike',lang)}</button>}
+      </div>}
       <section className="ctrl-intro">
         <div className={'ctrl-chip' + (connected ? ' is-live' : '')}><i/>{statuses[state.state]}</div>
         <h1>{t('Tu mando', 'Your controller')}</h1>
@@ -243,8 +262,8 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         </div>}
         {tracked && sport === 'volleyball' && <div className="ctrl-bowling">
           <p>{t('En recepción, eleva el móvil para tocar el balón desde el suelo. Para colocar, empuja al llegar el balón. Inclina la pantalla hacia donde quieras enviarlo.', 'When receiving, lift the phone to bump the ball from the ground. To set, push as the ball arrives. Tilt the screen where you want the ball to go.')}</p>
-          <p>{t('En ataque o bloqueo, eleva rápido el móvil con la pantalla hacia arriba y mantén los pies en el suelo. Para rematar, orienta la pantalla hacia la consola y mueve el móvil hacia delante y abajo.', 'When attacking or blocking, lift the phone sharply with its screen up and keep your feet on the floor. To spike, face the screen towards the console and swing forward and down.')}</p>
-          <p>{t('Para sacar de abajo, balancea hacia delante. Para sacar en salto, salta con el móvil y remata el balón cuando esté alto.', 'Swing forward for an underhand serve. For a jump serve, use the jump gesture and then spike the ball while it is high.')}</p>
+          <p>{t('Pulsa SALTAR para atacar o bloquear con los pies en el suelo. Para rematar, orienta la pantalla hacia la consola. Roza la parte superior del balón hacia delante para darle efecto liftado.', 'Press JUMP to attack or block while keeping your feet on the floor. Face the screen towards the console to spike. Brush forward across the top of the ball to add topspin.')}</p>
+          <p>{t('Para sacar de abajo, balancea hacia delante. Para sacar en salto, pulsa SALTAR y remata cuando el balón esté alto.', 'Swing forward for an underhand serve. For a jump serve, press JUMP and spike while the ball is high.')}</p>
         </div>}
         {tracked && sport === 'tennis' && <div className="ctrl-bowling">
           <p>{t('Para sacar, prepara la raqueta alta por detrás de la cabeza, lanza la pelota y extiende el brazo hacia arriba y delante. Al recibir, prepara la raqueta por el lado que vas a usar y acompaña la pelota hacia donde quieras enviarla.', 'To serve, prepare the racket high behind your head, toss and reach up and forward. On a return, prepare the racket on your chosen side and swing through the ball toward your target.')}</p>
@@ -257,8 +276,8 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
             <p>{t('Antes del bote, acorta el gesto para volear. Amortigua con la cara abierta para una dejada. Para rematar una pelota alta, mueve la raqueta hacia delante y abajo.', 'Before the bounce, use a short stroke to volley. Cushion with an open face for a drop shot. To smash a high ball, swing forward and down.')}</p>
           </details>
         </div>}
-        {!tracked && <div className="ctrl-actions">{sportActions[sport].map((kind, i) => <button key={kind} className={i === 0 ? 'primary-action' : ''} type="button" onClick={() => sendTouch(kind)}>{i === 0 && <Zap size={18}/>} {actionName(kind, lang)}</button>)}</div>}
-        <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), ...(last.action.kind === 'toss' ? [] : [Math.round(last.action.power * 100) + '%']), last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : tracked ? sport === 'volleyball' ? t('Las manos siguen la orientación del móvil.', 'The hands follow phone orientation.') : t('La raqueta sigue la orientación del móvil al calibrarse.', 'The racket follows phone orientation after calibration.') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
+        {!tracked && <div className="ctrl-actions">{sportActions[sport].filter(kind=>!volleyballPlaying || kind!=='spike').map((kind, i) => <button key={kind} className={i === 0 ? 'primary-action' : ''} type="button" onClick={() => sendTouch(kind)}>{i === 0 && <Zap size={18}/>} {actionName(kind, lang)}</button>)}</div>}
+        <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), ...(['toss','jump'].includes(last.action.kind) ? [] : [Math.round(last.action.power * 100) + '%']), last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : tracked ? sport === 'volleyball' ? t('Las manos siguen la orientación del móvil.', 'The hands follow phone orientation.') : t('La raqueta sigue la orientación del móvil al calibrarse.', 'The racket follows phone orientation after calibration.') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
         {!tracked && <Panel icon={<SlidersHorizontal/>} title={t('Ajustes de golpe', 'Shot controls')}>
           <Range label={t('Potencia táctil', 'Touch power')} value={power} min={.1} max={1} show={Math.round(power * 100) + '%'} change={setPower}/>
           <Range label={t('Dirección táctil', 'Touch direction')} value={aim} min={-1} max={1} show={aim.toFixed(2)} change={setAim}/>
