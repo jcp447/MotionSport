@@ -242,8 +242,8 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
           <p>{t('Mantén pulsado, balancea el móvil suavemente y suelta solo el botón. El giro de muñeca da efecto a la bola.', 'Hold the button, swing the phone gently and release only the button. A wrist turn adds spin.')}</p>
         </div>}
         {tracked && sport === 'volleyball' && <div className="ctrl-bowling">
-          <p>{t('Para recibir o colocar, empuja suavemente al llegar la pelota. Inclina la pantalla hacia donde quieras enviarla, incluso hacia atrás.', 'To bump or set, push gently as the ball arrives. Tilt the screen where you want the ball to go, including backwards.')}</p>
-          <p>{t('Con los pies en el suelo, eleva rápido el móvil con la pantalla hacia arriba para saltar o bloquear. Para rematar, orienta la pantalla hacia la consola y mueve el móvil hacia delante y abajo.', 'Keep your feet down. Lift the phone sharply with its screen up to jump or block. To spike, face the screen towards the console and swing forward and down.')}</p>
+          <p>{t('En recepción, eleva el móvil para tocar el balón desde el suelo. Para colocar, empuja al llegar el balón. Inclina la pantalla hacia donde quieras enviarlo.', 'When receiving, lift the phone to bump the ball from the ground. To set, push as the ball arrives. Tilt the screen where you want the ball to go.')}</p>
+          <p>{t('En ataque o bloqueo, eleva rápido el móvil con la pantalla hacia arriba y mantén los pies en el suelo. Para rematar, orienta la pantalla hacia la consola y mueve el móvil hacia delante y abajo.', 'When attacking or blocking, lift the phone sharply with its screen up and keep your feet on the floor. To spike, face the screen towards the console and swing forward and down.')}</p>
           <p>{t('Para sacar de abajo, balancea hacia delante. Para sacar en salto, salta con el móvil y remata el balón cuando esté alto.', 'Swing forward for an underhand serve. For a jump serve, use the jump gesture and then spike the ball while it is high.')}</p>
         </div>}
         {tracked && sport === 'tennis' && <div className="ctrl-bowling">

@@ -1,4 +1,5 @@
-import { beachCourt,beachStands,isPoseSport } from '../core/volleyball'
+import { beachCourt,beachStands,isPoseSport,volleyballTuning } from '../core/volleyball'
+import { drawVolleyballContactOverlay, volleyballContactColors } from './volleyballContactOverlay'
 import { beachNetLines } from './arenas'
 import type { Entity, GameFrame, SportId } from '../core/types'
 import { arenas } from './arenas'
@@ -359,12 +360,13 @@ export class FlatView {
             const place=(p:Vec3)=>this.project(e.x+c*p.x+s*p.z,e.y+p.y,e.z-s*p.x+c*p.z)
             const palm=new Quaternion().copy(rotation)
             const hand=place(center)
-            const finger=place(new Vector3(0,.098,0).applyQuaternion(palm).add(new Vector3().copy(center)))
-            const highlight=place(new Vector3(0,.019,.052).applyQuaternion(palm).add(new Vector3().copy(center)))
+            const finger=place(new Vector3(0,.098,0).multiplyScalar(volleyballTuning.handScale).applyQuaternion(palm).add(new Vector3().copy(center)))
+            const highlight=place(new Vector3(0,.019,.052).multiplyScalar(volleyballTuning.handScale).applyQuaternion(palm).add(new Vector3().copy(center)))
             const skin=tennisFaceProfile(e).skin
-            this.oval(hand.x,hand.y,hand.scale*.10,hand.scale*.095,skin)
-            this.oval(finger.x,finger.y,hand.scale*.078,hand.scale*.069,skin)
-            this.oval(highlight.x,highlight.y,hand.scale*.048,hand.scale*.043,'#ffecbe48')
+            const scale=hand.scale*volleyballTuning.handScale
+            this.oval(hand.x,hand.y,scale*.10,scale*.095,skin)
+            this.oval(finger.x,finger.y,scale*.078,scale*.069,skin)
+            this.oval(highlight.x,highlight.y,scale*.048,scale*.043,'#ffecbe48')
           }
           break
         }
@@ -513,6 +515,8 @@ export class FlatView {
       for (const entity of ordered) if (entity.z*side >= 0) this.drawEntity(entity,time)
     } else for (const entity of ordered) this.drawEntity(entity,time)
     if (diagnostics && frame.tennis) this.drawTennisTrace(frame.tennis, frame.entities.find(e => e.id === 'ball'))
+    if (diagnostics && frame.volleyball) drawVolleyballContactOverlay(frame.volleyball.diagnostics,
+      (a,b,active)=>this.line(vec(a),vec(b),active?volleyballContactColors.active:volleyballContactColors.inactive,1))
     if (clip) c.restore()
   }
 }

@@ -1,4 +1,5 @@
 import { isPoseSport, volleyballSlot } from '../core/volleyball'
+import { VolleyballDiagnostics } from './VolleyballDiagnostics'
 import { VolleyballScoreboard } from './VolleyballScoreboard'
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Gauge, Pause, Play, RotateCcw, Trophy } from "lucide-react";
@@ -352,17 +353,7 @@ export function Match({
           ))}
         </ul>
       )}
-      {details && !replay && frame?.volleyball && <section className="game-status" data-testid="volleyball-diagnostics">
-        <strong>{t("Diagnóstico de voleibol", "Volleyball diagnostics")}</strong>
-        <span data-testid="volleyball-impact" data-kind={frame.volleyball.impact?.kind || ""}>
-          {t("Último contacto", "Last contact")} · {names[frame.volleyball.impact?.kind ?? ""]?.[lang==="es"?0:1] ?? "—"}
-        </span>
-        <span>{t("Velocidad", "Speed")} · {Math.hypot(...Object.values(frame.volleyball.velocity)).toFixed(1)} m/s</span>
-        {frame.volleyball.impact && <>
-          <span>{t("Normal de contacto XYZ", "Contact normal XYZ")} · {Object.values(frame.volleyball.impact.normal).map(n=>n.toFixed(2)).join(" ")}</span>
-          <span>{t("Velocidad de salida XYZ", "Outgoing velocity XYZ")} · {Object.values(frame.volleyball.impact.outgoing).map(n=>n.toFixed(1)).join(" ")} m/s</span>
-        </>}
-      </section>}
+      {details && !replay && frame?.volleyball && <VolleyballDiagnostics data={frame.volleyball} entities={frame.entities} lang={lang}/>}
       {details && !replay && frame?.tennis && <TennisDiagnostics data={frame.tennis} peers={room.getSnapshot()} players={config.players} lang={lang}/>}
       {frame && (
         <div className="game-status" aria-live="polite">

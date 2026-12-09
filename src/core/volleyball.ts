@@ -5,6 +5,12 @@ export const beachCourt = {
   width: 4, depth: 8, net: 2.24, meshBottom: 1.24, post: 4.65, radius: .223, mass: .27, antenna: .8,
   standOffset: 9.7, standEnd: 16,
 } as const
+export const volleyballTuning = {
+  ballSpeed: .8,
+  receptionWindow: .29,
+  jumpBuffer: .36,
+  handScale: 1.40,
+} as const
 const {standOffset,standEnd}=beachCourt
 export const beachStands = [
   [[standOffset,-standEnd],[standOffset,standEnd]],
@@ -12,6 +18,17 @@ export const beachStands = [
 ] as const
 
 export type VolleyballHit = 'underhand' | 'overhand' | 'float' | 'jumpServe' | 'receive' | 'set' | 'spike' | 'tip' | 'block'
+export type VolleyballRole = 'waiting' | 'receive' | 'set' | 'attack' | 'block' | 'serve'
+export type VolleyballGesture = 'lift' | 'push' | 'attack' | 'forward'
+export interface VolleyballDiagnostic {
+  player: number
+  role: VolleyballRole
+  state: 'ground' | 'loading' | 'airborne' | 'landing'
+  gesture?: { input: VolleyballGesture; interpreted?: VolleyballHit | 'jump'; result: 'accepted' | 'buffered' | 'rejected'; reason?: 'noOpportunity' | 'airborne' | 'landing' | 'outOfReach' | 'noContact' | 'stale' }
+  surface?: { a: Vec3; b: Vec3; radius: number; gap: number; active: boolean }
+  missedJumps: number
+  duplicates: number
+}
 export const isPoseSport = (sport: string | null) => sport === 'tennis' || sport === 'volleyball'
 export function volleyballSlot(human: number, together = false) {
   return together ? [0,2,1,3][human] : human
@@ -29,4 +46,5 @@ export interface VolleyballFrame {
   netRipple?: TennisNetRipple
   velocity: Vec3
   spin: Vec3
+  diagnostics: VolleyballDiagnostic[]
 }

@@ -18,6 +18,9 @@ test('plays a beach-volleyball point with a score that hides at serve and report
   await page.getByRole('button',{name:'Diagnóstico'}).click()
   const board=page.getByTestId('volleyball-scoreboard')
   await expect(board).toHaveAttribute('data-hidden','false')
+  const diagnostic=page.getByTestId('volleyball-player-diagnostic')
+  await expect(diagnostic).toHaveAttribute('data-role','serve')
+  await expect(diagnostic.getByText('Separación entre balón y superficie')).toBeVisible()
   await expect(board.getByText('A 5')).toBeVisible()
   for(const width of [1100,390]){
     await page.setViewportSize({width,height:790})

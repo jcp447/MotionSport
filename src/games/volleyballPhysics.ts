@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { beachCourt, type VolleyballHit } from '../core/volleyball'
+import { beachCourt, volleyballTuning, type VolleyballHit } from '../core/volleyball'
 import type { Vec3 } from '../motion/types'
 import { bounceBall, flyBall, type BallSpec, type CourtBall } from './ballPhysics'
 import { sweepContact } from './contactSweep'
@@ -10,15 +10,24 @@ export const beachBall: BallSpec = {radius:beachCourt.radius,physicalRadius:beac
   drag:.033,magnus:.0037,restitution:.36,friction:.46,spinDecay:.31}
 
 const air = new Vector3()
-export function flyVolleyball(ball: CourtBall, dt: number, flutterAge: number, rotate = true) {
+export function flyVolleyball(ball: CourtBall, dt: number, flutterAge: number, rotate = true, rate: number = volleyballTuning.ballSpeed) {
+  // Keep the ball's velocity and spin in simulation units. Only its clock advances
+  // more slowly, so lift, drag and rebound still describe the same spatial arcs.
+  flutterAge*=rate
   const flutter = flutterAge > 0 ? Math.exp(-.32*flutterAge)*Math.min(1,ball.velocity.length()/12) : 0
   air.set(Math.sin(8.7*flutterAge)+.46*Math.sin(16.1*flutterAge+.6),.54*Math.sin(11.9*flutterAge),0).multiplyScalar(flutter*2.35)
-  flyBall(ball,beachBall,dt,rotate,air)
+  flyBall(ball,beachBall,dt*rate,rotate,air)
 }
 export function bounceVolleyball(ball: CourtBall) { bounceBall(ball,beachBall) }
 
 export interface Platform { a: Vector3; b: Vector3; radius: number }
 const center = new Vector3(), a = new Vector3(), b = new Vector3(), axis = new Vector3(), point = new Vector3()
+
+export function platformGap(ball:Vector3, platform:Platform) {
+  axis.subVectors(platform.b,platform.a)
+  const along=clamp(point.subVectors(ball,platform.a).dot(axis)/Math.max(1e-8,axis.lengthSq()))
+  return Math.max(0,point.copy(platform.a).addScaledVector(axis,along).distanceTo(ball)-beachBall.radius-platform.radius)
+}
 
 /** Continuous contact on the moving, joint-bound capsule occupied by the hands or forearms. */
 export function sweepPlatform(from: Vector3,to: Vector3,first: Platform,last: Platform) {

@@ -1,0 +1,35 @@
+import { Vector3 } from 'three'
+import type { VolleyballDiagnostic } from '../core/volleyball'
+import type { Vec3 } from '../motion/types'
+
+export const volleyballContactColors = { active:'#bafa73', inactive:'#69dbea' }
+
+export function drawVolleyballContactOverlay(rows:VolleyballDiagnostic[], line:(a:Vec3,b:Vec3,active:boolean)=>void) {
+  for (const {surface} of rows) {
+    if (!surface) continue
+    const {a,b,radius,active}=surface
+    const axis=new Vector3().copy(b).sub(a).normalize()
+    if (axis.lengthSq()<.5) axis.set(0,1,0)
+    const u=new Vector3().crossVectors(axis,Math.abs(axis.y)>.85?new Vector3(1,0,0):new Vector3(0,1,0)).normalize()
+    const v=new Vector3().crossVectors(axis,u)
+    const radial=new Vector3(), next=new Vector3()
+    for (let k=0;k<12;k++) {
+      const angle=k*Math.PI/6, end=angle+Math.PI/6
+      radial.copy(u).multiplyScalar(Math.cos(angle)*radius).addScaledVector(v,Math.sin(angle)*radius)
+      next.copy(u).multiplyScalar(Math.cos(end)*radius).addScaledVector(v,Math.sin(end)*radius)
+      const a0=new Vector3().copy(a).add(radial), a1=new Vector3().copy(a).add(next)
+      const b0=new Vector3().copy(b).add(radial), b1=new Vector3().copy(b).add(next)
+      line(a0,a1,active); line(b0,b1,active)
+      if (k%3) continue
+      line(a0,b0,active)
+      for (const [center,direction] of [[a,-1],[b,1]] as const) {
+        let last=new Vector3().copy(center).add(radial)
+        for (let n=1;n<=4;n++) {
+          const angle=n*Math.PI/8
+          const point=new Vector3().copy(center).addScaledVector(radial,Math.cos(angle)).addScaledVector(axis,direction*radius*Math.sin(angle))
+          line(last,point,active); last=point
+        }
+      }
+    }
+  }
+}
