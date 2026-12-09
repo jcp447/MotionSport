@@ -1,56 +1,72 @@
 import { Quaternion, Vector3 } from 'three'
 import { solveArmReach, type ArmInput } from './arm'
-import type { ArmPose, Vec3 } from './types'
+import { flatPhone, stringsToPhone } from './grip'
+import type { ArmPose } from './types'
 import type { VolleyballHit } from '../core/volleyball'
 
-const up = new Vector3(0,1,0)
 const targets: Record<VolleyballHit | 'ready', [number, number, number]> = {
-  ready: [.29,1.10,.29], receive: [.086,.94,.52], set: [.16,1.86,.24],
-  block: [.20,1.86,.22], spike: [.21,1.87,.29], tip: [.16,1.78,.32],
-  underhand: [.19,.89,.45], overhand: [.19,1.81,.36], jumpServe: [.20,1.87,.29], float: [.19,1.81,.36],
+  ready: [.25,1.14,.36], receive: [.08,1.01,.53], set: [.16,1.86,.33],
+  block: [.21,1.90,.32], spike: [.21,1.88,.37], tip: [.16,1.84,.35],
+  underhand: [.19,.97,.47], overhand: [.19,1.81,.40], jumpServe: [.20,1.88,.39], float: [.19,1.81,.40],
 }
 const cap = (v: number, min: number, max: number) => Math.min(max,Math.max(min,v))
 export const overhead = (kind: VolleyballHit) => ['spike','tip','overhand','jumpServe','float'].includes(kind)
+export const palmRadius = .105
 
-/** Inferred two-hand contact geometry, in the same body frame as the tennis IK. */
+/** Undo the tennis grip offset to recover the actual outward normal of the calibrated screen. */
+export function volleyballPhone(sample: ArmInput) {
+  return new Quaternion().copy(sample.q).multiply(stringsToPhone(sample.hand).invert()).normalize()
+}
+
+/** A bounded two-arm reach. Both visual palms and contact surfaces use this solution. */
 export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, sample?: ArmInput,
-  swing = 0, heightAdjust = 0): [ArmPose,ArmPose] {
-  const grip = sample ? new Quaternion().copy(sample.q).normalize() : new Quaternion()
-  const forward = new Vector3(0,0,1).applyQuaternion(grip)
+  swing = 0, heightAdjust = 0, previous?: [ArmPose,ArmPose], blend = 1): [ArmPose,ArmPose] {
+  const grip = sample && kind!=='block' ? volleyballPhone(sample) : kind==='block' ? new Quaternion() : flatPhone.clone()
+  const normal = new Vector3(0,0,1).applyQuaternion(grip)
+  const top = new Vector3(0,1,0).applyQuaternion(grip)
   const lean = new Vector3().copy(sample?.displacement ?? {x:0,y:0,z:0})
   const [spread,height,depth] = targets[kind]
   const oneHanded = kind !== 'ready' && (overhead(kind) || kind === 'underhand')
   const dominant = sample?.hand === 'left' ? 1 : -1
-  const arm = (side: number): ArmPose => {
+  const arm = (side: number, index: number): ArmPose => {
     const support = oneHanded && side !== dominant
     const shoulder = new Vector3(side*.272,1.35-crouch,.005)
-    const wristTarget = new Vector3(side*(support ? .32 : spread)+.23*forward.x+lean.x*.38,
-      (support ? 1.24 : height+heightAdjust-.24*forward.y+lean.y*.48)-crouch,
-      (support ? .32 : depth+.11*(forward.z-1)+lean.z*.52+(oneHanded ? swing : swing*.35)))
+    const wristTarget = new Vector3(side*(support ? .32 : spread)+normal.x*.17+lean.x*.54,
+      (support ? 1.24 : height+heightAdjust+top.y*.14+lean.y*.62)-crouch,
+      (support ? .27 : depth+top.z*.05+lean.z*.60+(oneHanded ? swing : swing*.35)))
+    if (previous) wristTarget.lerp(new Vector3().copy(previous[index].wrist),1-blend)
     const {wrist,elbow} = solveArmReach(shoulder,wristTarget.sub(shoulder),side)
-    const rotation = new Quaternion().setFromUnitVectors(up,wrist.clone().sub(elbow).normalize())
-    if (sample) rotation.premultiply(new Quaternion().setFromAxisAngle(up,Math.atan2(forward.x,forward.z)*.58))
-    return {hand:side<0?'right':'left',shoulder,elbow,wrist,center:wrist,rotation:{x:rotation.x,y:rotation.y,z:rotation.z,w:rotation.w}}
+    const center = wrist.clone().addScaledVector(top,.048)
+    return {hand:side<0?'right':'left',shoulder,elbow,wrist,center,rotation:{x:grip.x,y:grip.y,z:grip.z,w:grip.w}}
   }
-  return [arm(-1),arm(1)]
+  return [arm(-1,0),arm(1,1)]
 }
 
-export function volleyballPlatform(kind: VolleyballHit, hands: [ArmPose,ArmPose], dominant: 'right'|'left') {
-  const a = hands[0], b = hands[1]
-  if (overhead(kind) || kind === 'underhand') {
-    const hand = dominant === 'right' ? a : b
-    return {a:new Vector3().copy(hand.wrist),b:new Vector3().copy(hand.wrist),radius:kind === 'underhand' ? .16 : .17}
+export function volleyballPlatform(kind: VolleyballHit, hands: [ArmPose,ArmPose], dominant: 'right'|'left', finger?: number) {
+  const [left,right] = hands
+  if (finger!==undefined || overhead(kind) || kind === 'underhand') {
+    const hand = hands[finger ?? (dominant === 'right' ? 0 : 1)]
+    return {a:new Vector3().copy(hand.wrist),b:new Vector3().copy(hand.center),radius:palmRadius}
   }
-  const capPoint = (wrist: Vec3, elbow: Vec3) => new Vector3().copy(wrist).lerp(elbow,kind === 'receive' ? .25 : 0)
-  return {a:capPoint(a.wrist,a.elbow),b:capPoint(b.wrist,b.elbow),radius:kind === 'block' ? .17 : .145}
+  const capPoint = (hand: ArmPose) => new Vector3().copy(hand.center).lerp(new Vector3().copy(hand.elbow),kind === 'receive' ? .26 : 0)
+  return {a:capPoint(left),b:capPoint(right),radius:kind === 'receive' ? .094 : palmRadius}
 }
 
 export function volleyballGesture(sample: ArmInput) {
-  const direction = new Vector3(0,0,1).applyQuaternion(new Quaternion().copy(sample.q))
-  const angular = new Vector3().copy(sample.omega).length()
-  const linear = new Vector3().copy(sample.acceleration).length()
-  return { angular, linear, lift: sample.acceleration.y, pitch:-direction.y,
-    aim:cap(direction.x*.9+sample.acceleration.x*.023,-1,1),
-    power:cap((angular*.095+linear*.042),0,1),
-    spin:cap((sample.omega.y*.07+sample.omega.z*.055),-1,1) }
+  const normal = new Vector3(0,0,1).applyQuaternion(volleyballPhone(sample))
+  const acceleration = new Vector3().copy(sample.acceleration)
+  const omega = new Vector3().copy(sample.omega).applyQuaternion(new Quaternion().copy(sample.q))
+  const angular = omega.length(), linear = acceleration.length()
+  const lift = acceleration.y
+  return {normal,acceleration,omega,angular,linear,
+    jump:normal.y>.76 && lift>6.2 && lift>Math.abs(acceleration.z)*1.10,
+    attack:normal.z>.62 && acceleration.z>1.0 && (lift< -1.85 || omega.x>4.5),
+    forward:acceleration.z>Math.max(2.25,Math.abs(acceleration.x)*.46,lift*.75),
+    push:linear>3.1 || angular>2.8,
+  }
+}
+
+export function volleyballIntent(gesture:ReturnType<typeof volleyballGesture>, relativeHeight:number):VolleyballHit {
+  if (gesture.attack) return gesture.angular+gesture.linear*.25>6.1 ? 'spike' : 'tip'
+  return relativeHeight>1.45 ? 'set' : 'receive'
 }

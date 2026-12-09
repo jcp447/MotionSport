@@ -24,10 +24,10 @@ export function nextTennisSun(): SunDirection {
 
 export const tennisPaint = '#b5694e'
 export const tennisFrame = '#5e887b'
-export function tennisNetOffset(x: number,y: number,ripple: TennisNetRipple) {
+export function tennisNetOffset(x: number,y: number,ripple: TennisNetRipple, span=netEnd, base=0) {
   const dx = x-ripple.x
   if (Math.abs(dx)>3.6) return 0
-  const support = Math.min(1,Math.max(0,(netEnd-Math.abs(x))*1.6),Math.max(0,y*3))
+  const support = Math.min(1,Math.max(0,(span-Math.abs(x))*1.6),Math.max(0,(y-base)*3))
   const dy = y-ripple.y
   const local = dx*dx*.68+dy*dy*1.45
   return ripple.direction * ripple.strength * .31 * support *

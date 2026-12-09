@@ -245,11 +245,13 @@ export class Renderer {
       this.crowd.position.y = !isPoseSport(this.sport) || winning
         ? Math.sin(this.time*5)*.045 : 0;
     }
-    const ripple = frame.tennis?.netRipple;
+    const ripple = frame.tennis?.netRipple ?? frame.volleyball?.netRipple;
     if (this.netVertices && this.netRest && (ripple || this.netMoving)) {
       for (let i=0;i<this.netVertices.count;i++) {
         const at = i*3;
-        const phase = ripple ? tennisNetOffset(this.netRest[at],this.netRest[at+1],ripple) : 0;
+        const phase = ripple ? this.sport === "volleyball"
+          ? tennisNetOffset(this.netRest[at],this.netRest[at+1],ripple,beachCourt.width,beachCourt.meshBottom)
+          : tennisNetOffset(this.netRest[at],this.netRest[at+1],ripple) : 0;
         this.netVertices.setZ(i,this.netRest[at+2]+phase);
       }
       this.netVertices.needsUpdate = true;
@@ -299,7 +301,9 @@ export class Renderer {
       for (const e of frame.entities) {
         if (e.kind === "ball") {
           const height = Math.min(7,e.y);
-          shadows.addShadow(e,.19+height*.026,.16+height*.021,.61-height*.032);
+          const base=this.sport === "volleyball" ? beachCourt.radius : .19;
+          const depth=this.sport === "volleyball" ? beachCourt.radius*.84 : .16;
+          shadows.addShadow(e,base+height*.026,depth+height*.021,.61-height*.032);
         }
         if (e.kind !== "player") continue;
         shadows.addShadow(this.shadowPoint.set(e.x,.62+(this.sport === "volleyball" ? e.y : 0),e.z),.59,.48,.39);

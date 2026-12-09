@@ -358,6 +358,10 @@ export function Match({
           {t("Último contacto", "Last contact")} · {names[frame.volleyball.impact?.kind ?? ""]?.[lang==="es"?0:1] ?? "—"}
         </span>
         <span>{t("Velocidad", "Speed")} · {Math.hypot(...Object.values(frame.volleyball.velocity)).toFixed(1)} m/s</span>
+        {frame.volleyball.impact && <>
+          <span>{t("Normal de contacto XYZ", "Contact normal XYZ")} · {Object.values(frame.volleyball.impact.normal).map(n=>n.toFixed(2)).join(" ")}</span>
+          <span>{t("Velocidad de salida XYZ", "Outgoing velocity XYZ")} · {Object.values(frame.volleyball.impact.outgoing).map(n=>n.toFixed(1)).join(" ")} m/s</span>
+        </>}
       </section>}
       {details && !replay && frame?.tennis && <TennisDiagnostics data={frame.tennis} peers={room.getSnapshot()} players={config.players} lang={lang}/>}
       {frame && (

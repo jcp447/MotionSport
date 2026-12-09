@@ -1,4 +1,4 @@
-import { beachCourt } from '../core/volleyball'
+import { beachCourt, beachStands } from '../core/volleyball'
 import type { Vec3 } from '../motion/types'
 import type { SportId } from '../core/types'
 import { stadiumRing } from '../games/tennisCourt'
@@ -9,7 +9,7 @@ export const arenas = {
   tennis: { width: 5.485, depth: 11.885, sky: '#294846', court: tennisPaint, under: '#80a998', net: 0.914 },
   badminton: { width: 3.05, depth: 6.7, sky: '#cce4d8', court: '#419381', under: '#75b3a5', net: 1.55 },
   pingpong: { width: 2, depth: 3.5, sky: '#cce5db', court: '#3e8099', under: '#dca978', net: 0.48 },
-  volleyball: { width: beachCourt.width, depth: beachCourt.depth, sky: '#27504c', court: '#e2ba81', under: '#e0b67c', net: beachCourt.net },
+  volleyball: { width: beachCourt.width, depth: beachCourt.depth, sky: '#a4cdd1', court: '#e2ba81', under: '#e0b67c', net: beachCourt.net },
   bowling: { width: 1.68, depth: 10, sky: '#3a565a', court: '#d8ab73', under: '#395e60', net: 0 },
   golf: { width: 6, depth: 12, sky: '#c9ebe1', court: '#79af6e', under: '#94bc7c', net: 0 },
   boxing: { width: 3.2, depth: 3.2, sky: '#d8e6d9', court: '#669b9c', under: '#ccab82', net: 0 },
@@ -87,16 +87,19 @@ export function beachNetLines(line: (a: [number,number,number],b: [number,number
   }
   for (let i=0;i<=8;i++) {
     const y=meshBottom+i*(h-meshBottom)/8
-    line([-w,y,0],[w,y,0])
+    for (let j=0;j<16;j++) line([-w+j*w/8,y,0],[-w+(j+1)*w/8,y,0])
   }
 }
 
 function beachNet(s: Shapes) {
-  const {width:w,net:h,post,meshBottom}=beachCourt
+  const {width:w,net:h,post,meshBottom,antenna}=beachCourt
   s.finish='hard'
   beachNetLines((a,b)=>s.segment(a,b,.009,'#264842',.009,4))
-  for (const z of [-.018,.018]) s.box([0,h-.028,z],[w*2,.056,.031],'#f4faf0')
-  s.box([0,meshBottom,0],[w*2,.036,.031],'#eef2dc')
+  for (let i=0;i<16;i++) {
+    const x=-w+(i+.5)*w/8
+    for (const z of [-.018,.018]) s.box([x,h-.028,z],[w/8,.056,.031],'#f4faf0')
+    s.box([x,meshBottom,0],[w/8,.036,.031],'#eef2dc')
+  }
   for (const side of [-1,1]) {
     const x=side*post
     s.cylinder([x,h/2,0],.053,.066,h+.05,'#263f47',10)
@@ -105,31 +108,27 @@ function beachNet(s: Shapes) {
     s.finish='hard'
     s.segment([side*w,h,0],[x,h,0],.019,'#f3edc8',.019,5)
     s.box([side*w,(h+meshBottom)/2,0],[.086,h-meshBottom,.048],'#f1f0d8')
-    for(let i=0;i<8;i++) s.cylinder([side*w,h+.05+i*.1,0],.017,.017,.103,i%2?'#fff5dc':'#da593d',7)
+    for(let i=0;i<8;i++) s.cylinder([side*w,h+(i+.5)*antenna/8,0],.017,.017,antenna/8+.003,i%2?'#fff5dc':'#da593d',7)
   }
 }
 
 function beachSurface(s: Shapes) {
   const {width:w,depth:d}=beachCourt
   s.finish='clay'
-  s.box([0,-.055,0],[29,.11,43],'#e0b67c')
+  s.box([0,-.055,0],[52,.11,115],'#e0b67c')
   s.box([0,-.02,0],[2*w,.042,2*d],'#e9c18a')
   s.finish='smooth'
   rectangle(s,w,d,'#258986',.002,.066)
-  for(const z of [-d-1.6,d+1.6]) {
-    s.box([0,.007,z],[16,.01,.085],'#d2a570')
-    for(const x of [-5.7,5.7]) s.box([x,.008,z],[2,.011,.11],'#eacc9c')
-  }
 }
 
-function tennisBowl(s: Shapes, crowd: Shapes) {
+const tennisStands=stadiumRing.map((point,index)=>[point,stadiumRing[(index+1)%stadiumRing.length]] as const)
+function courtStands(s: Shapes, crowd: Shapes, beach=false) {
   const random = seeded(51091)
   const shirts = ['#b2c877','#ef9579','#e4c876','#82b2b1','#b7c1dc','#b0c2ae']
   const tones = ['#d3a476','#8b6045','#b18059','#eac2a0']
   const hair = ['#4e4235','#51463a','#2e3531','#795e44']
   const rail = '#254e46', step = '#627f74'
-  for (const [i,[x,z]] of stadiumRing.entries()) {
-    const [nx,nz] = stadiumRing[(i+1)%stadiumRing.length]
+  for (const [[x,z],[nx,nz]] of beach ? beachStands : tennisStands) {
     const dx = nx-x, dz = nz-z, wide = Math.hypot(dx,dz)
     const midX = (x+nx)/2, midZ = (z+nz)/2
     const yaw = -Math.atan2(dz,dx)
@@ -399,12 +398,12 @@ export function buildArena(sport: SportId) {
     scenery.finish = 'hard'
     scenery.box([0,-.31,0],[86,.40,100],'#608479')
     court(scenery,'tennis')
-    tennisBowl(scenery,crowd)
+    courtStands(scenery,crowd)
     for (const [x,z] of stadiumRing) shadowTrees.push({x,y:.50,z})
   } else if (sport === 'volleyball') {
     beachSurface(scenery)
-    tennisBowl(scenery,crowd)
-    for (const [x,z] of stadiumRing) shadowTrees.push({x,y:.50,z})
+    courtStands(scenery,crowd,true)
+    for (const [[x,z]] of beachStands) shadowTrees.push({x,y:.50,z},{x,y:.50,z:-z})
   } else if (sport === 'bowling') {
     bowling(scenery)
   } else {

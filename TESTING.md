@@ -2,6 +2,8 @@
 
 ## Voleibol de playa 2 contra 2
 
+Las pruebas de control directo usan orientaciones y pulsos simulados para reproducir los dos saques por movimiento, un salto sin golpe, pases hacia delante, hacia atrás y hacia los lados y cruces en el primer o segundo toque. Verifican un remate desde el suelo, contactos barridos sin atravesar el balón, la reacción de malla y cinta y el cruce al lado de las antenas. El marcador se mide en dos anchuras de ventana. El agarre, los umbrales de gesto y el rendimiento en dispositivos físicos necesitan una prueba en pista.
+
 Los ensayos del motor cubren los cuatro objetivos de puntuación, la ventaja de dos puntos, la secuencia de tres toques, el cuarto toque, el doble contacto y la exclusión del bloqueo en la variante arcade. Se completan saques de abajo, por arriba, en salto y flotantes mediante contactos reales del motor. También se comprueban un saque ancho, un saque directo, la continuación tras OUT, el barrido de cápsulas de contacto, la cinta, la malla y la antena. Una partida sembrada con cuatro personajes de IA encadena recepción, colocación y remate, registra bloqueos y termina con un ganador. El seguimiento se comprueba con cuaterniones y lecturas de un mando zurdo simulados.
 
 Playwright prueba la interfaz del saque, el marcador y el aviso OUT. El emparejamiento de navegadores independientes comprueba las configuraciones de equipos, cuatro conexiones WebRTC, el saque desde un mando y las dos vistas del mismo partido. El ensayo del transporte comprueba cuatro poses simultáneas después de pasar de tenis a voleibol. Se conserva la suite de regresión de tenis.
