@@ -95,7 +95,7 @@ test('puts linked volleyball controllers on the chosen teams and shares two came
 
 test('a linked volleyball controller sends exactly one jump on press while sensors stay active',async ({page,browser})=>{
   test.setTimeout(90_000)
-  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true})
+  const context=await browser.newContext({viewport:{width:390,height:844}})
   try {
     const phone=await context.newPage()
     await phone.addInitScript(()=>{
@@ -128,6 +128,8 @@ test('a linked volleyball controller sends exactly one jump on press while senso
     expect(button.width).toBeGreaterThan(390*.85)
     const vibrationCount=()=>phone.evaluate(()=>Number(Reflect.get(window,'jumpVibrations')))
     const before=await vibrationCount()
+    await jump.dispatchEvent('pointerdown',{pointerType:'touch',button:0,isPrimary:false})
+    expect(await vibrationCount()).toBe(before)
     await jump.hover()
     await phone.mouse.down()
     await expect.poll(vibrationCount).toBe(before+1)
