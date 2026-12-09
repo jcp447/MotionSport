@@ -53,18 +53,23 @@ export type NetContact = {
 
 /** Sweep the sphere against the mesh and the rounded cross-section of the headband. */
 export function sweepTennisNet(from: Vec3, to: Vec3, radius: number): NetContact | undefined {
+  return sweepNetSurface(from,to,radius,netEnd,netTop)
+}
+
+export function sweepNetSurface(from: Vec3, to: Vec3, radius:number, halfWidth:number,
+  top:(x:number)=>number, bottom=-Infinity, headband=.026): NetContact | undefined {
   const dz = to.z-from.z
   if (Math.min(Math.abs(from.z),Math.abs(to.z))>radius+.04 && from.z*to.z>0) return
   const dx = to.x-from.x, dy = to.y-from.y
-  const offset = from.y-netTop(from.x), rise = dy-netTop(to.x)+netTop(from.x)
-  const r = radius+.026
+  const offset = from.y-top(from.x), rise = dy-top(to.x)+top(from.x)
+  const r = radius+headband
   const a = dz*dz+rise*rise, b = from.z*dz+offset*rise, c = from.z*from.z+offset*offset-r*r
   const discriminant = b*b-a*c
   if (a>1e-12 && discriminant>=0 && b<0) {
     const fraction = (-b-Math.sqrt(discriminant))/a
     const x = from.x+dx*fraction, y = from.y+dy*fraction, z = from.z+dz*fraction
-    const height = y-netTop(x)
-    if (fraction>=0 && fraction<=1 && Math.abs(x)<=netEnd && height>=-.04) {
+    const height = y-top(x)
+    if (fraction>=0 && fraction<=1 && Math.abs(x)<=halfWidth && height>=-.04) {
       const length = Math.hypot(height,z)
       return {surface:'tape',fraction,x,y,z,ny:height/length,nz:z/length}
     }
@@ -74,7 +79,7 @@ export function sweepTennisNet(from: Vec3, to: Vec3, radius: number): NetContact
   const fraction = (side*radius-from.z)/dz
   if (fraction<0 || fraction>1) return
   const x = from.x+dx*fraction, y = from.y+dy*fraction
-  if (Math.abs(x)<=netEnd && y<=netTop(x)) return {surface:'mesh',fraction,x,y,z:side*radius,ny:0,nz:side}
+  if (Math.abs(x)<=halfWidth && y>=bottom-radius && y<=top(x)) return {surface:'mesh',fraction,x,y,z:side*radius,ny:0,nz:side}
 }
 
 /** Restitution along the contact normal and friction along the strings or tape. */

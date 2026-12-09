@@ -1,8 +1,10 @@
 import { Vector3 } from 'three'
 import { beachCourt, type VolleyballHit } from '../core/volleyball'
 import type { Vec3 } from '../motion/types'
-import { aimBall, bounceBall, flyBall, type BallSpec, type CourtBall } from './ballPhysics'
+import { bounceBall, flyBall, type BallSpec, type CourtBall } from './ballPhysics'
+import { sweepContact } from './contactSweep'
 import { clamp } from './sportTools'
+import { sweepNetSurface, type NetContact } from './tennisCourt'
 
 export const beachBall: BallSpec = {radius:beachCourt.radius,physicalRadius:beachCourt.radius,
   drag:.033,magnus:.0037,restitution:.36,friction:.46,spinDecay:.31}
@@ -18,88 +20,121 @@ export function bounceVolleyball(ball: CourtBall) { bounceBall(ball,beachBall) }
 export interface Platform { a: Vector3; b: Vector3; radius: number }
 const center = new Vector3(), a = new Vector3(), b = new Vector3(), axis = new Vector3(), point = new Vector3()
 
-/** Conservative advancement against the moving capsule between the contact surfaces. */
+/** Continuous contact on the moving, joint-bound capsule occupied by the hands or forearms. */
 export function sweepPlatform(from: Vector3,to: Vector3,first: Platform,last: Platform) {
   const radius = beachBall.radius+last.radius
-  const distance = from.distanceTo(to)+Math.max(first.a.distanceTo(last.a),first.b.distanceTo(last.b))
-  let t = 0
-  for (let i=0;i<24 && t<=1;i++) {
-    center.lerpVectors(from,to,t)
-    a.lerpVectors(first.a,last.a,t)
-    b.lerpVectors(first.b,last.b,t)
+  const bound = from.distanceTo(to)+Math.max(first.a.distanceTo(last.a),first.b.distanceTo(last.b))
+  let along = 0
+  const t = sweepContact(bound, fraction => {
+    center.lerpVectors(from,to,fraction)
+    a.lerpVectors(first.a,last.a,fraction)
+    b.lerpVectors(first.b,last.b,fraction)
     axis.subVectors(b,a)
-    const along = clamp(point.subVectors(center,a).dot(axis)/Math.max(1e-8,axis.lengthSq()))
+    along=clamp(point.subVectors(center,a).dot(axis)/Math.max(1e-8,axis.lengthSq()))
     point.copy(a).addScaledVector(axis,along)
-    const gap = point.distanceTo(center)-radius
-    if (gap<.0005) return {t,point:point.clone(),carry:last.a.clone().lerp(last.b,along).sub(first.a.clone().lerp(first.b,along))}
-    if (distance<1e-8) return
-    t += gap/distance
-  }
+    return point.distanceTo(center)-radius
+  })
+  if (t===undefined) return
+  const radial=center.clone().sub(point).normalize()
+  return {t,point:point.clone().addScaledVector(radial,last.radius),radial,
+    carry:last.a.clone().lerp(last.b,along).sub(first.a.clone().lerp(first.b,along))}
 }
+
+const {width,net,meshBottom,radius,antenna}=beachCourt
+const top=()=>net
 
 export function volleyballNet(at: Vec3, to: Vec3) {
-  const r = beachCourt.radius
-  if (at.z===to.z) return
-  const crossing = -at.z/(to.z-at.z)
-  const plane = (at.z>=0 ? r : -r)
-  const face = (plane-at.z)/(to.z-at.z)
-  if (crossing<0 || face>1) return
-  const t = Math.max(0,face)
-  const x = at.x+(to.x-at.x)*t, y = at.y+(to.y-at.y)*t
-  if (Math.abs(Math.abs(x)-beachCourt.width)<r+.018 && y>beachCourt.meshBottom-r && y<beachCourt.net+.8+r)
-    return {t,kind:'antenna' as const}
-  if (Math.abs(x)>beachCourt.width) return crossing<=1 ? {t:crossing,kind:'outside' as const} : undefined
-  if (y<beachCourt.meshBottom-r) return crossing<=1 ? {t:crossing,kind:'under' as const} : undefined
-  if (y>beachCourt.net+r) return
-  return {t,kind:y>beachCourt.net-r*.65 ? 'tape' as const : 'mesh' as const}
-}
-
-export function reboundVolleyballNet(ball: CourtBall, kind: 'tape'|'mesh') {
-  const {velocity:v,spin} = ball
-  if (kind==='mesh') { v.x*=.57; v.y=Math.min(.35,v.y*.24); v.z*=-.19 }
-  else {
-    v.x*=.79
-    v.y=Math.max(.22,Math.abs(v.z)*.23+v.y*.25+spin.x*.017)
-    v.z*=ball.position.y>=beachCourt.net ? .43 : -.43
+  if (at.z*to.z>0 && Math.min(Math.abs(at.z),Math.abs(to.z))>radius+.025) return
+  const dz=to.z-at.z, dx=to.x-at.x, dy=to.y-at.y
+  const frame=(fraction:number)=>({t:fraction,x:at.x+dx*fraction,y:at.y+dy*fraction,z:at.z+dz*fraction})
+  // The antenna is an actual vertical cylinder as well as a boundary on crossing.
+  let pole:ReturnType<typeof frame>|undefined
+  for (const x of [-width,width]) {
+    const offset=at.x-x, a=dx*dx+dz*dz, b=offset*dx+at.z*dz, c=offset*offset+at.z*at.z-(radius+.017)**2
+    const disc=b*b-a*c
+    if (disc<0 || b>=0) continue
+    const contact=frame((-b-Math.sqrt(disc))/a)
+    if (contact.t>=0 && contact.t<=1 && contact.y>=meshBottom-radius && contact.y<=net+antenna+radius && (!pole||contact.t<pole.t))
+      pole=contact
   }
-  spin.multiplyScalar(kind==='mesh' ? .43 : .71)
+  const hit=sweepNetSurface(at,to,radius,width,top,meshBottom,.025)
+  if (pole && (!hit||pole.t<hit.fraction)) return {...pole,kind:'antenna' as const}
+  if (hit) return {...hit,t:hit.fraction,kind:hit.surface}
+  if (dz===0) return
+  const t=-at.z/dz
+  if (t<0 || t>1 || at.z===0) return
+  const crossing=frame(t)
+  if (Math.abs(crossing.x)+radius>width) return {...crossing,kind:'outside' as const}
+  if (crossing.y<meshBottom) return {...crossing,kind:'under' as const}
 }
 
-export interface VolleyStroke {
-  kind: VolleyballHit
-  power: number
-  aim: number
-  spin: number
-  tilt: number
-  quality: number
+export function reboundVolleyballNet(ball: CourtBall, hit: NetContact) {
+  const {velocity:v,spin}=ball, {ny,nz}=hit
+  const approach=Math.max(0,-v.y*ny-v.z*nz)
+  const tape=hit.surface==='tape'
+  const grip=tape?.89:.40, restitution=tape?clamp(.19+approach*.013,.19,.47):clamp(.052+approach*.011,.052,.23)
+  const tangent=(v.y*nz-v.z*ny)*grip-clamp(spin.x*.012,-.75,.75)*(tape?1:.22)
+  v.x=v.x*grip+clamp(spin.y*.008,-.46,.46)*nz
+  v.y=approach*restitution*ny+tangent*nz
+  v.z=approach*restitution*nz-tangent*ny
+  spin.multiplyScalar(tape?.76:.43)
+  return approach
 }
 
-export function volleyLaunch(ball: CourtBall, stroke: VolleyStroke, side: number, partner: Vec3) {
-  const {kind,power,aim,spin,tilt,quality} = stroke
-  const from = ball.position, serving = ['underhand','overhand','jumpServe','float'].includes(kind)
-  if (kind==='receive' || kind==='set') {
-    const set = kind==='set'
-    const depth = set ? (tilt>.53 ? Math.abs(from.z)+1.2+tilt*1.15 : 1.42+tilt*.87) : Math.abs(from.z)*.55+.45
-    const z = side*clamp(depth,1.20,6.7)
-    const direction = new Vector3(
-      clamp(partner.x-side*aim*((set ? 2.45 : 1.65)+(1-quality)*.82),-4.75,4.75),
-      set ? 2.72 : 1.54,z,
-    )
-    ball.spin.set(-side*(set ? 4 : 11)*spin,spin*6,0)
-    aimBall(ball,beachBall,direction,(set ? 1.30 : 1.02)+.30*power+.12*Math.max(0,tilt))
-    if (kind==='receive') ball.velocity.multiplyScalar(.80+.20*quality).addScaledVector(new Vector3(aim,0,.14*side),1-quality)
-    return
-  }
+export interface VolleySurface {
+  normal: Vector3
+  velocity: Vector3
+  angular: Vector3
+  radial: Vector3
+}
 
-  const x = clamp(from.x*.27-side*aim*(3.92+1.6*power),-6.5,6.5)
-  const z = -side*(kind==='tip' ? 2.4+1.65*power : kind==='block' ? 1.7+2.6*power : serving ? 3.25+4.4*power : 3.1+4.6*power)
-  ball.spin.set(-side*(kind==='float' ? .7 : 12+spin*20),kind==='float' ? 0 : spin*19,spin*6)
-  const target = new Vector3(x,beachBall.radius,z)
-  const duration = serving ? (kind==='underhand' ? 1.74 : kind==='jumpServe' ? 1.25 : 1.52)-.13*power
-    : kind==='tip' ? .99 : kind==='block' ? .65+.40*(1-power) : 1.04-.30*power
-  aimBall(ball,beachBall,target,duration)
-  // Low power, a downward face and edge contact can each put the ball into the net.
-  ball.velocity.y += 1.9*tilt-1.6*(1-quality) - (serving ? 2.1 : 1.3)*clamp((.36-power)*2.1)
-  if (kind==='block') ball.velocity.y += .70*(1-power)
-  ball.velocity.multiplyScalar(.88+.12*quality)
+/** Exchange an impulse with the contacted surface. No position or target is used to launch the ball. */
+export function strikeVolleyball(ball: CourtBall, kind: VolleyballHit, surface: VolleySurface) {
+  const {normal,velocity,angular,radial}=surface
+  const relative=ball.velocity.clone().sub(velocity)
+  const separation=radial.lengthSq()>.1 ? Math.abs(radial.dot(normal)) : 1
+  const quality=clamp(.61+.39*separation)
+  const passing=kind==='receive'||kind==='set'
+  const block=kind==='block'
+  const approach=Math.max(0,-relative.dot(normal))
+  const impulse=approach*(block?.54:kind==='receive'?.34:kind==='set'?.25:.31)*quality
+  const tangential=relative.addScaledVector(normal,-relative.dot(normal))
+  const outgoing=ball.velocity.copy(velocity).multiplyScalar(block?.42:passing?.74:.83)
+    .addScaledVector(normal,impulse).addScaledVector(tangential,block?.18:passing?.09:.055)
+  ball.spin.multiplyScalar(block?.48:passing?.25:.17)
+    .addScaledVector(new Vector3().crossVectors(normal,tangential),passing?.77:1.55)
+    .addScaledVector(angular,passing?.64:1.47)
+    .addScaledVector(new Vector3().crossVectors(radial,normal),approach*(1-separation)*1.23).clampLength(0,92)
+  outgoing.clampLength(0,32)
+}
+
+export function measuredVolleySurface(kind: VolleyballHit, normal: Vector3, acceleration:Vector3,
+  angular:Vector3, handVelocity:Vector3, radial:Vector3): VolleySurface {
+  const block=kind==='block'
+  if (block) return {normal,velocity:handVelocity.clone().clampLength(0,6),angular:new Vector3(),radial}
+  const pass=kind==='receive'||kind==='set'
+  const underhand=kind==='underhand'
+  const effort=acceleration.length()*(pass?.19:.25)+angular.length()*(pass?.31:underhand?.48:.94)
+  const brush=new Vector3().crossVectors(angular,normal).multiplyScalar(pass?.078:.145)
+  const face=pass ? normal : normal.clone().addScaledVector(radial,.18).normalize()
+  const velocity=handVelocity.clone().clampLength(0,4).multiplyScalar(pass?.40:.53)
+    .addScaledVector(face,effort).addScaledVector(acceleration,pass?.174:underhand?.59:.31).add(brush)
+  if (kind==='jumpServe') velocity.multiplyScalar(.87)
+  return {normal:face,velocity,angular,radial}
+}
+
+/** Buttons and AI drive a virtual hand. The same collision and impulse apply to all inputs. */
+export function virtualVolleySurface(kind:VolleyballHit, power:number, aim:number, spin:number,
+  forward:number, radial:Vector3, handVelocity:Vector3, placement?:Vector3): VolleySurface {
+  const pass=kind==='receive'||kind==='set'
+  const serving=kind==='underhand'||kind==='overhand'||kind==='jumpServe'||kind==='float'
+  const normal=new Vector3(-forward*aim,pass?.98:kind==='block'?.22:serving?.63:kind==='tip'?.58:-.13,-forward)
+  if (kind==='block') return measuredVolleySurface(kind,normal.normalize(),new Vector3(),new Vector3(),handVelocity,radial)
+  const velocity=normal.clone()
+  if (placement) velocity.copy(placement)
+  else if (pass) velocity.set(-forward*aim*(2.5+power*7),2.1+power*7,-forward*(spin<-.45 ? -.9-power*4 : 1.4+power*5.7))
+  else if (serving) velocity.set(-forward*aim*(2.1+power*5.7),2.2+power*(kind==='jumpServe'?4.4:7.8),-forward*(4.5+power*10.4))
+  else velocity.set(-forward*aim*(2.4+power*10.5),kind==='tip'?3.5:-1.55-power*2.7,-forward*(kind==='tip'?4.1+power*2:5.1+power*15.1))
+  return {normal:velocity.clone().normalize(),velocity:velocity.addScaledVector(handVelocity,.11),
+    angular:new Vector3(spin*-forward*12,spin*6,0),radial}
 }

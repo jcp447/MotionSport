@@ -209,7 +209,8 @@ export class Athlete extends THREE.Group {
       if (sport === 'volleyball') {
         const hand = new Shapes(true)
         hand.finish = 'skin'
-        hand.orb([0,.022,0],[.078,.102,.056],face!.skin,10)
+        hand.orb([0,.049,0],[.100,.128,.057],face!.skin,10)
+        hand.orb([side*.075,.018,.024],[.041,.059,.044],face!.skin,8)
         const palm = hand.mesh(material)
         this.add(palm)
         this.volleyballHands.push(palm)

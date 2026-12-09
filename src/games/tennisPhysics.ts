@@ -1,3 +1,4 @@
+import { sweepContact } from './contactSweep'
 import { Quaternion, Vector3 } from 'three'
 import { TENNIS_RACKET } from '../motion/arm'
 import type { ArmPose, MotionPose, Vec3 } from '../motion/types'
@@ -60,25 +61,19 @@ export function sweepStrings(from: Vector3, to: Vector3, a: RacketFrame, b: Rack
   const t = clamp(-relative.dot(travel) / (travel.lengthSq() || 1), 0, 1)
   if (at.copy(relative).addScaledVector(travel, t).length() > TENNIS_RACKET.radiusX + radius + .002) return null
   const bound = travel.length() + a.rotation.angleTo(b.rotation) * TENNIS_RACKET.radiusX
-  let fraction = 0
-  for (let i = 0; i < 32 && fraction <= 1; i++) {
+  const fraction = sweepContact(bound, fraction => {
     at.lerpVectors(from, to, fraction)
     center.lerpVectors(a.center, b.center, fraction)
     q.slerpQuaternions(a.rotation, b.rotation, fraction)
     local.subVectors(at, center).applyQuaternion(inverse.copy(q).invert())
-    const point = stringPoint(local)
-    const gap = local.distanceTo(point) - radius
-    if (gap <= .0004) {
-      // Velocity at the contacted string, including rotation about the grip.
-      const v0 = point.clone().applyQuaternion(a.rotation).add(a.center)
-      const velocity = point.clone().applyQuaternion(b.rotation).add(b.center).sub(v0).divideScalar(dt)
-      return { fraction, string: point.clone(), point: point.clone().applyQuaternion(q).add(center),
-        normal: new Vector3(0, 0, 1).applyQuaternion(q), velocity }
-    }
-    if (bound < .00001) break
-    fraction += gap / bound
-  }
-  return null
+    return local.distanceTo(stringPoint(local)) - radius
+  })
+  if (fraction === undefined) return null
+  // Velocity at the contacted string, including rotation about the grip.
+  const v0 = closest.clone().applyQuaternion(a.rotation).add(a.center)
+  const velocity = closest.clone().applyQuaternion(b.rotation).add(b.center).sub(v0).divideScalar(dt)
+  return { fraction, string: closest.clone(), point: closest.clone().applyQuaternion(q).add(center),
+    normal: new Vector3(0, 0, 1).applyQuaternion(q), velocity }
 }
 
 export type StrokeKind = 'serve' | 'forehand' | 'backhand' | 'volley' | 'lob' | 'topspin' | 'slice' | 'smash' | 'drop'

@@ -1067,6 +1067,12 @@ legend,
   padding-block: 4px;
 }
 .tennis-scoreboard small { display: inline-block; padding: 2px 9px; color: #fffce7; background: #193e37; border-radius: 0 0 7px 7px; }
+.volleyball-scoreboard .tennis-score-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.volleyball-scoreboard .tennis-score-side { grid-template-columns: minmax(0, 1fr) clamp(36px, 13vw, 78px); }
+.volleyball-scoreboard .tennis-score-side:nth-child(2) { grid-template-columns: clamp(36px, 13vw, 78px) minmax(0, 1fr); }
+.volleyball-scoreboard .tennis-score-name { padding-inline: clamp(4px, 2vw, 13px); text-align: left; }
+.volleyball-scoreboard .tennis-score-side:nth-child(2) .tennis-score-name { text-align: right; }
+.volleyball-scoreboard .tennis-score-side:nth-child(2) .tennis-score-name i { float: right; margin: .46em 0 0 4px; }
 .tennis-bounce-call {
   position: absolute;
   top: 0;

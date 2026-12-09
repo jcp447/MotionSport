@@ -1,18 +1,17 @@
 import { Quaternion, Vector3 } from 'three'
 import type { Action, Entity, GameConfig, GameEngine, GameFrame } from '../core/types'
-import type { TennisEvent, TennisEffect } from '../core/tennisEvents'
+import type { TennisEvent, TennisEffect, TennisNetRipple } from '../core/tennisEvents'
 import { beachCourt, volleyballSlot, type VolleyballFrame, type VolleyballHit } from '../core/volleyball'
 import type { ArmPose, MotionPose } from '../motion/types'
 import { PoseTimeline } from '../motion/timeline'
-import { volleyballGesture, volleyballHands, volleyballPlatform } from '../motion/volleyballHands'
+import { volleyballGesture, volleyballHands, volleyballIntent, volleyballPlatform } from '../motion/volleyballHands'
 import { makeBall, gravity, xyz } from './ballPhysics'
 import { makeOpponentPicker } from './courtRoster'
-import { reboundInStadium } from './tennisCourt'
 import { avatar, clamp, Events, opposite, sideName, sideSign, sideWinner, skill, words, type Side, type Slot } from './sportTools'
-import { bounceVolleyball, flyVolleyball, reboundVolleyballNet, sweepPlatform, volleyballNet, volleyLaunch,
-  type Platform, type VolleyStroke } from './volleyballPhysics'
+import { bounceVolleyball, flyVolleyball, measuredVolleySurface, reboundVolleyballNet, strikeVolleyball, sweepPlatform,
+  virtualVolleySurface, volleyballNet, type Platform, type VolleySurface } from './volleyballPhysics'
 
-const {width,depth,net,radius}=beachCourt
+const {width,depth,net,radius,standOffset,standEnd}=beachCourt
 const selectOpponents = makeOpponentPicker()
 const dtFixed = 1/120
 const contacts = ['underhand','overhand','float','jumpServe','receive','set','spike','tip','block'] as const
@@ -36,12 +35,15 @@ export function volleyballTouch(count: number, previous: number, player: number,
   return {count:count+1,last:player}
 }
 
-type Plan = VolleyStroke & { since: number; hitAt: number; until: number; motion: boolean }
+type Gesture = ReturnType<typeof volleyballGesture>
+type Plan = Pick<Action,'power'|'aim'|'spin'> & {
+  kind:VolleyballHit; since:number; hitAt:number; until:number; motion:boolean; placement?:Vector3; pulse?:Gesture
+}
 type Intercept = { time:number; at:Vector3 }
 interface Athlete {
   x:number; z:number; y:number; vx:number; vz:number; vy:number; crouch:number; loading:number; landing:number
-  hands:[ArmPose,ArmPose]; plan?:Plan; previous?:Platform; expected:VolleyballHit|'ready'; footstep:number
-  timeline:PoseTimeline; hand:'right'|'left'; lastSample:number; lastGesture:number
+  hands:[ArmPose,ArmPose]; plan?:Plan; previous?:Platform[]; previousNormal?:Vector3; expected:VolleyballHit|'ready'; footstep:number
+  timeline:PoseTimeline; hand:'right'|'left'; lastSample:number; lastGesture:number; takeoff:number
 }
 function roster(config: GameConfig): Slot[] {
   const available = selectOpponents(config,4)
@@ -58,10 +60,11 @@ export function createGame(config: GameConfig): GameEngine {
   const slots = roster(config), level = skill(config.difficulty), score = [0,0], events = new Events(), audio: TennisEvent[] = []
   const players: Athlete[] = slots.map((slot,i)=>({x:i<2 ? -1.65 : 1.65,z:sideSign(slot.side)*(i<2 ? 5 : 2.5),
     y:0,vx:0,vz:0,vy:0,crouch:0,loading:0,landing:0,footstep:0,hands:volleyballHands('ready',0),
-    expected:'ready',timeline:new PoseTimeline(),hand:'right',lastSample:-Infinity,lastGesture:-Infinity}))
+    expected:'ready',timeline:new PoseTimeline(),hand:'right',lastSample:-Infinity,lastGesture:-Infinity,takeoff:-Infinity}))
   const target = config.volleyballPoints ?? (config.mode==='training' ? 5 : 15)
   const ball = makeBall(), probe = makeBall(), from = new Vector3(), movement=new Vector3()
-  const turn = new Quaternion()
+  const turn = new Quaternion(), up=new Vector3(0,1,0)
+  let netRipple:TennisNetRipple|undefined
   const near = config.players.findIndex(p=>p.id==='local')
   const home = slots[Math.max(0,volleyballSlot(Math.max(0,near),config.volleyballTogether))].side
   const serveOrder = [0,-1]
@@ -69,7 +72,7 @@ export function createGame(config: GameConfig): GameEngine {
   let clock=0, inputTime=0, remainder=0, started=0, served:Side=0, server=0, receiver=0, defending:Side=1
   let attacking:Side=0, last=-1, touches=0, lastTouch=-1, atContact=-Infinity, flutter=0, nextForecast=0
   let winner:Side|undefined, pointWinner:Side|undefined, out:VolleyballFrame['out'], impact:VolleyballFrame['impact']
-  let prediction:Intercept|undefined, headingOut=false, servingKind:VolleyballHit='underhand', fade=0
+  let prediction:Intercept|undefined, headingOut=false, pendingJumpServe=false, serveCrossed=false, fade=0
   let notice=words('Saque','Serve')
 
   const effect = (kind:TennisEffect,speed:number,at=ball.position)=>audio.push({kind,speed,at:xyz(at),spin:ball.spin.length()})
@@ -77,12 +80,14 @@ export function createGame(config: GameConfig): GameEngine {
 
   function reset() {
     phase='serve'; started=clock; touches=0; lastTouch=last=-1; atContact=-Infinity
-    flutter=0; prediction=undefined; headingOut=false; out=undefined; pointWinner=undefined; defending=opposite(served)
+    flutter=0; prediction=undefined; headingOut=false; pendingJumpServe=false; serveCrossed=false
+    out=undefined; pointWinner=undefined; defending=opposite(served)
     players.forEach((p,i)=>{
       Object.assign(p,{x:(i<2?-1:1)*1.75,z:sideSign(slots[i].side)*(i===server ? depth+.45 : i<2 ? 5.05 : 2.75),
-        y:0,vx:0,vz:0,vy:0,loading:0,landing:0,crouch:0,expected:'ready',plan:undefined,previous:undefined})
+        y:0,vx:0,vz:0,vy:0,loading:0,landing:0,crouch:0,expected:'ready',plan:undefined,previous:undefined,previousNormal:undefined,takeoff:-Infinity})
     })
-    ball.position.set(players[server].x,1.10,players[server].z-sideSign(served)*.42)
+    const p=players[server], side=sideSign(served)
+    ball.position.set(p.x+side*(p.hand==='right'?.18:-.18),1.05,p.z-side*.47)
     ball.velocity.setScalar(0); ball.spin.setScalar(0)
     notice=words('Saque','Serve')
   }
@@ -120,18 +125,18 @@ export function createGame(config: GameConfig): GameEngine {
     probe.position.copy(ball.position); probe.velocity.copy(ball.velocity); probe.spin.copy(ball.spin)
     headingOut=false
     const sign=sideSign(side)
-    const desired=kind==='receive' ? .92 : kind==='set' ? 1.76 : 2.78
+    const desired=kind==='receive' ? .99 : kind==='set' ? 1.86 : 2.64
     let best:Intercept|undefined, error=Infinity
     for (let k=1;k<=86;k++) {
       const t=k/30
       flyVolleyball(probe,1/30,flutter ? flutter+t : 0,false)
       const p=probe.position
-      if (p.y<radius || Math.abs(p.x)>width+2.25 || Math.abs(p.z)>depth+2.2) {
+      if (p.y<radius || Math.abs(p.x)>width+4.4 || Math.abs(p.z)>depth+4.5) {
         headingOut=Math.abs(p.x)>width+.36 || Math.abs(p.z)>depth+.48
         break
       }
       if (p.z*sign<.14 || probe.velocity.y>1.3) continue
-      const deviation=Math.abs(p.y-desired)+t*.045
+      const deviation=Math.abs(p.y-desired)+t*.080
       if (p.y<.34 || p.y>(kind==='spike' ? 3.43 : kind==='set' ? 2.27 : 1.69) || deviation>=error) continue
       error=deviation
       best={time:t,at:p.clone()}
@@ -139,7 +144,21 @@ export function createGame(config: GameConfig): GameEngine {
     return best
   }
 
+  function landingSide() {
+    probe.position.copy(ball.position); probe.velocity.copy(ball.velocity); probe.spin.copy(ball.spin)
+    let lastZ=probe.position.z
+    for (let k=1;k<=86;k++) {
+      flyVolleyball(probe,1/30,flutter ? flutter+k/30 : 0,false)
+      const p=probe.position
+      if (p.z*lastZ < 0 && (p.y<net+radius*.38 || Math.abs(p.x)+radius>width)) return lastZ>0?0:1
+      if (p.y<=radius) break
+      lastZ=p.z
+    }
+    return probe.position.z>=0?0:1
+  }
+
   function chooseReceive() {
+    defending=landingSide()
     const kind=cue(), a=defending, b=defending+2
     prediction=forecast(kind,defending)
     if (touches && attacking===defending && last>=0) receiver=partner(last)
@@ -154,35 +173,40 @@ export function createGame(config: GameConfig): GameEngine {
   }
 
   function jump(p:Athlete) {
-    if (p.y>0 || p.loading>0 || p.landing>0) return
-    p.loading=.15
+    if (p.y>0 || p.loading>0 || p.landing>0 || clock-p.takeoff<.34) return false
+    p.loading=.145; p.takeoff=clock
+    return true
   }
-  function plan(i:number,kind:VolleyballHit,power:number,aim:number,spin:number,tilt:number,
-    lead:number,motion=false,quality=1) {
+  function plan(i:number,kind:VolleyballHit,power:number,aim:number,spin:number,lead:number,
+    motion=false,placement?:Vector3) {
     const p=players[i]
-    if (p.plan && clock<p.plan.until && (p.plan.kind===kind || p.expected!==kind)) return
-    p.plan={ kind,power:clamp(power),aim:clamp(aim,-1,1),spin:clamp(spin,-1,1),tilt,quality,
-      since:clock,hitAt:clock+lead,until:clock+lead+(motion ? .23 : .28),motion }
-    if (jumping(kind)) jump(p)
-    effect('swing',3+power*7,ball.position)
+    if (p.plan && clock<p.plan.until) return
+    p.plan={ kind,power:clamp(power),aim:clamp(aim,-1,1),spin:clamp(spin,-1,1),
+      since:clock,hitAt:clock+lead,until:clock+lead+(motion ? kind==='block'?.66:.15 : .24),motion,placement }
+    if (!motion && jumping(kind)) jump(p)
+    if (kind!=='block') effect('swing',3+power*7,ball.position)
   }
-  function toss(i:number,kind:VolleyballHit,action:Action,tilt:number,motion=false) {
-    servingKind=kind
+  function toss(i:number,kind:VolleyballHit,action?:Action,motion=false) {
     const p=players[i], sign=sideSign(slots[i].side)
     const lead=kind==='underhand' ? .21 : kind==='jumpServe' ? .52 : .39
-    plan(i,kind,action.power,action.aim,action.spin,tilt,lead,motion)
-    const h=volleyballPlatform(kind,volleyballHands(kind,0,p.timeline.sample(inputTime,false)??undefined),p.hand)
-    ball.position.set(p.x-sign*h.a.x,h.a.y, p.z-sign*Math.max(.28,h.a.z))
-    ball.velocity.set(0,kind==='jumpServe' ? 4.65 : kind==='underhand' ? 1.12 : 2.06,0)
+    if (action) plan(i,kind,action.power,action.aim,action.spin,motion?.015:lead,motion)
+    const hand=p.hand==='right'?-1:1
+    ball.position.set(p.x-sign*hand*.18,kind==='jumpServe' ? 1.46 : kind==='underhand' ? 1.05 : 1.67,p.z-sign*.47)
+    ball.velocity.set(0,kind==='jumpServe' ? 5.85 : kind==='underhand' ? .72 : 2.12,0)
     ball.spin.setScalar(0); last=i; started=clock; phase='toss'
+    pendingJumpServe=kind==='jumpServe' && motion
     audio.push({kind:'live'})
   }
 
-  function contact(i:number, shot:VolleyStroke, pointAt:Vector3, centerAt:Vector3) {
-    const side=slots[i].side, own=sideSign(side), blocking=shot.kind==='block'
+  function contact(i:number, kind:VolleyballHit, surface:VolleySurface, pointAt:Vector3, centerAt:Vector3) {
+    const side=slots[i].side, own=sideSign(side), blocking=kind==='block'
     if (phase==='rally') {
-      if (blocking && (side===attacking || Math.abs(centerAt.z)>.97 || centerAt.y<net-.10)) return false
-      if (!blocking && side!==defending) return false
+      if (blocking && (side===attacking || !impact || isServe(impact.kind) || Math.abs(centerAt.z)>.64 || centerAt.y<net-radius*.45)) return false
+      if (!blocking && centerAt.z*own<-.015) return false
+      if (impact&&isServe(impact.kind)&&side===attacking&&!serveCrossed) {
+        point(opposite(side),words('Falta de saque','Service fault'))
+        return true
+      }
       const call=volleyballTouch(side===attacking?touches:0,lastTouch,i,blocking)
       if (call.fault) {
         point(opposite(side),call.fault==='doubleContact'?words('Doble toque','Double contact'):words('Cuatro toques','Four hits'))
@@ -191,18 +215,15 @@ export function createGame(config: GameConfig): GameEngine {
       touches=call.count
       lastTouch=call.last
     } else touches=0
-    const keep=shot.kind==='receive'||shot.kind==='set'
-    defending=keep ? side : opposite(side)
 
     ball.position.copy(centerAt)
-    const teamMate=players[partner(i)]
     const speed=ball.velocity.length()
-    volleyLaunch(ball,shot,own,{x:teamMate.x,y:teamMate.y,z:teamMate.z})
-    flutter=shot.kind==='float' ? dtFixed : 0
-    impact={kind:shot.kind,player:i,at:xyz(pointAt)}
-    notice=label[shot.kind]; phase='rally'; atContact=clock
+    strikeVolleyball(ball,kind,surface)
+    flutter=kind==='float' || (kind==='jumpServe' && ball.spin.length()<3) ? dtFixed : 0
+    impact={kind,player:i,at:xyz(pointAt),normal:xyz(surface.normal),outgoing:xyz(ball.velocity)}
+    notice=label[kind]; phase='rally'; atContact=clock; pendingJumpServe=false
     attacking=side; last=i; nextForecast=0
-    effect(shot.kind==='receive' ? 'forearms' : shot.kind==='set' ? 'fingertips' : shot.kind==='block' ? 'block' : 'volleyHit',
+    effect(kind==='receive' ? 'forearms' : kind==='set' ? 'fingertips' : blocking ? 'block' : 'volleyHit',
       Math.max(speed*.55,ball.velocity.length()),pointAt)
     events.emit('hit')
     return true
@@ -213,15 +234,15 @@ export function createGame(config: GameConfig): GameEngine {
     if (p.plan || slots[i].human>=0) return
     if (phase==='serve' && server===i && clock-started>1.0) {
       const kind=level>.7&&(score[0]+score[1])%2===1 ? 'jumpServe' : (score[0]+score[1])%3===0 ? 'underhand':'float'
-      toss(i,kind,{kind,power:.65,aim:(Math.random()-.5)*.81,spin:kind==='float' ? 0 : .18},.11)
+      toss(i,kind,{kind,power:.58,aim:(Math.random()-.5)*.51,spin:kind==='float' ? 0 : .12})
       return
     }
     if (phase!=='rally') return
     if (p.expected==='block') {
-      const preparation = attacking===defending && touches===2 && side!==attacking ? prediction : undefined
+      const preparation = attacking===defending && touches>0 && side!==attacking ? prediction : undefined
       const t=preparation ? preparation.time+.15 : (sideSign(side)*.28-ball.position.z)/(ball.velocity.z||.00001)
       if (t>.07 && t<.66 && (preparation || ball.position.y+ball.velocity.y*t-gravity*t*t*.5>net-.12-.18*(1-level)))
-        plan(i,'block',.42+level*.18,.24,0,.03,Math.max(.23,t),false,.79+level*.19)
+        plan(i,'block',.42+level*.18,0,0,Math.max(.23,t))
       return
     }
     if (i!==receiver || !prediction || p.expected==='ready' || (headingOut && attacking!==side)) return
@@ -235,21 +256,25 @@ export function createGame(config: GameConfig): GameEngine {
     const late = Math.random() < (.055+pressure)*(1.55-level) ? .18+(1-level)*.14 : 0
     const attack = kind==='spike' || kind==='tip'
     const aiming = attack ? gap*.076*sideSign(side)+error*2.35 : error*.88
-    plan(i,kind,kind==='spike' ? .66+level*.25 : .49+error*.2,clamp(aiming,-.97,.97),
-      kind==='spike' ? .40+error*.23 : .04,kind==='receive' ? .10+error*.19 : error*.48,
-      Math.max(.035,lead+error*.16+late),false,.74+level*.23-Math.min(.20,late))
+    const mate=players[partner(i)], sign=sideSign(side)
+    const setDepth=kind==='set' ? 1.1 + (1-level)*1.3 : Math.max(1.7,Math.abs(mate.z)*.65)
+    const time=kind==='set'?1.19:1.04
+    const placement=attack ? undefined : new Vector3((mate.x*.77-prediction.at.x)/time+error*4,
+      (kind==='set'?6.0:4.2)+error*3-late*.9,(sign*setDepth-prediction.at.z)/time+error*5)
+    plan(i,kind,kind==='spike' ? .60+level*.24 : .50+error*.2,clamp(aiming,-.97,.97),
+      kind==='spike' ? .38+error*.23 : .04,Math.max(.035,lead+error*.16+late),false,placement)
   }
 
   function move(i:number,dt:number) {
     const p=players[i], slot=slots[i], sign=sideSign(slot.side)
     const active=phase==='rally' && i===receiver && defending===slot.side
-    const opponentApproach=defending!==slot.side && attacking===defending && touches===2 ? prediction : undefined
-    const nearNet = Math.abs(ball.position.z)<3.4 && ball.position.y>net-.14 && ball.velocity.z*sign>0
+    const opponentApproach=defending!==slot.side && attacking===defending && touches>0 ? prediction : undefined
+    const nearNet = impact && !isServe(impact.kind) && Math.abs(ball.position.z)<3.4 && ball.position.y>net-.14 && ball.velocity.z*sign>0
     const netTime = clamp((sign*.22-ball.position.z)/(ball.velocity.z||.00001),0,.22)
     const blockAim=opponentApproach ? opponentApproach.at.x*.89 : ball.position.x+ball.velocity.x*netTime
-    const blocker = players[slot.side].z*sign-.16*Math.abs(players[slot.side].x-blockAim) <
-      players[slot.side+2].z*sign-.16*Math.abs(players[slot.side+2].x-blockAim) ? slot.side : slot.side+2
-    const block=phase==='rally' && i===blocker && i!==receiver && last>=0 && (opponentApproach || nearNet)
+    const blocker = players[slot.side].z*sign+.26*Math.abs(players[slot.side].x-blockAim) <
+      players[slot.side+2].z*sign+.26*Math.abs(players[slot.side+2].x-blockAim) ? slot.side : slot.side+2
+    const block=phase==='rally' && (p.plan?.kind==='block' || i===blocker && i!==receiver && last>=0 && (opponentApproach || nearNet))
     let x=(i<2?-1:1)*1.75,z=sign*(i<2?5:3.2)
     if (phase==='toss' || phase==='serve') {
       if (i===server) { x=p.x; z=p.z }
@@ -257,11 +282,11 @@ export function createGame(config: GameConfig): GameEngine {
       x=p.x; z=p.z
     } else if (active && prediction) {
       const at=prediction.at
-      const kind=cue(), hands=volleyballPlatform(kind,p.hands,p.hand)
+      const kind=p.plan?.kind ?? cue(), hands=volleyballPlatform(kind,p.hands,p.hand)
       const offset=hands.a.clone().lerp(hands.b,.5)
       const blend=kind==='spike'? .67 : .52
       x=at.x + sign*offset.x*blend
-      z=sign*clamp(at.z*sign+Math.max(.25,offset.z),.43,depth+1.20)
+      z=sign*clamp(at.z*sign+Math.max(.25,offset.z),.43,depth+4.0)
     } else if (block) {
       x=clamp(blockAim,-width,width); z=sign*.46
     } else if (phase==='rally' && prediction && defending===slot.side) {
@@ -274,13 +299,13 @@ export function createGame(config: GameConfig): GameEngine {
     const response=36*dt*(p.y>0?.36:1)
     const maxSpeed=7.1
     const desired=(delta:number)=>Math.sign(delta)*Math.min(maxSpeed, Math.sqrt(2*36*Math.abs(delta)))
-    p.vx+=clamp(desired(clamp(x,-width-1.42,width+1.42)-p.x)-p.vx,-response,response)
+    p.vx+=clamp(desired(clamp(x,-width-3.8,width+3.8)-p.x)-p.vx,-response,response)
     p.vz+=clamp(desired(z-p.z)-p.vz,-response,response)
     p.x+=p.vx*dt
     p.z=sign*Math.max(.40,(p.z+p.vz*dt)*sign)
     if (p.loading>0) {
       p.loading=Math.max(0,p.loading-dt)
-      p.crouch=.17*Math.sin((1-p.loading/.15)*Math.PI*.78)
+      p.crouch=.17*Math.sin((1-p.loading/.145)*Math.PI*.78)
       if (!p.loading) { p.vy=4.55; p.y=.001; effect('sandStep',3,ball.position) }
     } else if (p.y>0) {
       p.y+=p.vy*dt-.5*gravity*dt*dt; p.vy-=gravity*dt
@@ -299,69 +324,107 @@ export function createGame(config: GameConfig): GameEngine {
 
   function pose(i:number,dt:number) {
     const p=players[i], sample=p.timeline.sample(inputTime,false)
-    if (p.plan && clock>p.plan.until) p.plan=undefined
-    if (sample && sample.time>p.lastSample) {
+    const side=sideSign(slots[i].side)
+    const gesture=sample && volleyballGesture(sample)
+    if (p.plan && (clock>p.plan.until || p.plan.motion && !sample)) {
+      p.plan=undefined; p.previous=undefined
+    }
+    if (sample && gesture && sample.time>p.lastSample && slots[i].human>=0) {
       p.lastSample=sample.time; p.hand=sample.hand
-      const g=volleyballGesture(sample)
-      if (clock-p.lastGesture>.22 && (g.angular>2.65 || g.linear>4.4) && slots[i].human>=0) {
-        p.lastGesture=clock
-        if (phase==='serve' && i===server) {
-          const kind=g.lift>7.5 && g.pitch>.18 ? 'jumpServe' : g.pitch>.15 ? (Math.abs(g.spin)<.18?'float':'overhand') : 'underhand'
-          toss(i,kind,{kind,power:g.power,aim:g.aim,spin:g.spin},-g.pitch*.28,true)
-        } else if (phase==='toss' && i===server && p.plan) {
-          Object.assign(p.plan,{power:g.power,spin:g.spin,aim:g.aim,tilt:-g.pitch*.32})
-        } else if (phase==='rally' && (i===receiver || p.expected==='block')) {
-          let kind:VolleyballHit=p.expected==='block' ? 'block' : cue()
-          if (kind==='spike' && g.power<.34) kind='tip'
-          else if (kind==='receive' && ball.position.y>1.55 && g.lift>6 && Math.abs(g.pitch)>.20) kind='set'
-          else if (kind==='set' && ball.position.y<1.32 && g.lift<3.6) kind='receive'
-          if (g.lift>6 && (kind==='spike'||kind==='block')) jump(p)
-          const tilt=kind==='set' ? g.pitch : g.pitch*.45
-          plan(i,kind,g.power,g.aim,g.spin,tilt,kind==='spike' ? .30 : kind==='block' ? .22 : .055,true,.88)
+      const play=phase==='rally', serving=(phase==='serve'||phase==='toss')&&i===server
+      const active=p.plan
+      if (active?.motion && active.kind!=='block') {
+        const effort=(input:Gesture)=>input.angular+input.linear*.25
+        if (!active.pulse || effort(gesture)>effort(active.pulse)) active.pulse=gesture
+        if (play && gesture.attack && (active.kind==='receive'||active.kind==='set'||active.kind==='tip')) {
+          const attack=volleyballIntent(gesture,ball.position.y-p.y)
+          if (attack!==active.kind) { active.kind=attack; p.previous=undefined }
+        }
+      }
+      if (clock-p.lastGesture>.115 && (play||serving)) {
+        if (gesture.jump && (play||phase==='serve') && jump(p)) {
+          p.lastGesture=clock
+          if (serving) toss(i,'jumpServe',undefined,true)
+          else if (p.expected==='block') plan(i,'block',0,0,0,.25,true)
+        } else if (phase==='serve' && serving && gesture.forward) {
+          p.lastGesture=clock
+          toss(i,'underhand',{kind:'underhand',power:0,aim:0,spin:0},true)
+          if (p.plan) p.plan.pulse=gesture
+        } else if (serving && pendingJumpServe && gesture.attack && p.y>.10) {
+          p.lastGesture=clock
+          plan(i,'jumpServe',0,0,0,0,true)
+          if (p.plan) p.plan.pulse=gesture
+        } else if (play && p.expected!=='block' && gesture.push && !gesture.jump &&
+            (i===receiver || ball.position.distanceTo(movement.set(p.x,1.5+p.y,p.z))<2.1)) {
+          const kind=volleyballIntent(gesture,ball.position.y-p.y)
+          p.lastGesture=clock
+          plan(i,kind,0,0,0,0,true)
+          if (p.plan?.since===clock) p.plan.pulse=gesture
         }
       }
     }
-    const strike=p.plan, kind=strike?.kind ?? p.expected
+    const strike=p.plan
+    let kind=strike?.kind ?? p.expected
+    if (!strike && gesture && kind!=='block') {
+      if (phase==='toss' && pendingJumpServe && i===server) kind='jumpServe'
+      else if (phase==='rally' && i===receiver) kind=gesture.normal.z>.63 && ball.position.y-p.y>1.47
+        ? 'spike' : ball.position.y-p.y>1.52 ? 'set' : 'receive'
+    }
     let swing=0
     if (strike && !strike.motion) {
       const progress=(clock-strike.hitAt)/Math.max(.12,strike.hitAt-strike.since)
       swing=.18*Math.sin(clamp(progress+.73,0,1.6)*Math.PI)-.11*Math.max(0,-progress)
     }
-    const adjustment=prediction && i===receiver && !sample
-      ? clamp((prediction.at.y-(p.y+(kind==='receive'?.91:1.75)))*.32,-.17,.13) : 0
-    p.hands=volleyballHands(kind,p.crouch,sample??undefined,swing,adjustment)
-    if (!strike) { p.previous=undefined; return }
-    const local=volleyballPlatform(strike.kind,p.hands,p.hand)
-    turn.setFromAxisAngle(new Vector3(0,1,0),slots[i].side===0?Math.PI:0)
+    const adjustment=prediction && i===receiver && kind!=='block'
+      ? clamp((prediction.at.y-(p.y+(kind==='receive'?1.02:1.82)))*.43,-.24,.15) : 0
+    // Real motion drives the wrists between contact windows as well as during them.
+    p.hands=volleyballHands(kind,p.crouch,sample??undefined,swing,adjustment,p.hands,1-Math.exp(-(sample?48:31)*dt))
+    if (!strike) { p.previous=undefined; p.previousNormal=undefined; return }
     movement.set(p.x,p.y,p.z)
-    const current={a:local.a.applyQuaternion(turn).add(movement),b:local.b.applyQuaternion(turn).add(movement),radius:local.radius}
+    turn.setFromAxisAngle(up,side===1?Math.PI:0)
+    const world=(hand?:number)=>{
+      const local=volleyballPlatform(strike.kind,p.hands,p.hand,hand)
+      return {a:local.a.applyQuaternion(turn).add(movement),b:local.b.applyQuaternion(turn).add(movement),radius:local.radius}
+    }
+    const current=(kind==='block'||kind==='set')?[world(0),world(1)]:[world()]
     const previous=p.previous
-    p.previous=current
-    if (phase==='rally' && strike.kind==='block' && strike.motion && p.y>0 &&
-      [current.a,current.b].some(hand=>Math.abs(hand.z)<.074 && Math.abs(hand.x)<width && hand.y>net-.18 && hand.y<net+.018)) {
+    const normal=(kind==='block' ? new Vector3(0,.15,1).normalize() : gesture?.normal.clone())?.applyQuaternion(turn)
+    const previousNormal=p.previousNormal
+    p.previous=current; p.previousNormal=normal
+    if ((phase!=='rally' && (phase!=='toss' || i!==server)) || clock-atContact<.075 || !previous) return
+    if (kind==='block' && (p.y<.14 || p.loading>0)) return
+    if (!strike.motion && clock<strike.hitAt-(kind==='block'?.095:.12)) return
+    if (phase==='toss' && clock-started<(kind==='underhand'?.02:.17)) return
+    if (phase==='rally' && kind==='block' && current.some(hand=>Math.abs(hand.b.z)<.073 && Math.abs(hand.b.x)<width && hand.b.y>net-.15 && hand.b.y<net+.028)) {
       point(opposite(slots[i].side),words('Toque de red','Net fault'))
       return
     }
-    if ((phase!=='rally' && (phase!=='toss' || i!==server)) || clock-atContact<(strike.kind==='block' ? .054 : .20) || !previous) return
-    if ((!strike.motion||jumping(strike.kind)||phase==='toss') && clock<strike.hitAt-(strike.kind==='block'?.095:.12)) return
-    if (phase==='toss' && clock-started<.13) return
-    if (phase==='rally' && strike.kind!=='block' && (ball.position.z*sideSign(slots[i].side)<.03 || ball.velocity.y>1.5)) return
-    if (strike.kind==='block' && Math.abs(p.z)<.60 && ball.position.z*sideSign(slots[i].side)<-.46) return
-    const hit=sweepPlatform(from,ball.position,previous,current)
+    if (phase==='rally' && kind!=='block' && ball.position.z*side<-.05) return
+    let hit:ReturnType<typeof sweepPlatform>
+    current.forEach((platform,index)=>{
+      const candidate=sweepPlatform(from,ball.position,previous[index]??platform,platform)
+      if (candidate && (!hit || candidate.t<hit.t)) hit=candidate
+    })
     if (!hit) return
     const at=from.clone().lerp(ball.position,hit.t)
-    const travel=hit.carry.length()/dt
-    const gap=hit.point.distanceTo(at)
-    const impulse=beachCourt.mass*Math.abs(ball.velocity.y)
-    const effort=(travel-2.0)*.023+(strike.kind==='receive' ? impulse*.023 : 0)
-    const shot={...strike,power:clamp(strike.power+effort),
-      aim:clamp(strike.aim+hit.carry.x/dt*.046,-1,1),quality:clamp(strike.quality-gap*.36,.50,1)}
-    if (contact(i,shot,hit.point,at)) { p.plan=undefined; p.previous=undefined }
+    const velocity=hit.carry.divideScalar(dt)
+    if (strike.motion && gesture && normal && previousNormal) normal.lerp(previousNormal,1-hit.t).normalize()
+    const pulse=strike.pulse
+    const retained=pulse && gesture ? clamp(1-(clock-strike.since)/.17)*.72 : 0
+    const surface=strike.motion && gesture && normal
+      ? measuredVolleySurface(strike.kind,normal,gesture.acceleration.lerp(pulse?.acceleration??gesture.acceleration,retained).applyQuaternion(turn),
+        gesture.omega.lerp(pulse?.omega??gesture.omega,retained).applyQuaternion(turn),velocity,hit.radial)
+      : virtualVolleySurface(strike.kind,strike.power,strike.aim,strike.spin,side,hit.radial,velocity,strike.placement)
+    if (contact(i,strike.kind,surface,hit.point,at)) { p.plan=undefined; p.previous=undefined }
   }
 
   function advance(dt:number) {
     clock+=dt; fade=Math.max(0,fade-dt*2.7)
     if (phase==='finished') return
+    if (netRipple) {
+      netRipple.age+=dt
+      if (netRipple.age>.60) netRipple=undefined
+    }
     if (phase==='rally') {
       if (clock>=nextForecast) { chooseReceive(); nextForecast=clock+.050 }
     }
@@ -369,21 +432,26 @@ export function createGame(config: GameConfig): GameEngine {
     if (phase!=='serve') {
       if (flutter) flutter+=dt
       flyVolleyball(ball,dt,flutter)
-      reboundInStadium(ball.position,ball.velocity,radius,(material,speed)=>effect(material,speed))
+      if (Math.abs(ball.position.x)>standOffset-radius && Math.abs(ball.position.z)<standEnd && ball.position.y<5 && ball.velocity.x*ball.position.x>0) {
+        effect('stands',Math.abs(ball.velocity.x))
+        ball.position.x=Math.sign(ball.position.x)*(standOffset-radius)
+        ball.velocity.x*=-.39
+      }
     }
     if (phase==='rally') {
       const hit=volleyballNet(from,ball.position)
-      if (hit && clock-atContact>.045) {
+      const sign=sideSign(attacking)
+      if (!hit && from.z*sign>0 && ball.position.z*sign<=0) serveCrossed=true
+      if (hit) {
         if (hit.kind==='outside'||hit.kind==='antenna'||hit.kind==='under')
-          point(opposite(attacking),hit.kind==='antenna'?words('Antena','Antenna'):words('Fuera del espacio de paso','Outside crossing space'),ball.position)
-        else {
-          const speed=Math.abs(ball.velocity.z)
-          ball.position.lerpVectors(from,ball.position,hit.t)
-          reboundVolleyballNet(ball,hit.kind)
-          if (ball.velocity.z*from.z>=0) defending=ball.position.z>=0?0:1
-          // Release the sphere from the tape after an impact on its top edge.
-          ball.position.z+=Math.sign(ball.velocity.z)*.025
-          if (hit.kind==='tape' && ball.velocity.y>0) ball.position.y=Math.max(ball.position.y,net+radius+.008)
+          point(opposite(attacking),hit.kind==='antenna'?words('Antena','Antenna'):words('Fuera del espacio de paso','Outside crossing space'),new Vector3(hit.x,0,hit.z))
+        else if ('surface' in hit) {
+          const direction=Math.sign(ball.velocity.z)
+          ball.position.set(hit.x,hit.y,hit.z)
+          const speed=reboundVolleyballNet(ball,hit)
+          ball.position.y+=hit.ny*.003
+          ball.position.z+=hit.nz*.003
+          netRipple={x:hit.x,y:hit.y,age:0,strength:clamp(speed/13,.15,1),direction}
           effect(hit.kind,speed)
           nextForecast=0
         }
@@ -397,7 +465,7 @@ export function createGame(config: GameConfig): GameEngine {
         const distance=Math.hypot(dx,dz)
         if (distance<.74) {
           const support=receiver===side ? second : first
-          support.x=clamp(support.x+(support===second ? 1 : -1)*Math.sign(dx||1)*Math.min(.74-distance,2.1*dt),-width-1.42,width+1.42)
+          support.x=clamp(support.x+(support===second ? 1 : -1)*Math.sign(dx||1)*Math.min(.74-distance,2.1*dt),-width-3.8,width+3.8)
         }
       }
     }
@@ -407,7 +475,8 @@ export function createGame(config: GameConfig): GameEngine {
         const grounded=ball.position.clone().lerp(from,
           clamp((radius-ball.position.y)/Math.max(.000001,from.y-ball.position.y)))
         const inside=Math.abs(grounded.x)<=width+radius*.3&&Math.abs(grounded.z)<=depth+radius*.3
-        if (phase==='toss') point(opposite(served),words('Falta de saque','Service fault'))
+        if (phase==='toss' || inside&&impact&&isServe(impact.kind)&&grounded.z*sideSign(attacking)>=0)
+          point(opposite(served),words('Falta de saque','Service fault'))
         else if (!inside) point(opposite(attacking),words('OUT','OUT'),grounded)
         else point(grounded.z>=0?1:0,impact&&isServe(impact.kind)&&grounded.z*sideSign(attacking)<0 ? words('Saque directo','Ace') : words('Balón al suelo','Ball down'))
       }
@@ -443,17 +512,17 @@ export function createGame(config: GameConfig): GameEngine {
       if (!players[i] || phase==='point' || phase==='finished') return
       if (phase==='serve' && i===server) {
         const kind=contacts.find(k=>k===a.kind && isServe(k)) ?? (Math.abs(a.spin)>.42?'overhand':a.power>.82?'jumpServe':'underhand')
-        toss(i,kind,a,0)
+        toss(i,kind,a)
       } else if (phase==='rally' && (i===receiver || a.kind==='block' && defending===slots[i].side)) {
         const kind=contacts.find(k=>k===a.kind&&!isServe(k)) ?? cue()
-        plan(i,kind,a.power,a.aim,a.spin,kind==='set' ? a.spin*.94 : 0,jumping(kind) ? .31 : .12)
+        plan(i,kind,a.power,a.aim,a.spin,kind==='block'?.31:.12)
       }
     },
     drainCourtEvents() { return audio.splice(0) },
     frame(): GameFrame {
       const current=phase==='serve'||phase==='toss'?server:receiver
       const entities=players.map((p,i):Entity=>({
-        ...avatar('p'+i,slots[i],p.x,p.z,p.plan?.kind || (phase==='toss'?servingKind:p.expected)),
+        ...avatar('p'+i,slots[i],p.x,p.z,p.plan?.kind || (phase==='toss'&&pendingJumpServe&&i===server?'jumpServe':p.expected)),
         y:p.y,crouch:p.crouch,airborne:p.y>0,
         avatar:slots[i].avatar,faceKey:slots[i].name,hands:p.hands,
         expression:winner!==undefined?(slots[i].side===winner?'celebrate':'defeat')
@@ -462,13 +531,13 @@ export function createGame(config: GameConfig): GameEngine {
       const ballEntity:Entity={id:'ball',kind:'ball',...xyz(ball.position),rotation:{x:ball.rotation.x,y:ball.rotation.y,z:ball.rotation.z,w:ball.rotation.w}}
       const status=phase==='finished'||phase==='point'?notice:
         phase==='serve'||phase==='toss'?words('Saque · '+slots[server].name,'Serve · '+slots[server].name) :
-          words(label[cue()].es+' · '+slots[current].name,label[cue()].en+' · '+slots[current].name)
+          words(slots[current].name+' · '+ownTouches()+' / 3 toques',slots[current].name+' · '+ownTouches()+' / 3 touches')
       return {entities:[ballEntity,...entities],scores:([0,1] as Side[]).map(side=>({label:sideName(slots,side),value:String(score[side])})),
-        status,hint:phase==='serve'?words('Eleva el móvil para sacar por arriba o realiza un balanceo bajo.','Raise the phone for an overhand serve or swing low.'):
-          phase==='rally'?words('Recibe, coloca y remata. Máximo tres toques.','Receive, set and spike. Three touches maximum.') : notice,
+        status,hint:phase==='serve'?words('Balancea hacia delante para sacar de abajo. Eleva el móvil con la pantalla arriba para iniciar un saque en salto.','Swing forward for an underhand serve. Lift the phone screen-up to start a jump serve.'):
+          phase==='rally'?words('Orienta las manos y elige tu golpe. Máximo tres toques.','Angle your hands and choose your shot. Three touches maximum.') : notice,
         activePlayer:slots[current].human,finished:phase==='finished',winner:phase==='finished'&&winner!==undefined?sideWinner(slots,winner):undefined,event:events.current,
         volleyball:{inPlay:phase==='rally'||phase==='toss',server,touches:ownTouches(),target,winner:phase==='finished'?winner:undefined,
-          out,fade,expected:phase==='rally'?cue():undefined,impact,velocity:xyz(ball.velocity),spin:xyz(ball.spin)},
+          out,fade,netRipple:netRipple&&{...netRipple},expected:phase==='rally'?cue():undefined,impact,velocity:xyz(ball.velocity),spin:xyz(ball.spin)},
       }
     },
   }

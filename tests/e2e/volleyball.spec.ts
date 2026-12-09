@@ -19,8 +19,18 @@ test('plays a beach-volleyball point with a score that hides at serve and report
   const board=page.getByTestId('volleyball-scoreboard')
   await expect(board).toHaveAttribute('data-hidden','false')
   await expect(board.getByText('A 5')).toBeVisible()
-  await page.getByRole('slider',{name:'Potencia',exact:true}).fill('0.96')
-  await page.getByRole('slider',{name:'Dirección',exact:true}).fill('1')
+  for(const width of [1100,390]){
+    await page.setViewportSize({width,height:790})
+    const columns=await board.locator('.tennis-score-side').evaluateAll(sides=>sides.map(side=>{
+      const {x,width,height}=side.getBoundingClientRect()
+      return {x,width,height,points:side.querySelector('b')!.getBoundingClientRect().width}
+    }))
+    expect(columns[0].width).toBeCloseTo(columns[1].width,0)
+    expect(columns[0].height).toBe(columns[1].height)
+    expect(columns[0].points).toBe(columns[1].points)
+  }
+  await page.getByRole('slider',{name:'Potencia',exact:true}).fill('0.74')
+  await page.getByRole('slider',{name:'Dirección',exact:true}).fill('-0.8')
   await page.getByRole('slider',{name:'Efecto',exact:true}).fill('0.5')
   await page.getByRole('button',{name:'Saque por arriba',exact:true}).click()
   await expect(board).toHaveAttribute('data-hidden','true')
