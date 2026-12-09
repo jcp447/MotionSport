@@ -1,4 +1,4 @@
-import type { VolleyballDiagnostic, VolleyballFrame } from '../core/volleyball'
+import { beachCourt, type VolleyballDiagnostic, type VolleyballFrame } from '../core/volleyball'
 import type { Entity, Lang } from '../core/types'
 
 const actions = {
@@ -14,6 +14,15 @@ const reasons: Record<NonNullable<NonNullable<VolleyballDiagnostic['gesture']>['
   outOfReach:['El balón queda fuera de alcance','Ball is out of reach'],
   noContact:['El balón no tocó la superficie durante el gesto','The ball missed the surface during the gesture'],
   stale:['Se perdió el seguimiento','Tracking was lost'],
+  preparation:['Preparación, sin contacto','Wind-up, no contact'],
+  notForward:['Falta impulso hacia delante','No forward drive'],
+  early:['Antes de la ventana aérea','Before the airborne window'],
+  forward:['Impulso hacia delante','Forward drive'],
+}
+const phases={
+  toss:['Lanzamiento','Toss'],takeoff:['Impulso del salto','Takeoff'],preparation:['Preparación','Wind-up'],
+  forward:['Aceleración hacia delante','Forward swing'],contact:['Contacto','Contact'],
+  followThrough:['Finalización','Follow-through'],landing:['Aterrizaje','Landing'],
 }
 
 export function VolleyballDiagnostics({data,entities,lang}:{data:VolleyballFrame;entities:Entity[];lang:Lang}) {
@@ -22,6 +31,7 @@ export function VolleyballDiagnostics({data,entities,lang}:{data:VolleyballFrame
   const magnitude=(v:{x:number;y:number;z:number})=>Math.hypot(v.x,v.y,v.z)
   const angular=magnitude(data.spin)
   const axis=angular>.001 ? vector({x:data.spin.x/angular,y:data.spin.y/angular,z:data.spin.z/angular}) : '—'
+  const force={x:data.magnus.x*beachCourt.mass,y:data.magnus.y*beachCourt.mass,z:data.magnus.z*beachCourt.mass}
   const jumpKinds={serve:actions.jumpServe,attack:['Remate','Spike'],block:actions.block,normal:['Normal','Normal']}
   return <section className="game-status" data-testid="volleyball-diagnostics">
     <strong>{es?'Diagnóstico de voleibol':'Volleyball diagnostics'}</strong>
@@ -31,15 +41,21 @@ export function VolleyballDiagnostics({data,entities,lang}:{data:VolleyballFrame
     <span>{es?'Velocidad del balón':'Ball speed'} · {magnitude(data.velocity).toFixed(1)} m/s · XYZ {vector(data.velocity)}</span>
     <span>{es?'Velocidad angular y eje':'Angular speed and axis'} · {angular.toFixed(1)} rad/s · XYZ {axis}</span>
     <span>{es?'Aceleración Magnus':'Magnus acceleration'} · {magnitude(data.magnus).toFixed(2)} m/s² · XYZ {vector(data.magnus)}</span>
+    <span>{es?'Fuerza Magnus XYZ':'Magnus force XYZ'} · {vector(force)} N</span>
     {data.impact && <>
       <span>{es?'Punto de contacto XYZ':'Contact point XYZ'} · {vector(data.impact.at)} m</span>
       <span>{es?'Normal de contacto XYZ':'Contact normal XYZ'} · {vector(data.impact.normal)}</span>
       <span>{es?'Velocidad de salida XYZ':'Outgoing velocity XYZ'} · {vector(data.impact.outgoing)} m/s</span>
+      <span>{es?'Velocidad del golpe antes y después del límite':'Shot speed before and after the limit'} · {data.impact.rawSpeed.toFixed(2)} → {data.impact.limitedSpeed.toFixed(2)} m/s</span>
+      <span>{es?'Altura de contacto respecto a la red':'Contact height relative to net'} · {(data.impact.at.y-beachCourt.net).toFixed(2)} m</span>
     </>}
-    {data.diagnostics.map(({player,state,role,gesture,surface,jump,jumpPeak,handAboveNet,missedJumps,duplicates})=><section key={player}
-      className="game-status" data-testid="volleyball-player-diagnostic" data-role={role} data-state={state} data-jump={jump?.kind}
+    {data.diagnostics.map(({player,human,state,role,gesture,surface,jump,jumpPeak,handAboveNet,missedJumps,duplicates,swingPhase,phoneSpeed,shoulders,maxHandReach})=><section key={player}
+      className="game-status" data-testid={human?'volleyball-player-diagnostic':'volleyball-cpu-diagnostic'} data-role={role} data-state={state} data-jump={jump?.kind}
       data-jump-at={jump?.pressedAt}>
       <strong>{entities.find(e=>e.id===`p${player}`)?.faceKey} · {roles[role][l]} · {states[state][l]}</strong>
+      {swingPhase && <span>{es?'Fase del golpe':'Swing phase'} · {phases[swingPhase][l]}</span>}
+      {human && <span>{es?'Velocidad estimada del móvil':'Estimated phone speed'} · {phoneSpeed.toFixed(2)} m/s</span>}
+      {shoulders && <span>{es?'Hombros XYZ':'Shoulders XYZ'} · {shoulders.map(vector).join(' / ')} m · {es?'Alcance de la mano':'Palm reach'} {maxHandReach.toFixed(2)} m</span>}
       <span>{es?'Gesto':'Gesture'} · {gesture ? [inputs[gesture.input][l],gesture.interpreted && actions[gesture.interpreted][l],
         outcomes[gesture.result][l],gesture.reason && reasons[gesture.reason][l]].filter(Boolean).join(' → ') : '—'}</span>
       <span>{es?'Separación entre balón y superficie':'Ball-to-surface gap'} · {surface ? `${surface.gap.toFixed(2)} m` : '—'}</span>

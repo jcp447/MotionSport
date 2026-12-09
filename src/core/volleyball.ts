@@ -22,14 +22,20 @@ export type VolleyballHit = 'underhand' | 'overhand' | 'float' | 'jumpServe' | '
 export type VolleyballRole = 'waiting' | 'receive' | 'set' | 'attack' | 'block' | 'serve'
 export type VolleyballGesture = 'lift' | 'push' | 'attack' | 'forward'
 export type VolleyballJump = keyof typeof volleyballTuning.jumpHeight
+export type VolleyballSwingPhase = 'toss' | 'takeoff' | 'preparation' | 'forward' | 'contact' | 'followThrough' | 'landing'
 export interface VolleyballDiagnostic {
   player: number
+  human: boolean
   role: VolleyballRole
   state: 'ground' | 'loading' | 'airborne' | 'landing'
-  gesture?: { input: VolleyballGesture; interpreted?: VolleyballHit; result: 'accepted' | 'buffered' | 'rejected'; reason?: 'outOfReach' | 'noContact' | 'stale' }
+  gesture?: { input: VolleyballGesture; interpreted?: VolleyballHit; result: 'accepted' | 'buffered' | 'rejected'; reason?: 'outOfReach' | 'noContact' | 'stale' | 'preparation' | 'notForward' | 'early' | 'forward' }
   jump?: { pressedAt: number; kind?: VolleyballJump; result: 'accepted' | 'buffered' | 'rejected' }
   jumpPeak: number
   handAboveNet: number
+  swingPhase?: VolleyballSwingPhase
+  phoneSpeed: number
+  shoulders?: [Vec3,Vec3]
+  maxHandReach: number
   surface?: { a: Vec3; b: Vec3; radius: number; gap: number; active: boolean }
   missedJumps: number
   duplicates: number
@@ -47,7 +53,7 @@ export interface VolleyballFrame {
   out?: { kind: 'out'; at: Vec3 }
   fade: number
   expected?: VolleyballHit
-  impact?: { kind: VolleyballHit; player: number; at: Vec3; normal: Vec3; outgoing: Vec3 }
+  impact?: { kind: VolleyballHit; player: number; at: Vec3; normal: Vec3; outgoing: Vec3; rawSpeed: number; limitedSpeed: number }
   netRipple?: TennisNetRipple
   velocity: Vec3
   spin: Vec3

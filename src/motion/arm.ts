@@ -4,14 +4,14 @@ import type { ArmPose, MotionPose, Vec3 } from './types'
 import { readyTilt } from './grip'
 
 export const TENNIS_RACKET = { radiusX: .339, radiusY: .258, gripToCenter: .55 } as const
-const upperArm = .338
-const forearm = .306
+const racketArm = [.338,.306] as const
 
 /** Displacement is a short, bounded inertial estimate made on the console. */
 export interface ArmInput extends MotionPose { displacement?: Vec3 }
 interface Grip { gripToCenter: number; tilt?: number }
 
-export function solveArmReach(shoulder: Vector3, reach: Vector3, side: number) {
+export function solveArmReach(shoulder: Vector3, reach: Vector3, side: number,
+  [upperArm, forearm]: readonly [number, number] = racketArm) {
   const distance = Math.min(upperArm + forearm - .008, Math.max(.15, reach.length()))
   const axis = reach.normalize()
   const wrist = shoulder.clone().addScaledVector(axis, distance)
