@@ -129,7 +129,7 @@ it('separates the upward takeoff from the attack and penalizes an early or missi
   }
 })
 
-it.each([1.0,1.3,1.6])('receives a sustained upward gesture at height %s without jumping or counting it twice',height=>{
+it.each([[1.0,false],[1.3,true],[1.6,false]] as const)('receives a sustained upward gesture at height %s without a second touch (packet gap: %s)',(height,gap)=>{
   const game=createGame(config)
   game.act(0,{kind:'overhand',power:.6,aim:0,spin:0})
   let start=Infinity, receiver=-1, last=-1, touches=0, apex=0, contactTime=-1
@@ -143,14 +143,15 @@ it.each([1.0,1.3,1.6])('receives a sustained upward gesture at height %s without
       if(volley.impact?.player===receiver){ touches++; contactTime=n }
     }
     if(receiver>=0) apex=Math.max(apex,frame.entities[receiver+1].y)
-    if(contactTime>=0 && n>contactTime+20) {
+    if(contactTime>=0 && n>contactTime+30) {
       expect(volley.diagnostics[receiver].gesture).toMatchObject({input:'lift',interpreted:'receive',result:'accepted'})
       expect(volley.impact?.outgoing.z).toBeLessThan(0)
       break
     }
     const time=n*1000/120
-    for (const index of [1,3]) if(n%2===0)
-      game.track!(index,phonePose(flatPhone,time,new Vector3(0,index===receiver && n<start+54 ? 8 : 0,0)),time)
+    if(gap && n===contactTime+1 && contactTime>=0) game.track!(receiver,null,time)
+    for (const index of [1,3]) if(n%2===0 && !(gap && index===receiver && contactTime>=0 && n<=contactTime+16))
+      game.track!(index,phonePose(flatPhone,time,new Vector3(0,index===receiver && n<start+80 ? 8 : 0,0)),time)
     game.step(1/120,time)
   }
   expect(touches).toBe(1)

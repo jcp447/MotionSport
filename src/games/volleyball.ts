@@ -612,7 +612,9 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
         if (p.jumpIntent!==undefined) { p.missedJumps++; note(p,'lift','jump','rejected','stale') }
         if (p.plan?.input) note(p,p.plan.input,p.plan.kind,'rejected','stale')
         p.previous=undefined; p.previousNormal=undefined; p.lastSample=-Infinity
-        p.jumpIntent=undefined; p.liftHeld=false; p.strokeHeld=false; p.quietSince=undefined; p.usedStroke=false; p.repeatReported=false
+        // A transport gap invalidates the sweep and pending input, not a held gesture.
+        // Only a new quiet sample can rearm a stroke.
+        p.jumpIntent=undefined; p.quietSince=undefined
         if (p.plan?.motion) p.plan=undefined
       }
     },
