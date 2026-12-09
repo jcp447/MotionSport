@@ -4,7 +4,7 @@ import { createGame, volleyballSetWon, volleyballTouch } from '../src/games/voll
 import { beachCourt, beachStands, volleyballSlot, volleyballTuning } from '../src/core/volleyball'
 import type { GameConfig, GameEngine } from '../src/core/types'
 import type { MotionPose } from '../src/motion/types'
-import type { VolleyballHit } from '../src/core/volleyball'
+import type { VolleyballFrame, VolleyballHit } from '../src/core/volleyball'
 import { flatPhone, stringsToPhone } from '../src/motion/grip'
 import { tennisNetOffset } from '../src/render/tennisAppearance'
 import { magnusAcceleration, makeBall } from '../src/games/ballPhysics'
@@ -186,19 +186,23 @@ it.each(['attack','block'] as const)('jumps only on the button in %s context',mo
   game.act(0,{kind:'overhand',power:.6,aim:0,spin:0})
   let prev=0, fired=-Infinity, receiver=-1, hits=0, setting=false
   let takeoff=Infinity, jumpPlayer=-1, swing=Infinity, accepted=false, airborne=0, spikeHeight=0, handAboveNet=0
+  let woundUpInAir=false, spike:VolleyballFrame['impact']
   for(let n=0;n<640;n++){
     const frame=game.frame(), volley=frame.volleyball!, ball=frame.entities[0]
     if(frame.event&&frame.event.id!==prev){
       prev=frame.event.id
       if(frame.event.kind==='hit'&&volley.impact!.player%2===1){
         hits++
-        if(volley.impact!.kind==='spike') spikeHeight=frame.entities[1+volley.impact!.player].y
+        if(volley.impact!.kind==='spike') {
+          spike=volley.impact
+          spikeHeight=frame.entities[1+spike!.player].y
+        }
       }
     }
     if(volley.inPlay&&frame.activePlayer%2===1&&volley.velocity.y<0){
       if(receiver===-1&&ball.y<(mode==='attack'?1.48:1.42)){fired=n;receiver=frame.activePlayer}
       else if(hits===1&&!setting&&receiver!==frame.activePlayer&&n>fired+43&&ball.y<(mode==='attack'?2.10:1.90)){
-        game.act(frame.activePlayer,{kind:'set',power:mode==='attack'?.34:.27,aim:0,spin:0}); setting=true
+        game.act(frame.activePlayer,{kind:'set',power:mode==='attack'?.34:.27,aim:0,spin:mode==='attack'?-.70:0}); setting=true
       }
     }
     if(jumpPlayer===-1&&hits>=1){
@@ -218,17 +222,21 @@ it.each(['attack','block'] as const)('jumps only on the button in %s context',mo
       accepted ||= row.jump?.result==='accepted' && row.jump.kind===mode
       airborne=Math.max(airborne,y)
       handAboveNet=Math.max(handAboveNet,row.handAboveNet)
-      if(mode==='attack'&&hits===2&&swing===Infinity&&y>.65&&volley.velocity.y<1.6&&ball.y<3.54) swing=n
+      if(mode==='attack'&&y>.1&&n<swing&&row.gesture?.reason==='preparation') {
+        expect(row.surface?.active).not.toBe(true)
+        woundUpInAir=true
+      }
+      if(mode==='attack'&&hits===2&&swing===Infinity&&y>1.27&&volley.velocity.y<1.6&&ball.y<3.78) swing=n
     }
     const time=n*1000/120
     for(let i=0;i<4;i++) if(n%2===0){
-      const up=i===jumpPlayer&&n>=takeoff&&n<takeoff+14
+      const up=i===jumpPlayer&&n>=takeoff&&n<takeoff+(mode==='attack'?33:14)
       const hit=i===jumpPlayer&&n>=swing&&n<swing+15
       const push=i===receiver&&n<fired+15
       const attack=i===jumpPlayer && n>=swing
-      const phone=attack?new Quaternion(0,0,1,0).premultiply(new Quaternion().setFromAxisAngle(axis,-.23)):flatPhone.clone()
+      const phone=attack?new Quaternion(0,0,1,0).premultiply(new Quaternion().setFromAxisAngle(axis,.13)):flatPhone.clone()
       if(i%2!==0&&!up&&!attack&&(i!==jumpPlayer||n<takeoff)) phone.premultiply(new Quaternion().setFromAxisAngle(axis,setting?.61:.50))
-      const accel=hit?new Vector3(0,-6,26):up?new Vector3(0,8,0):push?new Vector3(0,8,mode==='attack'?8:6):new Vector3()
+      const accel=hit?new Vector3(0,-6,18):up?new Vector3(0,8,-4):push?new Vector3(0,8,mode==='attack'?8:6):new Vector3()
       const gyro=hit?new Vector3(0,0,-12):push?new Vector3(0,0,-(mode==='attack'?8:6)*.42):new Vector3()
       game.track!(i,phonePose(phone,time,accel,gyro),time)
     }
@@ -237,7 +245,14 @@ it.each(['attack','block'] as const)('jumps only on the button in %s context',mo
   expect(accepted).toBe(true)
   expect(airborne).toBeCloseTo(volleyballTuning.jumpHeight[mode],2)
   expect(handAboveNet).toBeGreaterThan(mode==='attack'?.85:.55)
-  if(mode==='attack') expect(spikeHeight).toBeGreaterThan(.60)
+  if(mode==='attack') {
+    expect(woundUpInAir).toBe(true)
+    expect(spikeHeight).toBeGreaterThan(1.20)
+    expect(spike?.at.y).toBeGreaterThan(beachCourt.net+.85)
+    expect(spike?.outgoing.y).toBeLessThan(0)
+    expect(spike?.outgoing.z).toBeGreaterThan(14)
+    expect(game.frame().scores.map(s=>s.value)).toEqual(['0','1'])
+  }
 })
 
 it('retimes the entire ball arc and bounce by 0.9 without shortening its path',()=>{
