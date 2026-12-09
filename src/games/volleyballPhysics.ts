@@ -7,7 +7,9 @@ import { clamp } from './sportTools'
 import { sweepNetSurface, type NetContact } from './tennisCourt'
 
 export const beachBall: BallSpec = {radius:beachCourt.radius,physicalRadius:beachCourt.radius,
-  drag:.033,magnus:.0037,restitution:.36,friction:.46,spinDecay:.31}
+  // Keep the lift of slow passes subtle and limit the force on fast, heavily spun shots.
+  drag:.033,magnus:(velocity,spin)=>.0037+.026*clamp((velocity.length()-15)/5)*clamp((spin.length()-8)/17),
+  magnusLimit:13,restitution:.36,friction:.46,spinDecay:.31}
 
 const air = new Vector3()
 export function flyVolleyball(ball: CourtBall, dt: number, flutterAge: number, rotate = true, rate: number = volleyballTuning.ballSpeed) {
@@ -97,8 +99,40 @@ export interface VolleySurface {
   radial: Vector3
 }
 
+const isAttack = (kind: VolleyballHit) => kind==='spike' || kind==='tip' || kind==='jumpServe'
+
+function strikeAttack(ball: CourtBall, surface: VolleySurface) {
+  const {normal,velocity,angular,radial}=surface
+  const relative=velocity.clone().sub(ball.velocity)
+  const approach=Math.max(0,relative.dot(normal))
+  const alignment=radial.lengthSq()>.1 ? clamp(radial.dot(normal)) : 1
+  const normalBoost=approach*.34*(.68+.32*alignment)
+  const drive=Math.max(0,velocity.dot(normal))
+  const carry=velocity.clone().addScaledVector(normal,-velocity.dot(normal))
+  const limit=beachBall.physicalRadius
+  const arm=(radial.lengthSq()>.1 ? radial : normal).clone().multiplyScalar(-limit)
+  const contactNormal=arm.clone().normalize()
+
+  // Compare the moving palm with the moving skin of the ball at the actual contact point.
+  const palm=velocity.clone().add(new Vector3().crossVectors(contactNormal,angular).multiplyScalar(.20))
+  const slip=palm.sub(ball.velocity).sub(new Vector3().crossVectors(ball.spin,arm))
+  slip.addScaledVector(contactNormal,-slip.dot(contactNormal))
+  const inertiaPerMass=.44*limit*limit
+  const effectiveMass=1+limit*limit/inertiaPerMass
+  const grip=slip.divideScalar(effectiveMass).clampLength(0,(drive*.80+normalBoost)*.39)
+
+  ball.spin.addScaledVector(new Vector3().crossVectors(arm,grip),1/inertiaPerMass).clampLength(0,92)
+  ball.velocity.copy(normal).multiplyScalar(drive*.83+normalBoost)
+    .addScaledVector(arm,-(drive*.83+normalBoost)*.16/limit)
+    .addScaledVector(carry,.48).addScaledVector(grip,.48).clampLength(0,32)
+}
+
 /** Exchange an impulse with the contacted surface. No position or target is used to launch the ball. */
 export function strikeVolleyball(ball: CourtBall, kind: VolleyballHit, surface: VolleySurface) {
+  if (isAttack(kind)) {
+    strikeAttack(ball,surface)
+    return
+  }
   const {normal,velocity,angular,radial}=surface
   const relative=ball.velocity.clone().sub(velocity)
   const separation=radial.lengthSq()>.1 ? Math.abs(radial.dot(normal)) : 1
@@ -123,12 +157,12 @@ export function measuredVolleySurface(kind: VolleyballHit, normal: Vector3, acce
   if (block) return {normal,velocity:handVelocity.clone().clampLength(0,6),angular:new Vector3(),radial}
   const pass=kind==='receive'||kind==='set'
   const underhand=kind==='underhand'
-  const effort=acceleration.length()*(pass?.19:.25)+angular.length()*(pass?.31:underhand?.48:.94)
-  const brush=new Vector3().crossVectors(angular,normal).multiplyScalar(pass?.078:.145)
-  const face=pass ? normal : normal.clone().addScaledVector(radial,.18).normalize()
+  const attack=isAttack(kind)
+  const effort=acceleration.length()*(pass?.19:attack?.21:.25)+angular.length()*(pass?.31:underhand?.48:attack?.45:.94)
+  const face=pass || attack ? normal : normal.clone().addScaledVector(radial,.18).normalize()
   const velocity=handVelocity.clone().clampLength(0,4).multiplyScalar(pass?.40:.53)
-    .addScaledVector(face,effort).addScaledVector(acceleration,pass?.174:underhand?.59:.31).add(brush)
-  if (kind==='jumpServe') velocity.multiplyScalar(.87)
+    .addScaledVector(face,effort).addScaledVector(acceleration,pass?.174:underhand?.59:attack?.24:.31)
+  if (!attack) velocity.add(new Vector3().crossVectors(angular,normal).multiplyScalar(pass?.078:.145))
   return {normal:face,velocity,angular,radial}
 }
 
@@ -144,10 +178,10 @@ export function virtualVolleySurface(kind:VolleyballHit, power:number, aim:numbe
   else if (pass) velocity.set(-forward*aim*(2.5+power*7),2.1+power*7,-forward*(spin<-.45 ? -.9-power*4 : 1.4+power*5.7))
   else if (serving) {
     const trim=kind==='overhand' ? clamp((power-.66)*5,0,.36) : 0
-    const lift=2.2+power*(kind==='jumpServe'?4.4:7.8)-trim
+    const lift=kind==='jumpServe' ? .72+power*2.15 : 2.2+power*7.8-trim
     velocity.set(-forward*aim*(2.1+power*5.7),lift,-forward*(4.5+power*10.4))
   }
   else velocity.set(-forward*aim*(2.4+power*10.5),kind==='tip'?3.5:-1.55-power*2.7,-forward*(kind==='tip'?4.1+power*2:5.1+power*15.1))
   return {normal:velocity.clone().normalize(),velocity:velocity.addScaledVector(handVelocity,.11),
-    angular:new Vector3(spin*-forward*12,spin*6,0),radial}
+    angular:new Vector3(-forward*spin*12,spin*6,0),radial}
 }

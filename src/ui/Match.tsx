@@ -151,7 +151,7 @@ export function Match({
           engine.track?.(index, pose, performance.now());
         }
       });
-      const read = () => engine.frame();
+      const read = () => engine.frame(diagnostics.current);
       setFrame(read());
       function tick(now: number) {
         const wallDt = (now - previous) / 1000;

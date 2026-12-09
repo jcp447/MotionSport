@@ -17,6 +17,8 @@ import type { Vec3 } from "../motion/types";
 import { courtViewports } from "./courtViewports";
 import { tennisCourtYaw, tennisStrokeStance } from "./tennisLocomotion";
 
+const volleyballTraceColors = Object.fromEntries(Object.entries(volleyballContactColors).map(([key,color])=>[key,new THREE.Color(color)]))
+
 class TennisTrace extends THREE.Group {
   private positions = new THREE.BufferAttribute(new Float32Array(256 * 3), 3).setUsage(THREE.DynamicDrawUsage);
   private trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: "#fff2a1" }));
@@ -335,7 +337,7 @@ export class Renderer {
       if (!this.volleyTrace) {
         const geometry=new THREE.BufferGeometry();
         for (const attr of ["position","color"])
-          geometry.setAttribute(attr,new THREE.BufferAttribute(new Float32Array(512*3),3).setUsage(THREE.DynamicDrawUsage));
+          geometry.setAttribute(attr,new THREE.BufferAttribute(new Float32Array(640*3),3).setUsage(THREE.DynamicDrawUsage));
         this.volleyTrace=new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({vertexColors:true,depthTest:false}));
         this.volleyTrace.frustumCulled=false;
         this.volleyTrace.renderOrder=2;
@@ -343,10 +345,9 @@ export class Renderer {
       }
       const {geometry}=this.volleyTrace;
       const position=geometry.getAttribute("position"), color=geometry.getAttribute("color");
-      const activeColor=new THREE.Color(volleyballContactColors.active), restColor=new THREE.Color(volleyballContactColors.inactive);
       let n=0;
-      drawVolleyballContactOverlay(frame.volleyball.diagnostics,(a,b,active)=>{
-        const tint=active ? activeColor : restColor;
+      drawVolleyballContactOverlay(frame.volleyball,(a,b,kind)=>{
+        const tint=volleyballTraceColors[kind];
         for (const p of [a,b]) {
           position.setXYZ(n,p.x,p.y,p.z);
           color.setXYZ(n++,tint.r,tint.g,tint.b);

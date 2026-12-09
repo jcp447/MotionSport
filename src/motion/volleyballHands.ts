@@ -60,7 +60,8 @@ export function volleyballGesture(sample: ArmInput) {
   const lift = acceleration.y
   return {normal,acceleration,omega,angular,linear,
     lift:normal.y>.68 && lift>4.5 && lift>Math.hypot(acceleration.x,acceleration.z)*.90,
-    attack:normal.z>.62 && acceleration.z>1.0 && (lift< -1.85 || omega.x>4.5),
+    attack:normal.z>.62 && acceleration.z>1.0 && (lift< -1.85 || omega.x>4.5 ||
+      normal.y<.50 && acceleration.z>Math.max(8,lift*1.3)),
     forward:acceleration.z>Math.max(2.25,Math.abs(acceleration.x)*.46,lift*.75),
     push:linear>3.1 || angular>2.8,
   }
