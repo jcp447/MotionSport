@@ -12,9 +12,9 @@ const inputs = {lift:['Elevación','Lift'],push:['Empuje','Push'],attack:['Golpe
 const outcomes = {accepted:['Aceptado','Accepted'],buffered:['En espera','Buffered'],rejected:['Rechazado','Rejected']} as const
 const reasons: Record<NonNullable<NonNullable<VolleyballDiagnostic['gesture']>['reason']>,readonly [string,string]> = {
   noOpportunity:['Sin oportunidad de ataque o bloqueo','No attack or block opportunity'], landing:['El personaje está aterrizando','Player is landing'],
-  tooLate:['El balón ya ha pasado','The ball has passed'],outOfReach:['El balón queda fuera de alcance','Ball is out of reach'],
+  airborne:['El salto ya ha comenzado','The jump has already started'],outOfReach:['El balón queda fuera de alcance','Ball is out of reach'],
   noContact:['El balón no tocó la superficie durante el gesto','The ball missed the surface during the gesture'],
-  repeat:['El gesto ya se consumió','The gesture was already used'],stale:['Se perdió el seguimiento','Tracking was lost'],
+  stale:['Se perdió el seguimiento','Tracking was lost'],
 }
 
 export function VolleyballDiagnostics({data,entities,lang}:{data:VolleyballFrame;entities:Entity[];lang:Lang}) {

@@ -24,7 +24,7 @@ export interface VolleyballDiagnostic {
   player: number
   role: VolleyballRole
   state: 'ground' | 'loading' | 'airborne' | 'landing'
-  gesture?: { input: VolleyballGesture; interpreted?: VolleyballHit | 'jump'; result: 'accepted' | 'buffered' | 'rejected'; reason?: 'noOpportunity' | 'landing' | 'tooLate' | 'outOfReach' | 'noContact' | 'repeat' | 'stale' }
+  gesture?: { input: VolleyballGesture; interpreted?: VolleyballHit | 'jump'; result: 'accepted' | 'buffered' | 'rejected'; reason?: 'noOpportunity' | 'airborne' | 'landing' | 'outOfReach' | 'noContact' | 'stale' }
   surface?: { a: Vec3; b: Vec3; radius: number; gap: number; active: boolean }
   missedJumps: number
   duplicates: number

@@ -418,6 +418,9 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
         } else if (!p.y && !p.loading) {
           p.jumpIntent={until:clock+volleyballTuning.jumpBuffer,gesture}
           note(p,'lift','jump','buffered')
+        } else {
+          p.missedJumps++
+          note(p,'lift','jump','rejected','airborne')
         }
       } else if (!p.strokeHeld && !p.plan) {
         if (phase==='serve' && serving && gesture.forward && !gesture.lift) {
@@ -436,15 +439,16 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
           }
         } else if (play && p.expected!=='block' && gesture.push && !gesture.lift &&
           (!(p.attackJump||p.jumpIntent) || gesture.attack)) {
+          p.strokeHeld=true
+          const input=gesture.attack?'attack':'push'
+          const kind=volleyballIntent(gesture,ball.position.y-p.y)
           if (i===receiver || ball.position.distanceTo(movement.set(p.x,1.5+p.y,p.z))<2.1) {
-            p.strokeHeld=true
-            const kind=volleyballIntent(gesture,ball.position.y-p.y)
-            measuredPlan(i,kind,gesture.attack?'attack':'push',gesture)
+            measuredPlan(i,kind,input,gesture)
             if (p.plan && gesture.attack && p.loading>0) {
               const strike=p.plan as Plan
               strike.soonest=clock+p.loading+.035; strike.until=strike.soonest+.17
             }
-          }
+          } else note(p,input,kind,'rejected','outOfReach')
         }
       }
     }
