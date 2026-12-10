@@ -62,6 +62,7 @@ interface Athlete {
   attackReach?: { forward:number; lateral:number }
   spikeFinish?: {at:number;wrist:Vector3}
   spikeCrouch?:number
+  spikeLean?:number
   phoneReach?:Vector3; phoneVelocity:Vector3
   attackLog?:VolleyballAttackDiagnostic & {sampleAt:number; preparationOverlap:boolean; blockedOverlap:boolean; since?:number}
 }
@@ -673,13 +674,14 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
     const recovery=finishing ? smoothSpike((clock-finishing.at-.23)/.23) : 0
     const descending=finishing ? smoothSpike((clock-finishing.at)/.21) : 0
     p.spikeCrouch=.24*descending*(1-recovery)
+    p.spikeLean=.68*descending*(1-recovery)
     const attack:VolleyballArmSwing|undefined=reaching && p.attackReach ? {
       extension:finishedAt!==undefined && p.y>0 ? 1 : extension,
       forwardReach:p.attackReach.forward,
       lateralReach:p.attackReach.lateral,
       windupDepth:aerialSpike||finishing ? -.51 : airborneAttack||followingServe ? -.34 : -.46,
       windupHeight:aerialSpike||finishing ? .67 : airborneAttack||followingServe ? .71 : .46,
-      finish:finishing ? {from:finishing.wrist,down:descending,recover:recovery} : undefined,
+      finish:finishing ? {from:finishing.wrist,down:descending,recover:recovery,lean:p.spikeLean} : undefined,
     } : undefined
     // The CPU chooses a face angle, effort and wrist turn. Solve those as
     // athlete-space inputs and exchange the same impulse as a tracked spike.
@@ -958,6 +960,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
       const entities=players.map((p,i):Entity=>({
         ...avatar('p'+i,slots[i],p.x,p.z,p.plan?.kind || (phase==='toss'&&pendingJumpServe&&i===server?'jumpServe':p.expected)),
         y:p.y,crouch:p.crouch+(p.spikeCrouch??0),airborne:p.y>0,
+        volleyballFollowThrough:p.spikeLean,
         avatar:slots[i].avatar,faceKey:slots[i].name,hands:p.hands,
         expression:winner!==undefined?(slots[i].side===winner?'celebrate':'defeat')
           : pointWinner!==undefined ? (slots[i].side===pointWinner?'happy':'frustrated') : phase==='rally'?'focus':'ready',

@@ -13,6 +13,7 @@ import { GripFusion } from '../src/motion/fusion'
 import { flatPhone, stringsToPhone } from '../src/motion/grip'
 import type { MotionPose, Vec3 } from '../src/motion/types'
 import { PoseInbox, readPacket } from '../src/net/wire'
+import { solveTennisLegs, TennisLocomotion } from '../src/render/tennisLocomotion'
 
 const config:GameConfig={sport:'volleyball',difficulty:'normal',mode:'quick',doubles:false,volleyballPoints:5,
   players:Array.from({length:4},(_,i)=>({id:'h'+i,name:'Human '+i,color:'#aad351'}))}
@@ -97,7 +98,8 @@ function attempt(trial:Attempt) {
   let pressedAt=Infinity, impact:VolleyballFrame['impact'], magnus:Vec3|undefined, minimumHand=Infinity, limbError=0
   let armed=false, jump=false, attempted=false, miss='', pulses=0, contactTime=Infinity, hitCount=0
   let initialHand:Vec3|undefined, finishingHand:Vec3|undefined, settledHand:Vec3|undefined, initialWristBehind=0, playerAtSwing:Vec3|undefined
-  let finalScore:string[]=[], pointCall:string|undefined
+  let finalScore:string[]=[], pointCall:string|undefined, finishingKneeHeight:number|undefined
+  const gait=new TennisLocomotion()
   const trajectory:Vec3[]=[]
   for(let frame=0;frame<770;frame++){
     const snapshot=game.frame(frame>=setAt), data=snapshot.volleyball!, ball=snapshot.entities[0]
@@ -124,6 +126,7 @@ function attempt(trial:Attempt) {
     if (attacker>=0) {
       const row=data.diagnostics[attacker], root=snapshot.entities[attacker+1]
       const arm=root.hands?.[trial.hand==='right'?0:1]
+      gait.update(root,dt,!!root.airborne||(root.crouch??0)>.09)
       if (arm) {
         const shoulder=new Vector3().copy(arm.shoulder), elbow=new Vector3().copy(arm.elbow), wrist=new Vector3().copy(arm.wrist)
         limbError=Math.max(limbError,Math.abs(shoulder.distanceTo(elbow)-.365),Math.abs(elbow.distanceTo(wrist)-.335))
@@ -133,6 +136,7 @@ function attempt(trial:Attempt) {
         }
         if (frame>contactTime && frame<contactTime+47 && arm.center.y<minimumHand) {
           minimumHand=arm.center.y;finishingHand={x:arm.center.x,y:arm.center.y,z:arm.center.z}
+          finishingKneeHeight=solveTennisLegs(root,gait).legs[trial.hand==='right'?0:1].knee.y
         }
         if (frame===contactTime+53) settledHand={x:arm.center.x,y:arm.center.y,z:arm.center.z}
       }
@@ -177,7 +181,7 @@ function attempt(trial:Attempt) {
   const normalizedHeight=impact ? (impact.at.y-impact.center.y)/beachCourt.radius : undefined
   const band=normalizedHeight===undefined ? undefined : Math.max(1,Math.min(5,Math.ceil((1-normalizedHeight)*2.5)))
   return {...trial,contact:!!impact,kind:impact?.kind,band,normalizedHeight,initialHand,finishingHand,settledHand,initialWristBehind,
-    playerAtSwing,contactPoint:impact?.at,palmNormal:impact?.normal,impulse:impact?.impulse,outgoing:impact?.outgoing,
+    finishingKneeHeight,playerAtSwing,contactPoint:impact?.at,palmNormal:impact?.normal,impulse:impact?.impulse,outgoing:impact?.outgoing,
     spin:impact?.spinChange,magnus,trajectory,pulses,hitCount,limbError,
     jump,attempted,armed,finalScore,pointCall,
     failure:impact?undefined:!jump?'jump unavailable':!attempted?'gesture not accepted':!armed?'palm not armed':
@@ -241,7 +245,8 @@ it('meets the airborne spike acceptance rate with calibrated, sensor-driven play
   expect(results.filter(row=>row.gentle && row.contact).every(row=>row.kind==='tip')).toBe(true)
   expect(results.filter(row=>!row.valid&&row.contact)).toHaveLength(0)
   expect(hits.every(row=>row.pulses===1&&row.hitCount===1)).toBe(true)
-  expect(hits.every(row=>row.initialWristBehind>.39 && row.finishingHand!.y<.85 && row.settledHand!.y>row.finishingHand!.y &&
+  expect(hits.every(row=>row.initialWristBehind>.39 && Math.abs(row.finishingHand!.y-row.finishingKneeHeight!)<.20 &&
+    row.settledHand!.y>row.finishingHand!.y &&
     row.limbError<1e-7)).toBe(true)
   expect(new Set(cpu.map(hit=>hit.player%2)).size).toBe(2)
   expect(cpu.every(hit=>hit.normalizedHeight>=.20&&hit.activation!==undefined&&hit.trace?.some(p=>!p.active))).toBe(true)

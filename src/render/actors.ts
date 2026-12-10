@@ -297,6 +297,12 @@ export class Athlete extends THREE.Group {
     if (this.sport === 'volleyball') {
       this.trunk.position.copy(this.tennisPelvis)
       this.trunk.rotation.y *= .28
+      const lean = e.volleyballFollowThrough
+      if (lean) {
+        this.trunk.rotation.x += lean
+        this.trunk.position.y += .763*(1-Math.cos(lean))
+        this.trunk.position.z -= .763*Math.sin(lean)
+      }
       if (action==='volleyball-defeat') this.trunk.rotation.x += .26
       for (const [i,hand] of (e.hands ?? []).entries()) {
         this.volleyballHands[i].position.copy(hand.wrist).applyAxisAngle(up,courtYaw-this.rotation.y)

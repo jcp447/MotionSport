@@ -12,6 +12,7 @@ const targets: Record<VolleyballHit | 'ready', [number, number, number]> = {
 const cap = (v: number, min: number, max: number) => Math.min(max,Math.max(min,v))
 export const overhead = (kind: VolleyballHit) => ['spike','tip','overhand','jumpServe','float'].includes(kind)
 const handCenter = .048*volleyballTuning.handScale
+const hipAxis = new Vector3(1,0,0)
 const stature=1.92
 const links=[.365,.335] as const
 const wristToFingertip=stature*.102
@@ -29,7 +30,7 @@ export interface VolleyballArmSwing {
   windupHeight: number
   guide?: Vector3
   exact?: boolean
-  finish?: { from:Vector3; down:number; recover:number }
+  finish?: { from:Vector3; down:number; recover:number; lean:number }
 }
 export function volleyballFingertip(hand:ArmPose,target=new Vector3()) {
   return target.copy(hand.center).sub(hand.wrist).multiplyScalar(wristToFingertip/handCenter).add(hand.wrist)
@@ -77,6 +78,13 @@ export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, s
     const shoulder = new Vector3(side*volleyballBody.shoulderHalfWidth,
       shoulderHeight-crouch+reach*volleyballBody.shoulderLift,
       .005+reach*volleyballBody.shoulderForward)
+    if (attack?.finish) {
+      const {lean}=attack.finish
+      const hip=.763-crouch
+      shoulder.y-=hip
+      shoulder.applyAxisAngle(hipAxis,lean)
+      shoulder.y+=hip
+    }
     const wristTarget = new Vector3(side*(support ? .32 : spread)+normal.x*(extended?.24:.17)+lean.x*.76,
       (support ? 1.24 : height+heightAdjust+top.y*.14+lean.y*.68)-crouch,
       (support ? .27 : depth+top.z*.05+lean.z*.60+(oneHanded ? swing : swing*.35)))
@@ -103,7 +111,7 @@ export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, s
         wristTarget.z+=lean.z*.29*sensorWeight
         if (attack.finish) {
           const {from,down,recover}=attack.finish
-          const nearKnee=new Vector3(-side*.16,.61,.28)
+          const nearKnee=new Vector3(side*.06,.45,.43)
           wristTarget.copy(from).lerp(nearKnee,down).lerp(new Vector3(side*targets.ready[0],targets.ready[1],targets.ready[2]),recover)
         }
       }
