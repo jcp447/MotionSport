@@ -309,8 +309,17 @@ export class FlatView {
             this.polygon([...edges(1,true),...right.slice().reverse()],ink)
             this.polygon([...left,...right.reverse()],ink)
           }
-          const torso = this.project(...local({x:offset.x,y:1.11+offset.y,z:offset.z}))
-          const face = this.project(...local({x:offset.x,y:faceHeight+offset.y,z:offset.z}))
+          const lean = e.volleyballFollowThrough
+          const trunkPoint = (height:number) => {
+            const point = {x:offset.x,y:height+offset.y,z:offset.z}
+            if (lean) {
+              point.y += (height-.763)*(Math.cos(lean)-1)
+              point.z += (height-.763)*Math.sin(lean)
+            }
+            return local(point)
+          }
+          const torso = this.project(...trunkPoint(1.11))
+          const face = this.project(...trunkPoint(faceHeight))
           let portrait = this.portraits.get(e.id)
           if (!portrait) {
             portrait = {profile:tennisFaceProfile(e),canvas:tennisFaceCanvas()}

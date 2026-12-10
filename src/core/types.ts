@@ -54,6 +54,7 @@ export interface Entity {
   arm?: ArmPose;
   hands?: [ArmPose, ArmPose];
   crouch?: number;
+  volleyballFollowThrough?: number;
   airborne?: boolean;
   faceKey?: string;
   expression?: TennisExpression;
