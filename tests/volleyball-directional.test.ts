@@ -63,7 +63,9 @@ function rally(dx:number,dz:number,aim:number,hold=false) {
     }
     if (frame>=setAt+23 && !jumped && snapshot.activePlayer%2===1 && data.diagnostics[snapshot.activePlayer]?.role==='attack') {
       game.drainVolleyballContacts!()
-      attacker=snapshot.activePlayer;jumped=true;game.act(attacker,press)
+      attacker=snapshot.activePlayer;jumped=true
+      if (hold) game.act(attacker,{kind:'set',power:.4,aim:0,spin:0})
+      game.act(attacker,press)
     }
     if (attacker>=0) {
       const row=data.diagnostics[attacker], height=snapshot.entities[attacker+1].y
@@ -131,7 +133,7 @@ it.each(directions)('contacts a set arriving from %s with parallel and diagonal 
   expect(heading(diagonal)-heading(parallel),side).toBeGreaterThan(.17)
 })
 
-it('leaves the ball and contact feedback alone when the hand is preparing',()=>{
+it('clears a queued ground touch on takeoff and lets the ball pass during preparation',()=>{
   const data=rally(0,2.8,0,true)
   expect(data.inserted).toBe(true)
   expect(data.maximumBack).toBeGreaterThan(.22)
