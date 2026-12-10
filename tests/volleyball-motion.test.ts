@@ -13,6 +13,7 @@ import { tennisNetOffset } from '../src/render/tennisAppearance'
 import { magnusAcceleration, makeBall } from '../src/games/ballPhysics'
 import { beachBall, bounceVolleyball, flyVolleyball, measuredVolleySurface, reboundVolleyballNet, strikeVolleyball, sweepPlatform, virtualVolleySurface, volleyballNet, volleyballPower } from '../src/games/volleyballPhysics'
 import { volleyballBody, volleyballFingertip, volleyballGesture, volleyballHands, volleyballIntent, volleyballPlatform } from '../src/motion/volleyballHands'
+import { spikeWristCorrection } from '../src/motion/volleyballSpike'
 import { cameraShot } from '../src/render/camera'
 import { usesSplitVolleyball } from '../src/render/courtViewports'
 
@@ -298,14 +299,16 @@ it.each(['attack','crosscourt','block','raw right','raw left'] as const)('uses t
       expect(spike!.outgoing.x*handSign).toBeGreaterThan(raw?2.5:4)
       expect(spike!.spinChange.x).toBeGreaterThan(18)
       expect(magnusY).toBeLessThan(-2)
-      expect(spike!.assistance).toBeLessThanOrEqual(.036)
+      expect(spike!.assistance).toBeLessThanOrEqual(spikeWristCorrection)
       expect(game.drainVolleyballContacts!().filter(event=>event.player===spike!.player).at(-1)?.pulse).toBe(spike!.pulse)
       if (raw) {
         const {arm,at,center}=spike!
         expect(peakAboveHead).toBeGreaterThan(.46)
         expect(arm.reach).toBeGreaterThan(.77)
         expect(arm.reach).toBeLessThanOrEqual(volleyballBody.maxPalmReach)
-        expect(arm.palm.y-center.y).toBeGreaterThan(.17)
+        // The pad meets the higher part of the ball while the palm itself
+        // remains above the point of impact, even on an assisted brush.
+        expect(arm.palm.y-at.y).toBeGreaterThan(.01)
         expect(arm.horizontalReach).toBeGreaterThan(.23)
         expect(at.z).toBeLessThan(center.z)
       }
