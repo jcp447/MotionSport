@@ -453,6 +453,10 @@ it('completes team receive–set–spike sequences, blocks and wins physically w
       if(hit.kind==='receive') firstReceive=hit.player
       if(hit.kind==='set'&&hits.at(-2)==='receive') expect(hit.player).toBe((firstReceive+2)%4)
       if(hit.kind==='spike') {
+        const trace=game.frame(true).volleyball!.diagnostics[hit.player].attack!
+        expect(trace.activeAt).toBeDefined()
+        expect(trace.trace[0].active).toBe(false)
+        expect(trace.trace.some(sample=>sample.active)).toBe(true)
         expect(hit.arm.reach).toBeLessThanOrEqual(volleyballBody.maxPalmReach)
         expect(hit.arm.jumpHeight).toBeLessThan(volleyballTuning.jumpHeight.attack+.005)
         sequence ||= hits.slice(-3).join('/')==='receive/set/spike'
