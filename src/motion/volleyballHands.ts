@@ -27,6 +27,9 @@ export interface VolleyballArmSwing {
   lateralReach: number
   windupDepth: number
   windupHeight: number
+  guide?: Vector3
+  exact?: boolean
+  finish?: { from:Vector3; down:number; recover:number }
 }
 export function volleyballFingertip(hand:ArmPose,target=new Vector3()) {
   return target.copy(hand.center).sub(hand.wrist).multiplyScalar(wristToFingertip/handCenter).add(hand.wrist)
@@ -93,14 +96,21 @@ export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, s
         // The game supplies the shoulder-relative arc. A bounded IMU offset
         // still moves the hand without treating acceleration as a position.
         wristTarget.lerp(back,1-extension)
-        wristTarget.x+=lean.x*.42
-        wristTarget.y+=lean.y*.27
-        wristTarget.z+=lean.z*.29
+        if (attack.guide) wristTarget.copy(attack.guide).lerp(back,1-extension)
+        const sensorWeight=attack.guide ? (1-extension)*.32 : 1
+        wristTarget.x+=lean.x*.42*sensorWeight
+        wristTarget.y+=lean.y*.27*sensorWeight
+        wristTarget.z+=lean.z*.29*sensorWeight
+        if (attack.finish) {
+          const {from,down,recover}=attack.finish
+          const nearKnee=new Vector3(-side*.16,.61,.28)
+          wristTarget.copy(from).lerp(nearKnee,down).lerp(new Vector3(side*targets.ready[0],targets.ready[1],targets.ready[2]),recover)
+        }
       }
     } else if (freeReach) {
       wristTarget.lerp(lean.clone().setLength(volleyballBody.links[0]+volleyballBody.links[1]).add(shoulder),freeReach)
     }
-    if (previous) wristTarget.lerp(new Vector3().copy(previous[index].wrist),1-blend)
+    if (previous && !(extended && attack?.exact)) wristTarget.lerp(new Vector3().copy(previous[index].wrist),1-blend)
     const {wrist,elbow} = solveArmReach(shoulder,wristTarget.sub(shoulder),side,volleyballBody.links)
     const rotation=extended || freeReach ? attackPalm(grip,normal,top,wrist,elbow,extended?.67+.33*reach:freeReach) : grip
     const center = new Vector3(0,handCenter,0).applyQuaternion(rotation).add(wrist)
