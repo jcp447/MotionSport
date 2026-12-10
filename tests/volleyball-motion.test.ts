@@ -1,15 +1,18 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { Quaternion, Vector3 } from 'three'
+import { Euler, Quaternion, Vector3 } from 'three'
 import { createGame, volleyballSetWon, volleyballTouch } from '../src/games/volleyball'
 import { beachCourt, beachStands, volleyballImpactPulse, volleyballSlot, volleyballTuning } from '../src/core/volleyball'
 import type { GameConfig, GameEngine } from '../src/core/types'
 import type { MotionPose } from '../src/motion/types'
 import type { VolleyballFrame, VolleyballHit } from '../src/core/volleyball'
 import { flatPhone, stringsToPhone } from '../src/motion/grip'
+import { GripFusion } from '../src/motion/fusion'
+import { readMotion } from '../src/controller/sensors'
+import { readPacket } from '../src/net/wire'
 import { tennisNetOffset } from '../src/render/tennisAppearance'
 import { magnusAcceleration, makeBall } from '../src/games/ballPhysics'
 import { beachBall, bounceVolleyball, flyVolleyball, measuredVolleySurface, reboundVolleyballNet, strikeVolleyball, sweepPlatform, virtualVolleySurface, volleyballNet, volleyballPower } from '../src/games/volleyballPhysics'
-import { volleyballBody, volleyballGesture, volleyballHands, volleyballIntent, volleyballPlatform } from '../src/motion/volleyballHands'
+import { volleyballBody, volleyballFingertip, volleyballGesture, volleyballHands, volleyballIntent, volleyballPlatform } from '../src/motion/volleyballHands'
 import { cameraShot } from '../src/render/camera'
 import { usesSplitVolleyball } from '../src/render/courtViewports'
 
@@ -80,6 +83,17 @@ it('keeps the standard touch overhand serve inside while allowing a long serve',
 const axis=new Vector3(1,0,0)
 const phonePose=(phone:Quaternion, time=0, acceleration=new Vector3(), omega=new Vector3(), hand:MotionPose['hand']='right'):MotionPose=>
   ({q:phone.clone().multiply(stringsToPhone(hand)),omega,acceleration,epoch:0,time,hand})
+
+// Convert a continuous movement back into inputs the mobile browser would see.
+// The engine receives the packet emitted by the same calibration and filter as the controller.
+function phoneSensors(fusion:GripFusion,q:Quaternion,time:number,acceleration:Vector3,hand:MotionPose['hand']) {
+  const toDegrees=180/Math.PI
+  const deviceAttitude=new Euler().setFromQuaternion(flatPhone.clone().invert().multiply(q),'ZXY')
+  const orientation={alpha:deviceAttitude.z*toDegrees,beta:deviceAttitude.x*toDegrees,gamma:deviceAttitude.y*toDegrees}
+  const linear=acceleration.clone().applyQuaternion(q.clone().invert())
+  const event={acceleration:linear} as unknown as DeviceMotionEvent
+  return fusion.update(readMotion(event,orientation,0,time,true),hand)
+}
 
 it.each(['right','left'] as const)('shows deliberate screen orientation at rest and detects a measured underhand serve (%s)',hand=>{
   const game=createGame(config)
@@ -181,15 +195,18 @@ it.each([[1.0,false],[1.3,true],[1.6,false]] as const)('receives a sustained upw
   expect(game.frame().scores.map(s=>s.value)).toEqual(['0','0'])
 })
 
-it.each(['attack','crosscourt','block'] as const)('jumps only on the button in %s context',mode=>{
-  const attackMode=mode!=='block', crosscourt=mode==='crosscourt'
+it.each(['attack','crosscourt','block','raw right','raw left'] as const)('uses the jump button and sweeps a volleyball contact in %s context',mode=>{
+  const attackMode=mode!=='block', raw=mode==='raw right'||mode==='raw left', crosscourt=mode==='crosscourt'||raw
+  const hand=mode==='raw left'?'left':'right', handSign=hand==='right'?1:-1
+  const fusion=new GripFusion(true)
+  if (raw) for(let n=-60;n<=0;n++) phoneSensors(fusion,flatPhone,n*1000/60,new Vector3(),hand)
   const game=createGame(config)
   game.act(0,{kind:'overhand',power:.6,aim:0,spin:0})
   let prev=0, fired=-Infinity, receiver=-1, hits=0, setting=false
   let takeoff=Infinity, jumpPlayer=-1, swing=Infinity, accepted=false, airborne=0, spikeHeight=0, handAboveNet=0
-  let woundUpInAir=false, spike:VolleyballFrame['impact'], magnusY=0
+  let woundUpInAir=false, spike:VolleyballFrame['impact'], magnusY=0, peakAboveHead=0
   for(let n=0;n<720;n++){
-    const frame=game.frame(), volley=frame.volleyball!, ball=frame.entities[0]
+    const frame=game.frame(raw), volley=frame.volleyball!, ball=frame.entities[0]
     if(frame.event&&frame.event.id!==prev){
       prev=frame.event.id
       if(frame.event.kind==='hit'&&volley.impact!.player%2===1){
@@ -224,6 +241,7 @@ it.each(['attack','crosscourt','block'] as const)('jumps only on the button in %
       accepted ||= row.jump?.result==='accepted' && row.jump.kind===(attackMode?'attack':'block')
       airborne=Math.max(airborne,y)
       handAboveNet=Math.max(handAboveNet,row.handAboveNet)
+      if (row.arm && y>.1) peakAboveHead=Math.max(peakAboveHead,row.arm.heightAboveHead)
       if(attackMode&&y>.1&&n<swing&&row.gesture?.reason==='preparation') {
         expect(row.surface?.active).not.toBe(true)
         woundUpInAir=true
@@ -231,18 +249,37 @@ it.each(['attack','crosscourt','block'] as const)('jumps only on the button in %
       if(attackMode&&hits===2&&swing===Infinity&&y>(crosscourt?1.20:1.27)&&volley.velocity.y<1.6&&ball.y<3.78) swing=n
     }
     const time=n*1000/120
+    const windupBegun=raw&&jumpPlayer>=0&&n>=takeoff
+    if (raw && !windupBegun && n%2===0) phoneSensors(fusion,flatPhone,time,new Vector3(),hand)
     for(let i=0;i<4;i++) if(n%2===0){
       const up=i===jumpPlayer&&n>=takeoff&&n<takeoff+(attackMode?33:14)
       const hit=i===jumpPlayer&&n>=swing&&n<swing+15
       const push=i===receiver&&n<fired+15
       const attack=i===jumpPlayer && n>=swing
+      if (windupBegun && i===jumpPlayer) {
+        const lift=Math.min(1,(n-takeoff)/17), extend=Math.min(1,Math.max(0,(n-swing+9)/12))
+        const twist=handSign*1.5
+        const roll=new Vector3(0,0,1), yaw=new Vector3(0,1,0)
+        const preparation=flatPhone.clone().premultiply(new Quaternion().setFromAxisAngle(axis,.53*lift))
+          .multiply(new Quaternion().setFromAxisAngle(roll,twist*.61*lift))
+        const face=new Quaternion().setFromAxisAngle(roll,twist)
+          .premultiply(new Quaternion().setFromAxisAngle(axis,.25))
+          .premultiply(new Quaternion().setFromAxisAngle(yaw,.34*handSign))
+        const drive=hit ? Math.max(0,Math.sin((n-swing+3)*Math.PI/18)) : 0
+        const accel=hit ? new Vector3(0,-6*drive,24*drive) : up ? new Vector3(0,8,-4) : new Vector3()
+        const sample=phoneSensors(fusion,preparation.slerp(face,extend),time,accel,hand)
+        const packet=sample&&readPacket(JSON.stringify({t:'pose',run:1,seq:n,pose:sample}))
+        expect(packet?.t).toBe('pose')
+        if (packet && packet.t==='pose') game.track!(i,packet.pose,time)
+        continue
+      }
       const phone=attack ? (crosscourt ? new Quaternion() : new Quaternion(0,0,1,0))
         .premultiply(new Quaternion().setFromAxisAngle(axis,crosscourt?.02:.13))
         .premultiply(new Quaternion().setFromAxisAngle(new Vector3(0,1,0),crosscourt?.40:0)) : flatPhone.clone()
       if(i%2!==0&&!up&&!attack&&(i!==jumpPlayer||n<takeoff)) phone.premultiply(new Quaternion().setFromAxisAngle(axis,setting?.61:.50))
       const accel=hit?new Vector3(0,-6,crosscourt?25:18):up?new Vector3(0,8,-4):push?new Vector3(0,8,attackMode?8:6):new Vector3()
       const gyro=hit?new Vector3(0,0,-12):push?new Vector3(0,0,-(attackMode?8:6)*.42):new Vector3()
-      game.track!(i,phonePose(phone,time,accel,gyro),time)
+      game.track!(i,phonePose(phone,time,accel,gyro,raw&&i%2===1?hand:'right'),time)
     }
     game.step(1/120,time)
   }
@@ -258,12 +295,40 @@ it.each(['attack','crosscourt','block'] as const)('jumps only on the button in %
     expect(game.frame().scores.map(s=>s.value)).toEqual(['0','1'])
     if (crosscourt) {
       expect(spike!.at.y-spike!.center.y).toBeGreaterThan(.10)
-      expect(spike!.outgoing.x).toBeGreaterThan(4)
+      expect(spike!.outgoing.x*handSign).toBeGreaterThan(raw?2.5:4)
       expect(spike!.spinChange.x).toBeGreaterThan(18)
       expect(magnusY).toBeLessThan(-2)
       expect(spike!.assistance).toBeLessThanOrEqual(.036)
       expect(game.drainVolleyballContacts!().filter(event=>event.player===spike!.player).at(-1)?.pulse).toBe(spike!.pulse)
+      if (raw) {
+        const {arm,at,center}=spike!
+        expect(peakAboveHead).toBeGreaterThan(.46)
+        expect(arm.reach).toBeGreaterThan(.77)
+        expect(arm.reach).toBeLessThanOrEqual(volleyballBody.maxPalmReach)
+        expect(arm.palm.y-center.y).toBeGreaterThan(.17)
+        expect(arm.horizontalReach).toBeGreaterThan(.23)
+        expect(at.z).toBeLessThan(center.z)
+      }
     }
+  }
+})
+
+it('preserves the phone normal while allowing full anatomical extension in every direction',()=>{
+  const knownNormal=new Vector3(0,0,1)
+  const max=volleyballBody.maxPalmReach
+  for (const direction of [[0,1,0],[0,-1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[1,1,1]]) {
+    const ray=new Vector3(...direction).normalize()
+    const sample={...phonePose(new Quaternion()),displacement:ray.clone().multiplyScalar(.18)}
+    const [arm]=volleyballHands('ready',0,sample)
+    const wrist=new Vector3().copy(arm.wrist).sub(arm.shoulder)
+    expect(wrist.dot(ray)).toBeCloseTo(volleyballBody.links[0]+volleyballBody.links[1]-.008,7)
+    expect(volleyballFingertip(arm).distanceTo(arm.shoulder)).toBeLessThanOrEqual(max+1e-8)
+  }
+  for (const roll of [-1.6,0,1.6,Math.PI]) {
+    const q=new Quaternion().setFromAxisAngle(knownNormal,roll)
+    const [arm]=volleyballHands('spike',0,phonePose(q),-.15,.20,undefined,1,1)
+    expect(volleyballFingertip(arm).y-volleyballBody.stature).toBeGreaterThan(.50)
+    expect(new Vector3(0,0,1).applyQuaternion(new Quaternion().copy(arm.rotation)).distanceTo(knownNormal)).toBeLessThan(1e-7)
   }
 })
 
@@ -388,6 +453,8 @@ it('completes team receive–set–spike sequences, blocks and wins physically w
       if(hit.kind==='receive') firstReceive=hit.player
       if(hit.kind==='set'&&hits.at(-2)==='receive') expect(hit.player).toBe((firstReceive+2)%4)
       if(hit.kind==='spike') {
+        expect(hit.arm.reach).toBeLessThanOrEqual(volleyballBody.maxPalmReach)
+        expect(hit.arm.jumpHeight).toBeLessThan(volleyballTuning.jumpHeight.attack+.005)
         sequence ||= hits.slice(-3).join('/')==='receive/set/spike'
         const volley=frame.volleyball!, shot=makeBall()
         const rate=volleyballTuning.ballSpeed
@@ -402,7 +469,7 @@ it('completes team receive–set–spike sequences, blocks and wins physically w
           if (volleyballNet(previous,shot.position)) { netContact=true; break }
         }
         const side=hit.player%2
-        if (!netContact && volley.magnus.y<0 && Math.abs(shot.position.x)<=beachCourt.width &&
+        if (!netContact && hit.at.y>hit.center.y && hit.outgoing.y<0 && volley.magnus.y<0 && Math.abs(shot.position.x)<=beachCourt.width &&
           shot.position.z*(side===0?-1:1)>0 && Math.abs(shot.position.z)<=beachCourt.depth)
           legalSpikes.add(side)
       }

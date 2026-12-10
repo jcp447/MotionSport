@@ -12,12 +12,17 @@ const targets: Record<VolleyballHit | 'ready', [number, number, number]> = {
 const cap = (v: number, min: number, max: number) => Math.min(max,Math.max(min,v))
 export const overhead = (kind: VolleyballHit) => ['spike','tip','overhand','jumpServe','float'].includes(kind)
 const handCenter = .048*volleyballTuning.handScale
-// The avatar's crown is near 1.90 m. Segment lengths stay fixed as the shoulder,
-// elbow and wrist articulate. The visible palm starts just beyond the wrist.
+const stature=1.92
+const links=[.365,.335] as const
+const wristToFingertip=stature*.102
+// Scale adult proportions to the existing avatar's crown and floating hand mesh.
 export const volleyballBody = {
-  shoulderHeight:1.39, shoulderHalfWidth:.238, links:[.365,.335] as const,
-  maxPalmReach:.365+.335-.008+handCenter, contactHeight:2.13,
-  shoulderLift:.085, shoulderForward:.078,
+  stature, shoulderHeight:stature*.819, shoulderHalfWidth:.238, links, wristToFingertip,
+  maxPalmReach:links[0]+links[1]-.008+wristToFingertip, contactHeight:2.22,
+  shoulderLift:.038, shoulderForward:.054,
+}
+export function volleyballFingertip(hand:ArmPose,target=new Vector3()) {
+  return target.copy(hand.center).sub(hand.wrist).multiplyScalar(wristToFingertip/handCenter).add(hand.wrist)
 }
 
 /** Undo the tennis grip offset to recover the actual outward normal of the calibrated screen. */
@@ -25,10 +30,25 @@ export function volleyballPhone(sample: ArmInput) {
   return new Quaternion().copy(sample.q).multiply(stringsToPhone(sample.hand).invert()).normalize()
 }
 
+// A phone measures wrist attitude, including roll during pronation. Its top
+// edge is not a measurement of the fingers' direction. Preserve the palm's
+// measured normal and infer its long axis from the extended forearm.
+function attackPalm(grip:Quaternion, screenNormal:Vector3, top:Vector3, wrist:Vector3, elbow:Vector3, extension:number) {
+  const axis=wrist.clone().sub(elbow).normalize()
+  axis.addScaledVector(screenNormal,-axis.dot(screenNormal))
+  const projection=axis.length()
+  if (projection<.001) return grip
+  axis.divideScalar(projection)
+  const roll=Math.atan2(new Vector3().crossVectors(top,axis).dot(screenNormal),top.dot(axis))
+  return grip.clone().premultiply(new Quaternion().setFromAxisAngle(screenNormal,roll*cap(projection/.24,0,1)*extension))
+}
+
 /** A bounded two-arm reach. Both visual palms and contact surfaces use this solution. */
 export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, sample?: ArmInput,
-  swing = 0, heightAdjust = 0, previous?: [ArmPose,ArmPose], blend = 1, highReach = 0): [ArmPose,ArmPose] {
-  const raised=kind==='block'||kind==='spike'||kind==='tip'||kind==='jumpServe'
+  swing = 0, heightAdjust = 0, previous?: [ArmPose,ArmPose], blend = 1, highReach = 0,
+  followThrough = 0): [ArmPose,ArmPose] {
+  const attacking=kind==='spike'||kind==='tip'||kind==='jumpServe'
+  const raised=kind==='block'||attacking
   const grip = sample && kind!=='block' ? volleyballPhone(sample) : raised ? new Quaternion() : flatPhone.clone()
   const normal = new Vector3(0,0,1).applyQuaternion(grip)
   const top = new Vector3(0,1,0).applyQuaternion(grip)
@@ -38,18 +58,33 @@ export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, s
   const dominant = sample?.hand === 'left' ? 1 : -1
   const arm = (side: number, index: number): ArmPose => {
     const support = oneHanded && side !== dominant
-    const extended=raised && !support
+    const extended=attacking && !support
     const reach=extended ? highReach : 0
+    const freeReach=kind==='ready' && side===dominant ? cap((lean.length()-.025)/.141,0,1) : 0
+    // The trunk sits lower in passing and low serving stances. Keep
+    // that shoulder origin while solving with the same arm lengths.
+    const shoulderHeight=attacking ? volleyballBody.shoulderHeight : 1.39+(volleyballBody.shoulderHeight-1.39)*freeReach
     const shoulder = new Vector3(side*volleyballBody.shoulderHalfWidth,
-      volleyballBody.shoulderHeight-crouch+(extended ? .022 : 0)+reach*volleyballBody.shoulderLift,
+      shoulderHeight-crouch+reach*volleyballBody.shoulderLift,
       .005+reach*volleyballBody.shoulderForward)
     const wristTarget = new Vector3(side*(support ? .32 : spread)+normal.x*(extended?.24:.17)+lean.x*.76,
-      (support ? 1.24 : height+heightAdjust+top.y*(extended?.08*(1-reach):.14)+lean.y*.68+reach*.12)-crouch,
-      (support ? .27 : depth+top.z*.05+lean.z*(extended?1.06:.60)+(oneHanded ? swing : swing*.35)+reach*.045))
+      (support ? 1.24 : height+heightAdjust+top.y*.14+lean.y*.68)-crouch,
+      (support ? .27 : depth+top.z*.05+lean.z*.60+(oneHanded ? swing : swing*.35)))
+    if (extended) {
+      // The torso-relative shoulder stays fixed except for a small scapular
+      // lift/protraction. The wrist rises behind the head, extends past it
+      // and then comes down through the swing on the same pair of bones.
+      wristTarget.set(shoulder.x+normal.x*.105+lean.x*.92,
+        shoulder.y+.52+reach*.23+heightAdjust+lean.y*.32-followThrough*.46,
+        .37+swing+lean.z*.77+followThrough*.15)
+    } else if (freeReach) {
+      wristTarget.lerp(lean.clone().setLength(volleyballBody.links[0]+volleyballBody.links[1]).add(shoulder),freeReach)
+    }
     if (previous) wristTarget.lerp(new Vector3().copy(previous[index].wrist),1-blend)
     const {wrist,elbow} = solveArmReach(shoulder,wristTarget.sub(shoulder),side,volleyballBody.links)
-    const center = wrist.clone().addScaledVector(top,handCenter)
-    return {hand:side<0?'right':'left',shoulder,elbow,wrist,center,rotation:{x:grip.x,y:grip.y,z:grip.z,w:grip.w}}
+    const rotation=extended || freeReach ? attackPalm(grip,normal,top,wrist,elbow,extended?.67+.33*reach:freeReach) : grip
+    const center = new Vector3(0,handCenter,0).applyQuaternion(rotation).add(wrist)
+    return {hand:side<0?'right':'left',shoulder,elbow,wrist,center,rotation}
   }
   return [arm(-1,0),arm(1,1)]
 }
@@ -79,7 +114,7 @@ export function volleyballGesture(sample: ArmInput) {
   const lift = acceleration.y
   return {normal,acceleration,omega,angular,linear,
     windup:acceleration.z < -2.2 || lift>4 && acceleration.z<lift*.90,
-    forwardStrike:normal.z>.48 && acceleration.z>Math.max(3,Math.max(0,lift)*.92,Math.abs(acceleration.x)*.34),
+    forwardStrike:normal.z>.31 && acceleration.z>Math.max(2.6,Math.max(0,lift)*.92,Math.abs(acceleration.x)*.29),
     lift:normal.y>.68 && lift>4.5 && lift>Math.hypot(acceleration.x,acceleration.z)*.90,
     attack:normal.z>.62 && acceleration.z>1.0 && (lift< -1.85 || omega.x>4.5 ||
       normal.y<.50 && acceleration.z>Math.max(8,lift*1.3)),

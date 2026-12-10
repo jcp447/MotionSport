@@ -21,6 +21,7 @@ test('plays a beach-volleyball point with a score that hides at serve and report
   const diagnostic=page.getByTestId('volleyball-player-diagnostic')
   await expect(diagnostic).toHaveAttribute('data-role','serve')
   await expect(diagnostic.getByText('Separación entre balón y superficie')).toBeVisible()
+  await expect(diagnostic.getByText('Extensión de hombro a dedos', {exact:false})).toBeVisible()
   await expect(board.getByText('A 5')).toBeVisible()
   for(const width of [1100,390]){
     await page.setViewportSize({width,height:790})
@@ -38,6 +39,7 @@ test('plays a beach-volleyball point with a score that hides at serve and report
   await page.getByRole('button',{name:'Saque por arriba',exact:true}).click()
   await expect(board).toHaveAttribute('data-hidden','true')
   await expect(page.getByTestId('volleyball-impact')).toHaveAttribute('data-kind','overhand')
+  await expect(page.getByText('Palma en el impacto respecto al centro XYZ', {exact:false})).toBeVisible()
   await expect(page.getByTestId('tennis-bounce-call')).toHaveAttribute('data-call','out')
   await expect(board).toHaveAttribute('data-hidden','false')
   await expect(board.locator('b').last()).toHaveText('1')

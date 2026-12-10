@@ -26,6 +26,16 @@ export type VolleyballRole = 'waiting' | 'receive' | 'set' | 'attack' | 'block' 
 export type VolleyballGesture = 'lift' | 'push' | 'attack' | 'forward'
 export type VolleyballJump = keyof typeof volleyballTuning.jumpHeight
 export type VolleyballSwingPhase = 'toss' | 'takeoff' | 'preparation' | 'forward' | 'contact' | 'followThrough' | 'landing'
+export interface VolleyballArmDiagnostic {
+  shoulder: Vec3
+  wrist: Vec3
+  palm: Vec3
+  fingertips: Vec3
+  reach: number
+  horizontalReach: number
+  heightAboveHead: number
+  jumpHeight: number
+}
 export interface VolleyballDiagnostic {
   player: number
   human: boolean
@@ -39,6 +49,8 @@ export interface VolleyballDiagnostic {
   phoneSpeed: number
   shoulders?: [Vec3,Vec3]
   handsRelativeToBall?: [Vec3,Vec3]
+  arm?: VolleyballArmDiagnostic
+  peakFingertip?: number
   maxHandReach: number
   surface?: { a: Vec3; b: Vec3; radius: number; gap: number; active: boolean; allowance: number }
   missedJumps: number
@@ -61,6 +73,7 @@ export interface VolleyballFrame {
     kind: VolleyballHit; player: number; at: Vec3; center: Vec3; normal: Vec3; outgoing: Vec3;
     rawSpeed: number; limitedSpeed: number; normalImpulse: Vec3; tangentialImpulse: Vec3; spinChange: Vec3;
     assistance: number; reach: number; pulse: number; impulse: number
+    arm: VolleyballArmDiagnostic
   }
   netRipple?: TennisNetRipple
   velocity: Vec3
