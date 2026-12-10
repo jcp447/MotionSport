@@ -170,6 +170,8 @@ test('a linked volleyball controller sends exactly one jump on press while senso
     const player=page.getByTestId('volleyball-player-diagnostic')
     await expect(player).toHaveAttribute('data-jump','serve')
     await expect(page.getByTestId('volleyball-scoreboard')).toHaveAttribute('data-hidden','true')
+    await expect(player.getByText('Palma inicial y actual XYZ',{exact:false})).toBeVisible()
+    await expect(player.getByText('Activación de palma (reloj de partida)',{exact:false})).toHaveText(/— s/)
     const sentAt=await player.getAttribute('data-jump-at')
     await phone.evaluate(()=>Reflect.set(window,'pitch',24))
     await expect.poll(()=>orientation.textContent()).not.toBe(beforePose)

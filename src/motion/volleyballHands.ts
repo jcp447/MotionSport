@@ -21,6 +21,13 @@ export const volleyballBody = {
   maxPalmReach:links[0]+links[1]-.008+wristToFingertip, contactHeight:2.22,
   shoulderLift:.038, shoulderForward:.054,
 }
+export interface VolleyballArmSwing {
+  extension: number
+  forwardReach: number
+  lateralReach: number
+  windupDepth: number
+  windupHeight: number
+}
 export function volleyballFingertip(hand:ArmPose,target=new Vector3()) {
   return target.copy(hand.center).sub(hand.wrist).multiplyScalar(wristToFingertip/handCenter).add(hand.wrist)
 }
@@ -46,7 +53,7 @@ function attackPalm(grip:Quaternion, screenNormal:Vector3, top:Vector3, wrist:Ve
 /** A bounded two-arm reach. Both visual palms and contact surfaces use this solution. */
 export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, sample?: ArmInput,
   swing = 0, heightAdjust = 0, previous?: [ArmPose,ArmPose], blend = 1, highReach = 0,
-  followThrough = 0): [ArmPose,ArmPose] {
+  followThrough = 0, attack?:VolleyballArmSwing): [ArmPose,ArmPose] {
   const attacking=kind==='spike'||kind==='tip'||kind==='jumpServe'
   const raised=kind==='block'||attacking
   const grip = sample && kind!=='block' ? volleyballPhone(sample) : raised ? new Quaternion() : flatPhone.clone()
@@ -77,6 +84,19 @@ export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, s
       wristTarget.set(shoulder.x+normal.x*.105+lean.x*.92,
         shoulder.y+.52+reach*.23+heightAdjust+lean.y*.32-followThrough*.46,
         .37+swing+lean.z*.77+followThrough*.15)
+      if (attack) {
+        const {extension,forwardReach,lateralReach,windupDepth,windupHeight}=attack
+        const back=new Vector3(shoulder.x+side*.065,shoulder.y+windupHeight,windupDepth)
+        wristTarget.set(shoulder.x+lateralReach+normal.x*.075,
+          shoulder.y+.52+reach*.23+heightAdjust-followThrough*.46,
+          forwardReach+followThrough*.09)
+        // The game supplies the shoulder-relative arc. A bounded IMU offset
+        // still moves the hand without treating acceleration as a position.
+        wristTarget.lerp(back,1-extension)
+        wristTarget.x+=lean.x*.42
+        wristTarget.y+=lean.y*.27
+        wristTarget.z+=lean.z*.29
+      }
     } else if (freeReach) {
       wristTarget.lerp(lean.clone().setLength(volleyballBody.links[0]+volleyballBody.links[1]).add(shoulder),freeReach)
     }

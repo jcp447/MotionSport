@@ -25,10 +25,32 @@ export function bounceVolleyball(ball: CourtBall) { bounceBall(ball,beachBall) }
 export interface Platform { a: Vector3; b: Vector3; radius: number; pivot?: Vector3 }
 const center = new Vector3(), a = new Vector3(), b = new Vector3(), axis = new Vector3(), point = new Vector3()
 
-export function platformGap(ball:Vector3, platform:Platform) {
+function platformClearance(ball:Vector3, platform:Platform) {
   axis.subVectors(platform.b,platform.a)
   const along=clamp(point.subVectors(ball,platform.a).dot(axis)/Math.max(1e-8,axis.lengthSq()))
-  return Math.max(0,point.copy(platform.a).addScaledVector(axis,along).distanceTo(ball)-beachBall.radius-platform.radius)
+  return point.copy(platform.a).addScaledVector(axis,along).distanceTo(ball)-beachBall.radius-platform.radius
+}
+
+export function platformGap(ball:Vector3, platform:Platform) {
+  return Math.max(0,platformClearance(ball,platform))
+}
+
+/** Entry into the palm, with the same capsule and tolerance as the general sweep.
+ * Test the previous sample first so opening the swing while a ball is inside, or
+ * emerging from a rejected back-face entry, cannot manufacture a new contact. */
+export function sweepAttackPalm(from:Vector3,to:Vector3,first:Platform,last:Platform,
+  previousNormal:Vector3,normal:Vector3,forwardSign:number,allowance=0) {
+  const clearance=platformClearance(from,first)
+  if (clearance<=.0004) return {ignored:'overlap' as const}
+  const hit=sweepPlatform(from,to,first,last) ??
+    (allowance>0 && clearance>allowance+.0004 ? sweepPlatform(from,to,first,last,allowance) : undefined)
+  if (!hit) return {}
+  const face=previousNormal.clone().lerp(normal,hit.t).normalize()
+  if (hit.radial.dot(face)<.29) return {ignored:'backOrEdge' as const}
+  const closing=hit.carry.clone().add(from).sub(to).dot(hit.radial)
+  if (closing<=.00012 || hit.carry.z*forwardSign<=.0009 && hit.carry.y>=-.0009)
+    return {ignored:'separating' as const}
+  return {hit,face}
 }
 
 /** Continuous contact on the moving, joint-bound capsule occupied by the hands or forearms. */

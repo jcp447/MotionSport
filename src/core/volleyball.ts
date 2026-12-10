@@ -36,6 +36,17 @@ export interface VolleyballArmDiagnostic {
   heightAboveHead: number
   jumpHeight: number
 }
+export interface VolleyballAttackDiagnostic {
+  origin: Vec3
+  trace: { palm: Vec3; active: boolean }[]
+  normal: Vec3
+  incoming: Vec3
+  intercept?: Vec3
+  activeAt?: number
+  ignoredPreparation: number
+  ignoredBackOrEdge: number
+  ignoredOverlap: number
+}
 export interface VolleyballDiagnostic {
   player: number
   human: boolean
@@ -50,6 +61,7 @@ export interface VolleyballDiagnostic {
   shoulders?: [Vec3,Vec3]
   handsRelativeToBall?: [Vec3,Vec3]
   arm?: VolleyballArmDiagnostic
+  attack?: VolleyballAttackDiagnostic
   peakFingertip?: number
   maxHandReach: number
   surface?: { a: Vec3; b: Vec3; radius: number; gap: number; active: boolean; allowance: number }

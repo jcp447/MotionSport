@@ -62,7 +62,7 @@ export function VolleyballDiagnostics({data,entities,lang}:{data:VolleyballFrame
       <span>{es?'Margen utilizado y extensión alta':'Used allowance and high reach'} · {(data.impact.assistance*100).toFixed(1)} cm · {Math.round(data.impact.reach*100)} %</span>
       <span>{es?'Impulso total y pulso solicitado':'Total impulse and requested pulse'} · {data.impact.impulse.toFixed(2)} N·s · {data.impact.pulse || '—'} ms</span>
     </>}
-    {data.diagnostics.map(({player,human,state,role,gesture,surface,jump,jumpPeak,handAboveNet,missedJumps,duplicates,swingPhase,phoneSpeed,shoulders,handsRelativeToBall,maxHandReach,arm,peakFingertip})=><section key={player}
+    {data.diagnostics.map(({player,human,state,role,gesture,surface,jump,jumpPeak,handAboveNet,missedJumps,duplicates,swingPhase,phoneSpeed,shoulders,handsRelativeToBall,maxHandReach,arm,peakFingertip,attack})=><section key={player}
       className="game-status" data-testid={human?'volleyball-player-diagnostic':'volleyball-cpu-diagnostic'} data-role={role} data-state={state} data-jump={jump?.kind}
       data-jump-at={jump?.pressedAt}>
       <strong>{entities.find(e=>e.id===`p${player}`)?.faceKey} · {roles[role][l]} · {states[state][l]}</strong>
@@ -71,6 +71,14 @@ export function VolleyballDiagnostics({data,entities,lang}:{data:VolleyballFrame
       {shoulders && <span>{es?'Hombros XYZ':'Shoulders XYZ'} · {shoulders.map(vector).join(' / ')} m</span>}
       {arm && <span>{es?'Extensión de hombro a dedos (actual / máxima anatómica)':'Shoulder-to-fingers extension (current / anatomical maximum)'} · {arm.reach.toFixed(2)} / {maxHandReach.toFixed(2)} m · {es?'Horizontal':'Horizontal'} {arm.horizontalReach.toFixed(2)} m</span>}
       {handsRelativeToBall && <span>{es?'Manos respecto al centro del balón XYZ':'Hands relative to ball centre XYZ'} · {handsRelativeToBall.map(vector).join(' / ')} m</span>}
+      {attack && <>
+        <span>{es?'Palma inicial y actual XYZ':'Initial and current palm XYZ'} · {vector(attack.origin)} / {arm ? vector(arm.palm) : '—'} m</span>
+        <span>{es?'Orientación de la palma XYZ':'Palm orientation XYZ'} · {vector(attack.normal)}</span>
+        <span>{es?'Llegada de la colocación XYZ':'Incoming set XYZ'} · {vector(attack.incoming)} m/s</span>
+        {attack.intercept && <span>{es?'Intercepción prevista XYZ':'Predicted interception XYZ'} · {vector(attack.intercept)} m</span>}
+        <span>{es?'Activación de palma (reloj de partida)':'Palm activation (match clock)'} · {attack.activeAt?.toFixed(3)??'—'} s</span>
+        <span>{es?'Contactos ignorados (preparación / dorso y borde / solapamiento)':'Ignored contacts (preparation / back and edge / overlap)'} · {attack.ignoredPreparation} / {attack.ignoredBackOrEdge} / {attack.ignoredOverlap}</span>
+      </>}
       <span>{es?'Gesto':'Gesture'} · {gesture ? [inputs[gesture.input][l],gesture.interpreted && actions[gesture.interpreted][l],
         outcomes[gesture.result][l],gesture.reason && reasons[gesture.reason][l]].filter(Boolean).join(' → ') : '—'}</span>
       <span>{es?'Separación entre balón y superficie':'Ball-to-surface gap'} · {surface ? `${surface.gap.toFixed(2)} m` : '—'}</span>

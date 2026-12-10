@@ -3,11 +3,19 @@ import type { VolleyballFrame } from '../core/volleyball'
 import type { Vec3 } from '../motion/types'
 
 export const volleyballContactColors = { active:'#bafa73', inactive:'#69dbea', trajectory:'#ffe690', outgoing:'#ff936d', normal:'#eabfff',
-  radius:'#ffffff', normalImpulse:'#fca5a5', tangentialImpulse:'#5eead4' }
+  radius:'#ffffff', normalImpulse:'#fca5a5', tangentialImpulse:'#5eead4', incoming:'#ffaa72' }
 type Color = keyof typeof volleyballContactColors
 
 export function drawVolleyballContactOverlay(frame:VolleyballFrame, line:(a:Vec3,b:Vec3,color:Color)=>void) {
-  for (const {surface} of frame.diagnostics) {
+  for (const {surface,attack,arm} of frame.diagnostics) {
+    if (attack) {
+      for (let i=1;i<attack.trace.length;i++) {
+        const {palm,active}=attack.trace[i]
+        line(attack.trace[i-1].palm,palm,active?'active':'inactive')
+      }
+      if (arm) line(arm.palm,new Vector3().copy(arm.palm).addScaledVector(new Vector3().copy(attack.normal),.40),'normal')
+      if (attack.intercept) line(new Vector3().copy(attack.intercept).addScaledVector(new Vector3().copy(attack.incoming),-.12),attack.intercept,'incoming')
+    }
     if (!surface) continue
     const {a,b,radius,active}=surface
     const color=active?'active':'inactive'
