@@ -52,18 +52,24 @@ export function VolleyballDiagnostics({data,entities,lang}:{data:VolleyballFrame
       <span>{es?'Velocidad de salida XYZ':'Outgoing velocity XYZ'} · {vector(data.impact.outgoing)} m/s</span>
       <span>{es?'Velocidad del golpe antes y después del límite':'Shot speed before and after the limit'} · {data.impact.rawSpeed.toFixed(2)} → {data.impact.limitedSpeed.toFixed(2)} m/s</span>
       <span>{es?'Altura de contacto respecto a la red':'Contact height relative to net'} · {(data.impact.at.y-beachCourt.net).toFixed(2)} m</span>
+      <span>{es?'Palma en el impacto respecto al centro XYZ':'Palm at impact relative to centre XYZ'} · {vector({
+        x:data.impact.arm.palm.x-data.impact.center.x,y:data.impact.arm.palm.y-data.impact.center.y,z:data.impact.arm.palm.z-data.impact.center.z,
+      })} m</span>
+      <span>{es?'Hombro / muñeca / dedos al golpear XYZ':'Shoulder / wrist / fingers on contact XYZ'} · {[data.impact.arm.shoulder,data.impact.arm.wrist,data.impact.arm.fingertips].map(vector).join(' / ')} m</span>
+      <span>{es?'Extensión total / horizontal · salto':'Total / horizontal extension · jump'} · {data.impact.arm.reach.toFixed(2)} / {data.impact.arm.horizontalReach.toFixed(2)} m · {data.impact.arm.jumpHeight.toFixed(2)} m</span>
       <span>{es?'Impulso normal / tangencial XYZ':'Normal / tangential impulse XYZ'} · {vector(data.impact.normalImpulse)} / {vector(data.impact.tangentialImpulse)} N·s</span>
       <span>{es?'Cambio de rotación XYZ':'Change in spin XYZ'} · {vector(data.impact.spinChange)} rad/s</span>
       <span>{es?'Margen utilizado y extensión alta':'Used allowance and high reach'} · {(data.impact.assistance*100).toFixed(1)} cm · {Math.round(data.impact.reach*100)} %</span>
       <span>{es?'Impulso total y pulso solicitado':'Total impulse and requested pulse'} · {data.impact.impulse.toFixed(2)} N·s · {data.impact.pulse || '—'} ms</span>
     </>}
-    {data.diagnostics.map(({player,human,state,role,gesture,surface,jump,jumpPeak,handAboveNet,missedJumps,duplicates,swingPhase,phoneSpeed,shoulders,handsRelativeToBall,maxHandReach})=><section key={player}
+    {data.diagnostics.map(({player,human,state,role,gesture,surface,jump,jumpPeak,handAboveNet,missedJumps,duplicates,swingPhase,phoneSpeed,shoulders,handsRelativeToBall,maxHandReach,arm,peakFingertip})=><section key={player}
       className="game-status" data-testid={human?'volleyball-player-diagnostic':'volleyball-cpu-diagnostic'} data-role={role} data-state={state} data-jump={jump?.kind}
       data-jump-at={jump?.pressedAt}>
       <strong>{entities.find(e=>e.id===`p${player}`)?.faceKey} · {roles[role][l]} · {states[state][l]}</strong>
       {swingPhase && <span>{es?'Fase del golpe':'Swing phase'} · {phases[swingPhase][l]}</span>}
       {human && <span>{es?'Velocidad estimada del móvil':'Estimated phone speed'} · {phoneSpeed.toFixed(2)} m/s</span>}
-      {shoulders && <span>{es?'Hombros XYZ':'Shoulders XYZ'} · {shoulders.map(vector).join(' / ')} m · {es?'Alcance de la mano':'Palm reach'} {maxHandReach.toFixed(2)} m</span>}
+      {shoulders && <span>{es?'Hombros XYZ':'Shoulders XYZ'} · {shoulders.map(vector).join(' / ')} m</span>}
+      {arm && <span>{es?'Extensión de hombro a dedos (actual / máxima anatómica)':'Shoulder-to-fingers extension (current / anatomical maximum)'} · {arm.reach.toFixed(2)} / {maxHandReach.toFixed(2)} m · {es?'Horizontal':'Horizontal'} {arm.horizontalReach.toFixed(2)} m</span>}
       {handsRelativeToBall && <span>{es?'Manos respecto al centro del balón XYZ':'Hands relative to ball centre XYZ'} · {handsRelativeToBall.map(vector).join(' / ')} m</span>}
       <span>{es?'Gesto':'Gesture'} · {gesture ? [inputs[gesture.input][l],gesture.interpreted && actions[gesture.interpreted][l],
         outcomes[gesture.result][l],gesture.reason && reasons[gesture.reason][l]].filter(Boolean).join(' → ') : '—'}</span>
@@ -74,6 +80,7 @@ export function VolleyballDiagnostics({data,entities,lang}:{data:VolleyballFrame
         (jump.pressedAt/1000).toFixed(3)+' s',jump.kind && jumpKinds[jump.kind][l],outcomes[jump.result][l]
       ].filter(Boolean).join(' → ') : '—'}</span>
       <span>{es?'Altura máxima del salto':'Peak jump height'} · {jumpPeak.toFixed(2)} m · {es?'Mano respecto a la red':'Hand relative to net'} · {handAboveNet.toFixed(2)} m</span>
+      {arm && <span>{es?'Dedos sobre la cabeza':'Fingers above head'} · {arm.heightAboveHead.toFixed(2)} m · {es?'Altura máxima de la mano durante el salto':'Peak hand height during jump'} · {peakFingertip?.toFixed(2)??'—'} m</span>}
       <span>{es?'Intentos de salto fallidos':'Missed jump attempts'} · {missedJumps} · {es?'Posibles duplicados descartados':'Potential duplicates suppressed'} · {duplicates}</span>
     </section>)}
   </section>
