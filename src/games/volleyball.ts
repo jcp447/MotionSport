@@ -217,7 +217,13 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
     p.windup=p.attackJump||kind==='serve'; p.offenseContact=undefined
     p.swingFinishedAt=undefined
     p.attackReach=undefined
-    if (p.attackJump) p.attackLog=undefined
+    if (p.attackJump) {
+      // The jump starts a new offensive action. A pass or a measured
+      // ground stroke from before takeoff cannot arm a hand in the air.
+      p.plan=undefined
+      p.strokeHeld=false
+      p.attackLog=undefined
+    }
     return true
   }
   function plan(i:number,kind:VolleyballHit,power:number,aim:number,spin:number,lead:number,
@@ -226,6 +232,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
     if (p.plan && clock<p.plan.until) return
     const window=kind==='block'?.66:kind==='receive'?volleyballTuning.receptionWindow:
       isVolleyAttack(kind)&&(p.attackJump||kind==='jumpServe')?attackWindow:.15
+    if (slots[i].human<0 && (kind==='spike'||kind==='block')) jump(p,jumpForHit[kind])
     p.plan={ kind,power:clamp(power),aim:clamp(aim,-1,1),spin:clamp(spin,-1,1),
       since:clock,hitAt:clock+lead,until:clock+lead+(motion ? window : .24),motion,placement,pitch }
     if (isVolleyAttack(kind)) {
@@ -233,7 +240,6 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
       p.swingFinishedAt=undefined
       p.attackReach=undefined
     }
-    if (slots[i].human<0 && (kind==='spike'||kind==='block')) jump(p,jumpForHit[kind])
     if (kind!=='block') effect('swing',3+power*7,ball.position)
   }
   function toss(i:number,kind:VolleyballHit,action?:Action,motion=false) {
