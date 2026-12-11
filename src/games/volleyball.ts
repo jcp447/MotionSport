@@ -253,7 +253,8 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
       const preferred=partner(side+2*Math.max(0,serveOrder[side])), reserve=partner(preferred)
       const eta=(i:number)=>{
         const p=players[i]
-        return Math.hypot(p.x-blockX[side],p.z-sign*.52)/6.7+(p.landing>0?.16:0)
+        const recoveryTime=p.dive ? 1-p.dive.age : p.landing
+        return Math.hypot(p.x-blockX[side],p.z-sign*.52)/6.7+recoveryTime
       }
       const remaining=opponent ? opponent.time+.19 : netTime
       blockerFor[side]=players[preferred].plan?.kind==='block' ? preferred :
