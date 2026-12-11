@@ -163,11 +163,14 @@ function ankleAt(foot: Foot) {
 }
 
 export function solveTennisLegs(e: Entity,walk: TennisLocomotion) {
-  const cos = Math.cos(walk.yaw), sin = Math.sin(walk.yaw)
+  const dive=e.volleyballDive, facing=dive?.yaw??walk.yaw
+  const cos = Math.cos(facing), sin = Math.sin(facing)
   const ankles = walk.feet.map((foot,i)=>{
     if (e.airborne) return new Vector3((i-.5)*.37,.115+e.y*.105,(i-.5)*.16)
     const ankle = ankleAt(foot), x = ankle.x-e.x, z = ankle.z-e.z
-    return ankle.set(cos*x-sin*z,ankle.y,sin*x+cos*z)
+    ankle.set(cos*x-sin*z,ankle.y,sin*x+cos*z)
+    if (dive) ankle.lerp(new Vector3((i-.5)*.35,ankleHeight+dive.lift,-.53+i*.10),dive.extension)
+    return ankle
   })
   const hips = ankles.map((_,i)=>new Vector3((i-.5)*.294,.763,0))
   const midX = (ankles[0].x+ankles[1].x)/2, midZ = (ankles[0].z+ankles[1].z)/2
@@ -177,7 +180,8 @@ export function solveTennisLegs(e: Entity,walk: TennisLocomotion) {
   const shift = new Vector3(-midX*.29+spanX*transfer,0,-midZ*.29+spanZ*transfer)
   shift.clampLength(0,Math.max(0,maxReach-.016-halfSpan))
   const offset = shift.add(new Vector3(midX,0,midZ))
-  let hipHeight = .763+walk.height-(e.crouch ?? 0)
+  if (dive) offset.multiplyScalar(1-dive.extension)
+  let hipHeight = .763+walk.height-(e.crouch ?? 0)+(dive?.lift??0)
   for (let i=0;i<2;i++) {
     const horizontal = Math.hypot(hips[i].x+offset.x-ankles[i].x,offset.z-ankles[i].z)
     hipHeight = Math.min(hipHeight,ankles[i].y+Math.sqrt(Math.max(0,maxReach**2-horizontal**2)))
@@ -186,16 +190,23 @@ export function solveTennisLegs(e: Entity,walk: TennisLocomotion) {
   const legs = hips.map((hip,i)=>{
     hip.add(offset)
     const ankle = ankles[i], axis = ankle.clone().sub(hip)
+    if (dive && axis.lengthSq()>maxReach**2) {
+      const ratio=Math.sqrt(Math.max(0,maxReach**2-axis.y**2))/Math.max(.001,Math.hypot(axis.x,axis.z))
+      ankle.x=hip.x+axis.x*ratio
+      ankle.z=hip.z+axis.z*ratio
+      axis.subVectors(ankle,hip)
+    }
     const reach = axis.length()
     axis.normalize()
-    const yaw = angle(walk.feet[i].yaw-walk.yaw)
+    const yaw = angle(walk.feet[i].yaw-facing)*(1-(dive?.extension??0))
     const flex = yaw*.34
     const pole = new Vector3(Math.sin(flex)+(i-.5)*.21,0,Math.cos(flex))
+    if (dive) pole.y=dive.extension*.60
     pole.addScaledVector(axis,-pole.dot(axis)).normalize()
     const mid = (thighLength**2+reach**2-calfLength**2)/(2*Math.max(.03,reach))
     const knee = hip.clone().addScaledVector(axis,mid)
       .addScaledVector(pole,Math.sqrt(Math.max(0,thighLength**2-mid**2)))
-    return {hip,knee,ankle,pitch:walk.feet[i].pitch,yaw}
+    return {hip,knee,ankle,pitch:walk.feet[i].pitch*(1-(dive?.extension??0)),yaw}
   })
   return {offset,legs}
 }

@@ -290,7 +290,7 @@ export class FlatView {
         const arm = this.sport === 'tennis' ? e.arm : undefined
         if (this.tennisCamera) {
           const gait = this.footsteps.get(e.id)!
-          const yaw = gait.yaw, cos = Math.cos(yaw), sin = Math.sin(yaw)
+          const yaw = e.volleyballDive?.yaw??gait.yaw, cos = Math.cos(yaw), sin = Math.sin(yaw)
           const local = (v: Vec3): V => [e.x+cos*v.x+sin*v.z,e.y+v.y,e.z-sin*v.x+cos*v.z]
           const {offset,legs} = solveTennisLegs(e,gait)
           for (const {hip,knee,ankle,pitch,yaw:footYaw} of legs) {
@@ -309,7 +309,7 @@ export class FlatView {
             this.polygon([...edges(1,true),...right.slice().reverse()],ink)
             this.polygon([...left,...right.reverse()],ink)
           }
-          const lean = e.volleyballFollowThrough
+          const lean = e.volleyballDive?.lean??e.volleyballFollowThrough
           const trunkPoint = (height:number) => {
             const point = {x:offset.x,y:height+offset.y,z:offset.z}
             if (lean) {
@@ -364,7 +364,7 @@ export class FlatView {
           this.oval(p.x,p.y-1.77*scale+bob,.235*scale,.128*scale,ink)
         }
         if (e.hands) {
-          const yaw=tennisCourtYaw(e), c=Math.cos(yaw), s=Math.sin(yaw)
+          const yaw=e.volleyballDive?.yaw??tennisCourtYaw(e), c=Math.cos(yaw), s=Math.sin(yaw)
           for(const {center,rotation} of e.hands) {
             const place=(p:Vec3)=>this.project(e.x+c*p.x+s*p.z,e.y+p.y,e.z-s*p.x+c*p.z)
             const palm=new Quaternion().copy(rotation)

@@ -1,7 +1,7 @@
 import type { ArmPose, MotionPose, TennisTelemetry } from "../motion/types";
 import type { TennisEvent, TennisExpression } from "./tennisEvents";
 
-import type { VolleyballFrame } from "./volleyball";
+import type { VolleyballDivePose, VolleyballFrame } from "./volleyball";
 
 export type SportId =
   | "tennis"
@@ -55,6 +55,7 @@ export interface Entity {
   hands?: [ArmPose, ArmPose];
   crouch?: number;
   volleyballFollowThrough?: number;
+  volleyballDive?: VolleyballDivePose;
   airborne?: boolean;
   faceKey?: string;
   expression?: TennisExpression;

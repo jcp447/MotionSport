@@ -93,8 +93,8 @@ function rally(dx:number,dz:number,aim:number,hold=false) {
     if(frame%2===0) for(let i=0;i<4;i++){
       const attacking=i===attacker, drive=attacking&&frame>=swing&&frame<swing+15, push=i===receive&&frame<beginReceive+15
       const q=attacking&&frame>=swing-8 ? face(.20,aim) :
-        attacking ? flatPhone.clone().premultiply(face(.53,0)) : flatPhone.clone().premultiply(face(set?.61:.50,0))
-      const acceleration=drive?new Vector3(0,-6,25):push?new Vector3(0,8,8):new Vector3()
+        attacking ? flatPhone.clone().premultiply(face(.53,0)) : flatPhone.clone().premultiply(face(set?.61:.46,0))
+      const acceleration=drive?new Vector3(0,-6,25):push?new Vector3(0,8,5):new Vector3()
       const omega=drive?new Vector3(0,0,-12):push?new Vector3(0,0,-8*.42):new Vector3()
       game.track!(i,{q:q.multiply(stringsToPhone('right')),omega,acceleration,epoch:0,time,hand:'right'},time)
     }
