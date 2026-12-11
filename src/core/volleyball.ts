@@ -10,6 +10,7 @@ export const volleyballTuning = {
   receptionWindow: .29,
   jumpBuffer: .36,
   handScale: 1.40,
+  attackSetback: .30, // Preferred extra distance behind the set, in court metres.
   jumpHeight: { attack: 1.48, block: 1.10, serve: 1.18, normal: .78 },
 } as const
 export function volleyballImpactPulse(impulse: number) {

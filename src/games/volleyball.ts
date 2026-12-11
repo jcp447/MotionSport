@@ -400,7 +400,22 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
         const available=flight[Math.min(flightLength-1,Math.max(0,Math.round(offset*30)-1))]?.at??intercept.at
         const settle=when>=.18 && !p.attackJump ? intercept.at : available
         x=settle.x+sign*(p.hand==='right'?-1:1)*volleyballBody.shoulderHalfWidth
-        z=sign*clamp(settle.z*sign+.36,.43,depth+4.0)
+        const airTime=Math.max(0,when-p.loading)
+        const attackHeight=volleyballTuning.jumpHeight.attack
+        const jumpY=p.attackJump
+          ? Math.max(0,p.y+(p.loading>0 ? Math.sqrt(2*gravity*attackHeight) : p.vy)*airTime-.5*gravity*airTime**2)
+          : attackHeight
+        // The back of the upper contact band sits nearer the wrist than
+        // the centre of the ball. High sets leave less room to stand back.
+        const wristY=settle.y-jumpY-volleyballBody.shoulderHeight+.04
+        const armLength=volleyballBody.links[0]+volleyballBody.links[1]-.04
+        const reach=Math.sqrt(Math.max(0,armLength**2-wristY**2))+(radius+.065)*.85
+        const gap=Math.min(.36+volleyballTuning.attackSetback,Math.max(.49,reach))
+        // Keep a moving set in front during takeoff, even if its projected
+        // contact point is much farther down the court than the ball is now.
+        const ballDepth=ball.position.z*sign
+        const laneDepth=p.attackJump ? ballDepth+clamp(settle.z*sign-ballDepth,-.14,.14) : settle.z*sign
+        z=sign*clamp(laneDepth+gap,.43,depth+4.0)
       } else if (attackApproach) {
         const horizon=clamp(.24-prediction.time,0,.085)
         const earlierEntry=clamp(-ball.velocity.z*sign*ballSpeed*Math.max(0,prediction.time-.10),0,.35)
