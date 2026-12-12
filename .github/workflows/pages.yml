@@ -24,6 +24,7 @@ jobs:
       - run: npm test
         env:
           MOTIONSPORT_SPIKE_REPORT: release/volleyball-spike-acceptance.json
+          MOTIONSPORT_AIR_REPORT: release/volleyball-air-attack-acceptance.json
       - run: npm run build
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:e2e
@@ -44,9 +45,10 @@ jobs:
           path: |
             release/MotionSport-PWA.zip
             release/volleyball-spike-acceptance.json
+            release/volleyball-air-attack-acceptance.json
           compression-level: 0
       - name: Include installable distribution download
-        run: mkdir -p dist/downloads && cp release/MotionSport-PWA.zip release/volleyball-spike-acceptance.json dist/downloads/
+        run: mkdir -p dist/downloads && cp release/MotionSport-PWA.zip release/volleyball-*-acceptance.json dist/downloads/
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

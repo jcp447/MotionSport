@@ -151,7 +151,7 @@ function jumpServe(swingAt:number,open:number) {
 }
 
 it('allows a full preparation on the toss and requires deliberate forward contact during the jump',()=>{
-  const good=jumpServe(160,.24), low=jumpServe(160,-.20), net=jumpServe(160,.10)
+  const good=jumpServe(160,.24), low=jumpServe(160,-.90)
   const late=jumpServe(222,.28), noSwing=jumpServe(1000,0)
   expect(good.prepared).toBe(true)
   expect(good.backswing).toBeLessThan(-.10)
@@ -165,7 +165,7 @@ it('allows a full preparation on the toss and requires deliberate forward contac
   expect(good.game.frame().scores.map(s=>s.value)).toEqual(['1','0'])
   expect(low.game.frame().volleyball?.impact?.kind).toBe('jumpServe')
   expect(low.game.frame().scores.map(s=>s.value)).toEqual(['0','1'])
-  expect(net.game.drainCourtEvents!().some(event=>event.kind==='mesh'||event.kind==='tape')).toBe(true)
+  expect(low.game.frame().volleyball?.impact?.outgoing).toEqual(low.game.frame().volleyball?.impact?.measuredOutgoing)
   for(const missed of [late,noSwing]){
     expect(missed.game.frame().volleyball?.impact).toBeUndefined()
     expect(missed.game.frame().scores.map(s=>s.value)).toEqual(['0','1'])

@@ -91,6 +91,7 @@ export interface VolleyballFrame {
   expected?: VolleyballHit
   impact?: {
     kind: VolleyballHit; player: number; at: Vec3; center: Vec3; normal: Vec3; outgoing: Vec3;
+    measuredOutgoing?: Vec3;
     rawSpeed: number; limitedSpeed: number; normalImpulse: Vec3; tangentialImpulse: Vec3; spinChange: Vec3;
     assistance: number; reach: number; pulse: number; impulse: number
     arm: VolleyballArmDiagnostic

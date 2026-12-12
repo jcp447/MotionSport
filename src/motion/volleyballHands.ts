@@ -164,9 +164,16 @@ export function volleyballGesture(sample: ArmInput) {
   const omega = new Vector3().copy(sample.omega).applyQuaternion(new Quaternion().copy(sample.q))
   const angular = omega.length(), linear = acceleration.length()
   const lift = acceleration.y
+  const forwardStrike=normal.z>.31 && acceleration.z>Math.max(2.6,Math.max(0,lift)*.92,Math.abs(acceleration.x)*.29)
+  // Resolve the swing in athlete space. Twisting the screen into landscape
+  // changes its long edge but cannot turn a backswing into a forward strike.
+  const faceDepth=Math.hypot(normal.x,normal.z)||1
+  const flex=Math.abs(omega.x*normal.z-omega.z*normal.x)/faceDepth
+  const airStrike=forwardStrike || normal.z>.12 && lift< -2.35 &&
+    acceleration.z>Math.max(1.7,Math.abs(acceleration.x)*.25) && (flex>1.65 || lift< -4.8)
   return {normal,acceleration,omega,angular,linear,
     windup:acceleration.z < -2.2 || lift>4 && acceleration.z<lift*.90,
-    forwardStrike:normal.z>.31 && acceleration.z>Math.max(2.6,Math.max(0,lift)*.92,Math.abs(acceleration.x)*.29),
+    forwardStrike,airStrike,
     lift:normal.y>.68 && lift>4.5 && lift>Math.hypot(acceleration.x,acceleration.z)*.90,
     attack:normal.z>.62 && acceleration.z>1.0 && (lift< -1.85 || omega.x>4.5 ||
       normal.y<.50 && acceleration.z>Math.max(8,lift*1.3)),

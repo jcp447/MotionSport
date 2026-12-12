@@ -46,7 +46,7 @@ export function VolleyballDiagnostics({data,entities,lang}:{data:VolleyballFrame
     {data.impact && <>
       <span>{es?'Punto de contacto XYZ':'Contact point XYZ'} · {vector(data.impact.at)} m</span>
       <span>{es?'Centro del balón en el contacto':'Ball centre at impact'} · {vector(data.impact.center)} m</span>
-      {(data.impact.kind==='spike'||data.impact.kind==='tip') && <span>
+      {(data.impact.kind==='spike'||data.impact.kind==='tip'||data.impact.kind==='jumpServe') && <span>
         {es?'Franja de impacto (1 arriba, 5 abajo)':'Contact band (1 top, 5 bottom)'} · {Math.max(1,Math.min(5,
           Math.ceil((1-(data.impact.at.y-data.impact.center.y)/beachCourt.radius)*2.5)))} / 5
       </span>}
@@ -54,6 +54,9 @@ export function VolleyballDiagnostics({data,entities,lang}:{data:VolleyballFrame
         x:data.impact.at.x-data.impact.center.x,y:data.impact.at.y-data.impact.center.y,z:data.impact.at.z-data.impact.center.z,
       })} m</span>
       <span>{es?'Normal de contacto XYZ':'Contact normal XYZ'} · {vector(data.impact.normal)}</span>
+      {data.impact.measuredOutgoing && <span>
+        {es?'Velocidad antes de la asistencia XYZ':'Velocity before guidance XYZ'} · {vector(data.impact.measuredOutgoing)} m/s
+      </span>}
       <span>{es?'Velocidad de salida XYZ':'Outgoing velocity XYZ'} · {vector(data.impact.outgoing)} m/s</span>
       <span>{es?'Velocidad del golpe antes y después del límite':'Shot speed before and after the limit'} · {data.impact.rawSpeed.toFixed(2)} → {data.impact.limitedSpeed.toFixed(2)} m/s</span>
       <span>{es?'Altura de contacto respecto a la red':'Contact height relative to net'} · {(data.impact.at.y-beachCourt.net).toFixed(2)} m</span>
