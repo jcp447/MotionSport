@@ -36,6 +36,10 @@ El atacante busca el balón por delante del torso antes y durante el salto. La d
 
 El saque en salto comparte la preparación, el recorrido de la mano y el contacto alto del remate. Pulsa **SALTAR**, prepara la mano y acelera hacia delante cuando el balón esté alto. Orienta la palma hacia el otro campo y ajusta la inclinación para superar la red desde el fondo.
 
+Durante el remate o saque, puedes agarrar el móvil por los bordes largos y girarlo de lado. El juego interpreta la dirección del movimiento y la normal de la pantalla en coordenadas del jugador. Para el bloqueo, el extremo superior puede apuntar hacia la mano contraria mientras inclinas ambas palmas con la pantalla. La calibración común sigue usando la pantalla hacia arriba y el extremo superior hacia la consola.
+
+En un golpe en salto, la asistencia comprueba el cruce de la red y ajusta el ángulo vertical cuando hay una salida viable. Mantiene la dirección horizontal y el giro. Desde el fondo, un saque bien ejecutado puede recibir un pequeño impulso adicional dentro del límite de potencia. El compañero de IA adapta su colocación al alcance y posición del atacante humano. En el [informe de remates y saques en salto](https://jcp447.github.io/MotionSport/downloads/volleyball-air-attack-acceptance.json) se puede comparar la salida física antes y después de la asistencia.
+
 Al bloquear, inclina el móvil para orientar ambas palmas. Una inclinación descendente puede devolver el remate hacia la arena. Por defecto, quien sacó cubre el fondo y su compañero toma la red. Los dos pueden intercambiarse si el bloqueo requiere una respuesta más rápida.
 
 Ante una pelota baja fuera del alcance normal, el personaje puede lanzarse en plancha automáticamente. En el mando, sigue usando el mismo gesto de recepción para orientar y levantar el balón.

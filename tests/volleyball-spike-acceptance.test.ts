@@ -4,15 +4,16 @@ import process from 'node:process'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Euler, Quaternion, Vector3 } from 'three'
 import { readMotion } from '../src/controller/sensors'
-import { beachCourt, type VolleyballFrame } from '../src/core/volleyball'
+import { beachCourt, volleyballTuning, type VolleyballFrame } from '../src/core/volleyball'
 import type { GameConfig } from '../src/core/types'
 import { createGame } from '../src/games/volleyball'
 import * as physics from '../src/games/ballPhysics'
-import { flyVolleyball } from '../src/games/volleyballPhysics'
+import { flyVolleyball, volleyballNet, volleyballPower } from '../src/games/volleyballPhysics'
+import { guideAirAttack } from '../src/games/volleyballAttack'
 import { GripFusion } from '../src/motion/fusion'
 import { flatPhone, stringsToPhone } from '../src/motion/grip'
 import type { MotionPose, Vec3 } from '../src/motion/types'
-import { volleyballBody } from '../src/motion/volleyballHands'
+import { volleyballBlockGrip, volleyballBody, volleyballGesture } from '../src/motion/volleyballHands'
 import { PoseInbox, readPacket } from '../src/net/wire'
 import { solveTennisLegs, TennisLocomotion } from '../src/render/tennisLocomotion'
 
@@ -39,7 +40,7 @@ const spikeAttempts=angles.flatMap(([arrival,vx,vz],a)=>heights.flatMap((height,
     roll:[-.9,-.35,.4,.92][(a+h+t)%4], gyro:(a+h+t+e)%2===0, hand:(a+h+t)%2===0?'right' as const:'left' as const,
     frameStride:(a+2*h+t+e)%5===0?4:2,
   })))))
-type Attempt=typeof spikeAttempts[number]&{gentle?:true}
+type Attempt=typeof spikeAttempts[number]&{gentle?:true; grip?:'landscape'|'portrait'; brush?:boolean}
 const attempts:Attempt[]=[...spikeAttempts,...spikeAttempts.filter((_,i)=>i%12===7)
   .map(row=>({...row,strength:4.8,gentle:true as const}))]
 
@@ -66,7 +67,7 @@ function simulatePhone(trial:Attempt) {
     before=now
     const event={acceleration:linear,accelerationIncludingGravity:total,
       rotationRate:trial.gyro?{alpha:rotation.x,beta:rotation.y,gamma:rotation.z}:null} as unknown as DeviceMotionEvent
-    const pose=filter.update(readMotion(event,orientation,0,now,true),trial.hand)
+    const pose=filter.update(readMotion(event,orientation,trial.grip==='landscape'?90:0,now,true),trial.hand)
     if (!pose || now<0) return
     const packet=readPacket(JSON.stringify({t:'pose',run:1,seq:++seq,pose}))
     if(packet?.t==='pose' && inbox.accept(packet.seq,packet.pose,now+9)) return packet.pose
@@ -88,7 +89,7 @@ function face(pitch:number,yaw:number,roll=0) {
     .premultiply(new Quaternion().setFromAxisAngle(Y,yaw))
 }
 
-function attempt(trial:Attempt,side:0|1=1,cpuTeammate=false) {
+function attempt(trial:Attempt,side:0|1=1,cpuTeammate=false,touch:2|3=3,early=false) {
   const matchBall=physics.makeBall()
   const spy=vi.spyOn(physics,'makeBall').mockReturnValueOnce(matchBall)
   const game=createGame(cpuTeammate ? {...config,players:config.players.slice(0,2)} : config)
@@ -116,10 +117,11 @@ function attempt(trial:Attempt,side:0|1=1,cpuTeammate=false) {
   const phone=simulatePhone(trial)
   for(let frame=-120;frame<0;frame+=trial.frameStride) phone(flatPhone,frame*1000/120,new Vector3())
   let event=0, receiver=-1, beginReceive=Infinity, touches=0, set=false, setAt=Infinity, attacker=-1
-  let pressedAt=Infinity, impact:VolleyballFrame['impact'], magnus:Vec3|undefined, minimumHand=Infinity, limbError=0
+  let pressedAt=Infinity, acceptedAt=Infinity, impact:VolleyballFrame['impact'], magnus:Vec3|undefined, minimumHand=Infinity, limbError=0
   let spacingAtImpact:number|undefined, heightAboveHead:number|undefined, spacingAtSwing:number|undefined, armed=false, jump=false, attempted=false, miss='', pulses=0, contactTime=Infinity, hitCount=0
   let initialHand:Vec3|undefined, finishingHand:Vec3|undefined, settledHand:Vec3|undefined, initialWristBehind=0, playerAtSwing:Vec3|undefined
   let finalScore:string[]=[], pointCall:string|undefined, finishingKneeHeight:number|undefined
+  let flightResult:ReturnType<typeof unopposedFlight>|undefined, actualTouch:number|undefined, jumpReason:string|undefined
   const gait=new TennisLocomotion()
   const trajectory:Vec3[]=[]
   for(let frame=0;frame<(cpuTeammate?1100:770);frame++){
@@ -128,12 +130,18 @@ function attempt(trial:Attempt,side:0|1=1,cpuTeammate=false) {
       event=snapshot.event.id
       const hit=data.impact!
       if (hit.player%2===side) touches++
+      if (touch===2 && touches===1 && hit.kind==='receive') {
+        setAt=frame
+        deliveredSet(matchBall,trial,side)
+      }
       if (hit.kind==='set' && hit.player%2===side) {
         setAt=frame
         if (!cpuTeammate) deliveredSet(matchBall,trial,side)
       }
       if (hit.player===attacker && (hit.kind==='spike'||hit.kind==='tip')) {
         impact=hit;magnus=data.magnus;contactTime=frame;hitCount++
+        actualTouch=touches
+        if (trial.grip) flightResult=unopposedFlight(hit,data.spin,side)
         const root=snapshot.entities[attacker+1]
         spacingAtImpact=(root.z-hit.center.z)*(side===0?1:-1)
         heightAboveHead=hit.at.y-root.y-volleyballBody.stature
@@ -141,16 +149,16 @@ function attempt(trial:Attempt,side:0|1=1,cpuTeammate=false) {
     }
     const receiving=(cpuTeammate?snapshot.activePlayer===1:snapshot.activePlayer%2===side)&&data.inPlay&&data.velocity.y<0
     if (receiving && receiver===-1 && ball.y<1.48) {beginReceive=frame;receiver=snapshot.activePlayer}
-    if (!cpuTeammate && receiving && touches===1 && receiver!==snapshot.activePlayer && !set && ball.y<2.10 && frame>beginReceive+43) {
+    if (touch===3 && !cpuTeammate && receiving && touches===1 && receiver!==snapshot.activePlayer && !set && ball.y<2.10 && frame>beginReceive+43) {
       game.act(snapshot.activePlayer,{kind:'set',power:.34,aim:0,spin:-.70});set=true
     }
-    if (frame>=setAt+(cpuTeammate?50:23) && attacker<0 && snapshot.activePlayer%2===side &&
-      data.diagnostics[snapshot.activePlayer]?.role==='attack') {
+    if (frame>=setAt+(early?17:cpuTeammate?50:23) && attacker<0 && snapshot.activePlayer%2===side &&
+      (early || data.diagnostics[snapshot.activePlayer]?.role==='attack')) {
       game.drainVolleyballContacts!()
       attacker=snapshot.activePlayer;pressedAt=frame
       game.act(attacker,{kind:'jump',power:0,aim:0,spin:0})
     }
-    const onset=(cpuTeammate?pressedAt+57:setAt+77)+trial.timing
+    const onset=(early?acceptedAt+63:cpuTeammate?pressedAt+57:setAt+77)+trial.timing
     if (attacker>=0) {
       const row=data.diagnostics[attacker], root=snapshot.entities[attacker+1]
       const arm=root.hands?.[trial.hand==='right'?0:1]
@@ -174,6 +182,8 @@ function attempt(trial:Attempt,side:0|1=1,cpuTeammate=false) {
       }
       attempted ||= row.gesture?.input==='attack'&&row.gesture?.result==='accepted'
       jump ||= row.jump?.result==='accepted'&&row.jump?.kind==='attack'
+      if (jump && !Number.isFinite(acceptedAt)) acceptedAt=frame
+      jumpReason=row.jump?.result??jumpReason
       armed ||= row.attack?.activeAt!==undefined
       if(row.gesture?.reason) miss=row.gesture.reason
       pulses+=game.drainVolleyballContacts!().filter(p=>p.player===attacker).length
@@ -190,9 +200,7 @@ function attempt(trial:Attempt,side:0|1=1,cpuTeammate=false) {
       const release=trial.gentle ? smooth((frame-onset+31)/20) : smooth((frame-onset+6)/13)
       const rhythm=frame-onset
       const forward=trial.strength>0 && rhythm>=0&&rhythm<17 ? Math.sin(Math.PI*(rhythm+2)/20) : 0
-      const prep=flatPhone.clone().premultiply(face(.44*preparing,0,trial.roll*.45*preparing))
-      const q=frame>=pressedAt ? prep.slerp(face(trial.pitch,trial.yaw,trial.roll),trial.strength>0?release:0) : flatPhone
-      const acceleration=forward>0 ? new Vector3(0,-trial.strength*.22*forward,trial.strength*forward) : new Vector3()
+      const {q,acceleration}=swingInput(trial,preparing,release,forward,rhythm,frame>=pressedAt)
       const pose=phone(q,now,acceleration)
       if(attacker>=0 && pose)game.track!(attacker,pose,now+9)
     }
@@ -211,13 +219,168 @@ function attempt(trial:Attempt,side:0|1=1,cpuTeammate=false) {
   }
   const normalizedHeight=impact ? (impact.at.y-impact.center.y)/beachCourt.radius : undefined
   const band=normalizedHeight===undefined ? undefined : Math.max(1,Math.min(5,Math.ceil((1-normalizedHeight)*2.5)))
-  return {...trial,side,contact:!!impact,kind:impact?.kind,band,normalizedHeight,initialHand,finishingHand,settledHand,initialWristBehind,
+  return {...trial,side,actualTouch,flightResult,jumpReason,jumpDelay:Number.isFinite(acceptedAt) ? (acceptedAt-pressedAt)*dt : undefined,
+    contact:!!impact,kind:impact?.kind,band,normalizedHeight,initialHand,finishingHand,settledHand,initialWristBehind,
     finishingKneeHeight,playerAtSwing,spacingAtSwing,spacingAtImpact,heightAboveHead,contactPoint:impact?.at,palmNormal:impact?.normal,impulse:impact?.impulse,outgoing:impact?.outgoing,
+    measuredOutgoing:impact?.measuredOutgoing,
     spin:impact?.spinChange,magnus,trajectory,pulses,hitCount,limbError,
     jump,attempted,armed,finalScore,pointCall,
     failure:impact?undefined:!jump?'jump unavailable':!attempted?'gesture not accepted':!armed?'palm not armed':
       miss==='stale'?'sensor stream interrupted':'no upper contact during the active window'}
 }
+
+function swingInput(trial:Attempt,preparing:number,release:number,forward:number,rhythm:number,raised:boolean) {
+  const across=trial.hand==='right'?-1:1
+  const landscape=trial.grip==='landscape'
+  const wind=landscape ? flatPhone.clone().slerp(face(-.12,0,1.05*across),preparing)
+    : flatPhone.clone().premultiply(face(.44*preparing,0,trial.roll*.45*preparing))
+  const flex=trial.brush ? .36*smooth((rhythm+1)/11) : 0
+  const target=face(trial.pitch+flex,trial.yaw,landscape?across*(1.46+trial.roll*.15):trial.roll)
+  const follow=trial.grip ? smooth((rhythm-15)/22) : 0
+  const q=raised ? wind.slerp(target,trial.strength>0?release:0).slerp(face(.93,trial.yaw,across*1.65),follow) : flatPhone
+  const acceleration=forward>0 ? new Vector3(trial.grip?trial.yaw*trial.strength*.22*forward:0,
+    -trial.strength*(trial.brush?.40:.22)*forward,trial.strength*forward) : new Vector3()
+  return {q,acceleration}
+}
+
+function unopposedFlight(hit:NonNullable<VolleyballFrame['impact']>,spin:Vec3,side:0|1) {
+  const sign=side===0?1:-1, rate=volleyballTuning.ballSpeed
+  const shot=physics.makeBall()
+  shot.position.copy(hit.center)
+  shot.velocity.copy(hit.outgoing).divideScalar(rate)
+  shot.spin.copy(spin).divideScalar(rate)
+  const from=new Vector3()
+  let above=shot.position.y, overNet=false, atNet:number|undefined
+  const floats=hit.kind==='jumpServe' && shot.spin.length()<3
+  for(let n=0;n<380;n++){
+    from.copy(shot.position)
+    flyVolleyball(shot,dt,floats?(n+1)*dt:0)
+    above=Math.max(above,shot.position.y)
+    const net=volleyballNet(from,shot.position)
+    if (net && net.t<=1) return {inside:false,result:net.kind,atNet:net.y,rise:above-hit.center.y}
+    if (from.z*sign>0 && shot.position.z*sign<=0) {
+      overNet=true
+      atNet=from.y+(shot.position.y-from.y)*from.z/(from.z-shot.position.z)
+    }
+    if(shot.position.y<=beachCourt.radius && shot.velocity.y<0) {
+      const t=(from.y-beachCourt.radius)/(from.y-shot.position.y)
+      const x=from.x+(shot.position.x-from.x)*t, z=from.z+(shot.position.z-from.z)*t
+      const inside=overNet&&Math.abs(x)<=beachCourt.width+beachCourt.radius*.3&&Math.abs(z)<=beachCourt.depth+beachCourt.radius*.3
+      return {inside,result:inside?'in':overNet?'out':'short',atNet,rise:above-hit.center.y,x,z}
+    }
+  }
+  return {inside:false,result:'timeout',atNet,rise:above-hit.center.y}
+}
+
+function trackedServe(trial:Attempt) {
+  const game=createGame(config)
+  const phone=simulatePhone(trial)
+  for(let n=-120;n<0;n+=trial.frameStride) phone(flatPhone,n*1000/120,new Vector3())
+  game.act(0,{kind:'jump',power:0,aim:0,spin:0})
+  const onset=98+trial.timing
+  for(let n=0;n<470;n++) {
+    const rhythm=n-onset
+    const move=rhythm>=0&&rhythm<17 ? Math.sin(Math.PI*(rhythm+2)/20) : 0
+    const orientation=swingInput(trial,smooth(n/46),smooth((rhythm+7)/14),move,rhythm,true)
+    const time=n*1000/120
+    if(n%trial.frameStride===0) {
+      const sample=phone(orientation.q,time,orientation.acceleration)
+      if(sample) game.track!(0,sample,time+9)
+    }
+    game.step(dt,time)
+    const data=game.frame().volleyball!
+    if (data.impact?.kind==='jumpServe') return {contact:true,flightResult:unopposedFlight(data.impact,data.spin,0),
+      normal:data.impact.normal, outgoing:data.impact.outgoing, band:(data.impact.at.y-data.impact.center.y)/beachCourt.radius,
+      magnus:data.magnus.y,measuredOutgoing:data.impact.measuredOutgoing}
+  }
+  return {contact:false}
+}
+
+it('replays the photographed grip on the second and third touches and jump serves',()=>{
+  const profiles:Attempt[]=spikeAttempts.filter((_,i)=>i%3===0).map((trial,i)=>({...trial,
+    grip:i%4===0?'portrait':'landscape',brush:i%2===0, strength:i%3===1?17:24,
+    yaw:[-.18,.02,.20][i%3], pitch:[-.16,-.02,.16][i%3]}))
+  const play=profiles.map(trial=>attempt(trial,1,false,2))
+  const withSetter=(trial:Attempt,i:number,early=false)=>{
+    let seed=5+i
+    const rng=vi.spyOn(Math,'random').mockImplementation(()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+    try { return attempt(trial,1,true,3,early) } finally { rng.mockRestore() }
+  }
+  const third=profiles.map((trial,i)=>withSetter(trial,i))
+  const earlyThird=profiles.slice(0,24).map((trial,i)=>withSetter(trial,i,true))
+  const serve=profiles.slice(0,30).map(trackedServe)
+  const counts=(rows:(typeof play[number]|typeof serve[number])[])=>({
+    tries:rows.length,contact:rows.filter(r=>r.contact).length,inside:rows.filter(r=>r.flightResult?.inside).length,
+    rises:rows.filter(r=>(r.flightResult?.rise??0)>.015).length,
+  })
+  const summary={second:counts(play),third:counts(third),earlyThird:counts(earlyThird),serve:counts(serve)}
+  console.log('Air attacks',JSON.stringify(summary))
+  const path=process.env.MOTIONSPORT_AIR_REPORT
+  if(path) {
+    mkdirSync(dirname(path),{recursive:true})
+    writeFileSync(path,JSON.stringify({summary,second:play,third,earlyThird,serve},null,2)+'\n')
+  }
+  for(const rows of [play,third,earlyThird]) {
+    expect(counts(rows).contact/rows.length).toBeGreaterThanOrEqual(.95)
+    expect(counts(rows).inside/rows.length).toBeGreaterThanOrEqual(.85)
+    expect(rows.filter(r=>r.contact).every(r=>r.band!<=2 && r.outgoing!.y<0)).toBe(true)
+  }
+  expect(counts(serve).contact/serve.length).toBeGreaterThanOrEqual(.95)
+  expect(counts(serve).inside/serve.length).toBeGreaterThanOrEqual(.85)
+  expect(play.filter(r=>r.contact).every(r=>r.actualTouch===2)).toBe(true)
+  expect(third.filter(r=>r.contact).every(r=>r.actualTouch===3)).toBe(true)
+  expect(earlyThird.filter(r=>r.contact).every(r=>r.actualTouch===3)).toBe(true)
+  for(const rows of [play,third]) {
+    const effect=(brush:boolean)=>rows.filter(r=>r.brush===brush&&r.contact).map(r=>r.magnus!.y)
+    const average=(values:number[])=>values.reduce((sum,y)=>sum+y,0)/values.length
+    expect(average(effect(true))).toBeLessThan(average(effect(false))-.5)
+  }
+  for(const hit of [...play,...third,...earlyThird,...serve]) {
+    if (!hit.outgoing || !hit.measuredOutgoing) continue
+    const {x,z}=hit.outgoing, measured=hit.measuredOutgoing
+    expect(x*measured.z-z*measured.x).toBeCloseTo(0,7)
+  }
+  for(const [rows,kind] of [[play,'spike'],[third,'spike'],[earlyThird,'spike'],[serve,'jumpServe']] as const) {
+    for(const hit of rows) if(hit.outgoing) {
+      expect(new Vector3().copy(hit.outgoing).length()).toBeLessThanOrEqual(volleyballPower[kind][1]*volleyballTuning.ballSpeed+1e-8)
+    }
+  }
+},120_000)
+
+it('leaves a badly aimed air attack free to hit the net or go out',()=>{
+  const shot=physics.makeBall()
+  shot.position.set(0,2.95,1.3)
+  shot.velocity.set(12,-4.9,-6)
+  shot.spin.set(-25,0,0)
+  const before=shot.velocity.clone()
+  guideAirAttack(shot,1,'spike',false,false)
+  expect(shot.velocity).toEqual(before)
+  const previous=new Vector3()
+  let net:string|undefined
+  for(let n=0;n<100;n++) {
+    previous.copy(shot.position)
+    flyVolleyball(shot,dt,0)
+    net=volleyballNet(previous,shot.position)?.kind
+    if(net||shot.position.y<=beachCourt.radius) break
+  }
+  expect(net).toBe('mesh')
+})
+
+it.each(['right','left'] as const)('uses the screen plane rather than the top edge of the %s phone',hand=>{
+  const replay=(grip:Attempt['grip'],roll:number)=>{
+    const trial={...spikeAttempts[0],hand,grip,gyro:false}
+    const phone=simulatePhone(trial)
+    for(let n=-120;n<0;n+=2) phone(flatPhone,n*1000/120,new Vector3())
+    for(let n=0;n<40;n+=2) phone(face(.27,.20,roll),n*1000/120,new Vector3(1,-6,9))
+    return phone(face(.27,.20,roll),40*1000/120,new Vector3(1,-6,9))!
+  }
+  const upright=replay('portrait',0), sideways=replay('landscape',hand==='right'?-Math.PI/2:Math.PI/2)
+  for(const sample of [upright,sideways]) {
+    expect(volleyballGesture(sample).airStrike).toBe(true)
+    expect(volleyballGesture(sample).acceleration.z).toBeCloseTo(9,7)
+  }
+  expect(volleyballBlockGrip(upright).angleTo(volleyballBlockGrip(sideways))).toBeLessThan(1e-6)
+})
 
 const smooth=(t:number)=>{const a=Math.max(0,Math.min(1,t));return a*a*(3-2*a)}
 
@@ -237,7 +400,9 @@ function comparisonWithCpu() {
     records.push({player:hit.player,spacingAtImpact:(root.z-hit.center.z)*(hit.player%2===0?1:-1),
       heightAboveHead:hit.at.y-root.y-volleyballBody.stature,trace:row.attack?.trace,activation:row.attack?.activeAt,impact:hit.at,
       normalizedHeight:(hit.at.y-hit.center.y)/beachCourt.radius,arm:hit.arm,
-      face:hit.normal,outgoing:hit.outgoing,impulse:hit.impulse,spinChange:hit.spinChange,magnus:snapshot.volleyball!.magnus})
+      face:hit.normal,outgoing:hit.outgoing,measuredOutgoing:hit.measuredOutgoing,impulse:hit.impulse,
+      spinChange:hit.spinChange,magnus:snapshot.volleyball!.magnus,
+      flight:unopposedFlight(hit,snapshot.volleyball!.spin,(hit.player%2) as 0|1)})
   }
   rng.mockRestore()
   return records
