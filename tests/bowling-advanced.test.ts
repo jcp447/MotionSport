@@ -1,3 +1,4 @@
+import RAPIER from '@dimforge/rapier3d-compat'
 import { describe, expect, it, vi } from 'vitest'
 import { Vector3 } from 'three'
 import { readMotion } from '../src/controller/sensors'
@@ -6,6 +7,7 @@ import { flatPhone } from '../src/motion/grip'
 import { BowlingSwing } from '../src/motion/bowlingSwing'
 import { bowlingArm } from '../src/motion/bowlingArm'
 import { createGame } from '../src/games/bowling'
+import { createLane, deadBallCollisionGroups, launchBall, pinColliders } from '../src/games/bowlingPhysics'
 import { BowlingCard, bowlingSymbols } from '../src/games/bowlingScore'
 import { validAction } from '../src/net/wire'
 import { bowlingLane } from '../src/core/bowling'
@@ -177,6 +179,28 @@ describe('advanced bowling match',()=>{
       until(game,'result')
       expect(frames(game).debug!.contacts).toBeGreaterThan(0)
     } finally {random.mockRestore();game.dispose?.()}
+  })
+
+  it('lets a dead ball hit the lane without transferring an impulse to a pin in its path',async()=>{
+    await RAPIER.init()
+    const verify=(dead:boolean)=>{
+      const world=new RAPIER.World({x:0,y:-9.81,z:0})
+      world.timestep=dt
+      try {
+        createLane(world)
+        const pin=world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0,.001,bowlingLane.headPin))
+        for(const shape of pinColliders()) world.createCollider(shape,pin)
+        const {ball}=launchBall(world,0,0,.70,0,0,bowlingLane.headPin+1.4)
+        if(dead) ball.collider(0).setCollisionGroups(deadBallCollisionGroups)
+        for(let i=0;i<44;i++) world.step()
+        return {height:ball.translation().y, pinZ:pin.translation().z}
+      } finally {world.free()}
+    }
+    const dead=verify(true)
+    const live=verify(false)
+    expect(dead.pinZ).toBeCloseTo(bowlingLane.headPin,3)
+    expect(live.pinZ).toBeLessThan(bowlingLane.headPin-.25)
+    expect(dead.height).toBeGreaterThan(.09)
   })
 
   it('renders tenth-frame fill symbols and scores a legal 300',()=>{

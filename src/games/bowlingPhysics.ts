@@ -3,6 +3,9 @@ import { bowlingLane, bowlingPinProfile } from '../core/bowling'
 import { clamp } from './sportTools'
 
 export const bowlingStep = 1 / 120
+const pinCollisionGroups = 0x0001ffff
+const surfaceCollisionGroups = 0x0004ffff
+export const deadBallCollisionGroups = 0x00020004
 const { ballRadius: radius, release, headPin } = bowlingLane
 export function pinColliders() {
   // Overlapping convex sections retain the narrow neck. The mass distribution
@@ -13,7 +16,7 @@ export function pinColliders() {
       return [r * Math.cos(angle), y, r * Math.sin(angle)]
     }).flat())
     return RAPIER.ColliderDesc.convexHull(new Float32Array(points))!
-      .setMass(index ? .13 : 1.40).setFriction(.42).setRestitution(.26)
+      .setCollisionGroups(pinCollisionGroups).setMass(index ? .13 : 1.40).setFriction(.42).setRestitution(.26)
       .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
   })
 }
@@ -22,7 +25,7 @@ export function createLane(world: RAPIER.World) {
   const { halfWidth } = bowlingLane
   const slab = (x:number,y:number,z:number,w:number,h:number,d:number,friction:number,restitution:number) =>
     world.createCollider(RAPIER.ColliderDesc.cuboid(w,h,d).setTranslation(x,y,z)
-      .setFriction(friction).setRestitution(restitution))
+      .setCollisionGroups(surfaceCollisionGroups).setFriction(friction).setRestitution(restitution))
   const lane = slab(0,-.08,.72,halfWidth,.08,12.37,.34,.06)
   const channels = [-1,1].map(side=>slab(side*(halfWidth+.085),-.17,-.55,.085,.075,10.45,.31,.06))
   slab(0,-.25,-11.85,.78,.08,.42,.48,.04)
