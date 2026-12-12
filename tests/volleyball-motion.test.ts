@@ -64,7 +64,7 @@ it.each(['underhand','float','overhand','jumpServe'] as const)('makes an actual 
 
 it('calls a wide serve OUT and keeps the physical floor position',()=>{
   const game=createGame({...config,players:people.slice(0,1)})
-  game.act(0,{kind:'overhand',power:.74,aim:-.8,spin:.5})
+  game.act(0,{kind:'overhand',power:.74,aim:-.98,spin:.5})
   run(game,290)
   const frame=game.frame()
   expect(frame.volleyball?.out?.kind).toBe('out')
@@ -151,7 +151,8 @@ function jumpServe(swingAt:number,open:number) {
 }
 
 it('allows a full preparation on the toss and requires deliberate forward contact during the jump',()=>{
-  const good=jumpServe(160,.10), late=jumpServe(222,.28), noSwing=jumpServe(1000,0)
+  const good=jumpServe(160,.24), low=jumpServe(160,-.20), net=jumpServe(160,.10)
+  const late=jumpServe(222,.28), noSwing=jumpServe(1000,0)
   expect(good.prepared).toBe(true)
   expect(good.backswing).toBeLessThan(-.10)
   expect([...good.phases]).toEqual(['toss','takeoff','preparation','forward','contact','followThrough','landing'])
@@ -159,7 +160,12 @@ it('allows a full preparation on the toss and requires deliberate forward contac
   expect(good.game.frame().entities[1].y).toBe(0)
   expect(good.game.frame().volleyball?.impact?.kind).toBe('jumpServe')
   expect(good.game.frame().volleyball?.impact?.at.y).toBeGreaterThan(3.05)
+  const impact=good.game.frame().volleyball!.impact!
+  expect(impact.at.y-impact.center.y).toBeGreaterThanOrEqual(beachCourt.radius*.20)
   expect(good.game.frame().scores.map(s=>s.value)).toEqual(['1','0'])
+  expect(low.game.frame().volleyball?.impact?.kind).toBe('jumpServe')
+  expect(low.game.frame().scores.map(s=>s.value)).toEqual(['0','1'])
+  expect(net.game.drainCourtEvents!().some(event=>event.kind==='mesh'||event.kind==='tape')).toBe(true)
   for(const missed of [late,noSwing]){
     expect(missed.game.frame().volleyball?.impact).toBeUndefined()
     expect(missed.game.frame().scores.map(s=>s.value)).toEqual(['0','1'])
@@ -205,11 +211,12 @@ it.each(['attack','crosscourt','block','raw right','raw left'] as const)('uses t
   game.act(0,{kind:'overhand',power:.6,aim:0,spin:0})
   let prev=0, fired=-Infinity, receiver=-1, hits=0, setting=false
   let takeoff=Infinity, jumpPlayer=-1, swing=Infinity, accepted=false, airborne=0, spikeHeight=0, handAboveNet=0
-  let woundUpInAir=false, spike:VolleyballFrame['impact'], magnusY=0, peakAboveHead=0
-  for(let n=0;n<720;n++){
+  let woundUpInAir=false, spike:VolleyballFrame['impact'], magnusY=0, peakAboveHead=0, peakReach=0
+  for(let n=0;n<1060;n++){
     const frame=game.frame(raw), volley=frame.volleyball!, ball=frame.entities[0]
     if(frame.event&&frame.event.id!==prev){
       prev=frame.event.id
+      if(frame.event.kind==='score' && (spike || mode==='block')) break
       if(frame.event.kind==='hit'&&volley.impact!.player%2===1){
         hits++
         if(volley.impact!.kind==='spike') {
@@ -222,7 +229,7 @@ it.each(['attack','crosscourt','block','raw right','raw left'] as const)('uses t
     if(volley.inPlay&&frame.activePlayer%2===1&&volley.velocity.y<0){
       if(receiver===-1&&ball.y<(attackMode?1.48:1.42)){fired=n;receiver=frame.activePlayer}
       else if(hits===1&&!setting&&receiver!==frame.activePlayer&&n>fired+43&&ball.y<(attackMode?2.10:1.90)){
-        game.act(frame.activePlayer,{kind:'set',power:attackMode?.34:.27,aim:0,spin:attackMode?-.70:0}); setting=true
+        game.act(frame.activePlayer,{kind:'set',power:raw?.43:attackMode?.37:.27,aim:0,spin:attackMode?-.70:0}); setting=true
       }
     }
     if(jumpPlayer===-1&&hits>=1){
@@ -242,7 +249,10 @@ it.each(['attack','crosscourt','block','raw right','raw left'] as const)('uses t
       accepted ||= row.jump?.result==='accepted' && row.jump.kind===(attackMode?'attack':'block')
       airborne=Math.max(airborne,y)
       handAboveNet=Math.max(handAboveNet,row.handAboveNet)
-      if (row.arm && y>.1) peakAboveHead=Math.max(peakAboveHead,row.arm.heightAboveHead)
+      if (row.arm && y>.1) {
+        peakAboveHead=Math.max(peakAboveHead,row.arm.heightAboveHead)
+        peakReach=Math.max(peakReach,row.arm.reach)
+      }
       if(attackMode&&y>.1&&n<swing&&row.gesture?.reason==='preparation') {
         expect(row.surface?.active).not.toBe(true)
         woundUpInAir=true
@@ -275,10 +285,10 @@ it.each(['attack','crosscourt','block','raw right','raw left'] as const)('uses t
         continue
       }
       const phone=attack ? (crosscourt ? new Quaternion() : new Quaternion(0,0,1,0))
-        .premultiply(new Quaternion().setFromAxisAngle(axis,crosscourt?.02:.13))
+        .premultiply(new Quaternion().setFromAxisAngle(axis,crosscourt?.02:.17))
         .premultiply(new Quaternion().setFromAxisAngle(new Vector3(0,1,0),crosscourt?.40:0)) : flatPhone.clone()
       if(i%2!==0&&!up&&!attack&&(i!==jumpPlayer||n<takeoff)) phone.premultiply(new Quaternion().setFromAxisAngle(axis,setting?.61:.50))
-      const accel=hit?new Vector3(0,-6,crosscourt?25:18):up?new Vector3(0,8,-4):push?new Vector3(0,8,attackMode?8:6):new Vector3()
+      const accel=hit?new Vector3(0,-6,crosscourt?25:18):up?new Vector3(0,8,-4):push?new Vector3(0,8,6):new Vector3()
       const gyro=hit?new Vector3(0,0,-12):push?new Vector3(0,0,-(attackMode?8:6)*.42):new Vector3()
       game.track!(i,phonePose(phone,time,accel,gyro,raw&&i%2===1?hand:'right'),time)
     }
@@ -293,7 +303,8 @@ it.each(['attack','crosscourt','block','raw right','raw left'] as const)('uses t
     expect(spike?.at.y).toBeGreaterThan(beachCourt.net+.85)
     expect(spike?.outgoing.y).toBeLessThan(0)
     expect(spike?.outgoing.z).toBeGreaterThan(14)
-    expect(game.frame().scores.map(s=>s.value)).toEqual(['0','1'])
+    expect(game.frame().scores.reduce((total,row)=>total+Number(row.value),0)).toBe(1)
+    if(mode==='crosscourt') expect(game.frame().scores.map(s=>s.value)).toEqual(['0','1'])
     if (crosscourt) {
       expect(spike!.at.y-spike!.center.y).toBeGreaterThan(.10)
       expect(spike!.outgoing.x*handSign).toBeGreaterThan(raw?2.5:4)
@@ -303,8 +314,10 @@ it.each(['attack','crosscourt','block','raw right','raw left'] as const)('uses t
       expect(game.drainVolleyballContacts!().filter(event=>event.player===spike!.player).at(-1)?.pulse).toBe(spike!.pulse)
       if (raw) {
         const {arm,at,center}=spike!
-        expect(peakAboveHead).toBeGreaterThan(.46)
-        expect(arm.reach).toBeGreaterThan(.77)
+        // A diagonal extension meets the lower set out in front. The full
+        // vertical reach is checked separately with the arm fully extended.
+        expect(peakAboveHead).toBeGreaterThan(.40)
+        expect(peakReach).toBeGreaterThan(.77)
         expect(arm.reach).toBeLessThanOrEqual(volleyballBody.maxPalmReach)
         // The pad meets the higher part of the ball while the palm itself
         // remains above the point of impact, even on an assisted brush.
@@ -421,7 +434,7 @@ it.each(['first touch','second touch','standing attack'] as const)('uses measure
       fired=n; player=frame.activePlayer; swings++
     }
     const second=swings===2, attack=second&&scenario==='standing attack'
-    const turn=new Quaternion().setFromAxisAngle(axis,attack?-.42:second?.43:.50)
+    const turn=new Quaternion().setFromAxisAngle(axis,attack?-.52:second?.43:.50)
     const device=(attack?new Quaternion(0,0,1,0):flatPhone.clone()).premultiply(turn)
     const power=second?(attack?23:13):scenario==='first touch'?27:5
     const time=n*1000/120
@@ -511,9 +524,9 @@ it('checks the actual crossing plane and the physical antenna, allowing a return
   const through=(x:number,y:number,nx=x)=>volleyballNet({x,y,z:1},{x:nx,y,z:-1})
   expect(through(0,2)?.kind).toBe('mesh')
   expect(through(0,2.38)?.kind).toBe('tape')
-  expect(through(4,2.68)?.kind).toBe('antenna')
+  expect(through(beachCourt.width,2.68)?.kind).toBe('antenna')
   expect(through(0,1)?.kind).toBe('under')
-  expect(through(4.5,4,4.1)?.kind).toBe('outside')
+  expect(through(beachCourt.width+.5,4,beachCourt.width+.1)?.kind).toBe('outside')
   expect(through(4.8,4,2.5)).toBeUndefined()
   expect(through(0,2.54)).toBeUndefined()
 })

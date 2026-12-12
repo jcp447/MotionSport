@@ -203,7 +203,7 @@ function attempt(trial:Attempt,side:0|1=1,cpuTeammate=false) {
       // as soon as the controlled set has been launched.
       const hand=frame>=setAt?trial.hand:'right'
       const q=flatPhone.clone().premultiply(face(set?.61:.50,0)).multiply(stringsToPhone(hand))
-      const pose:MotionPose={q,omega:push?new Vector3(0,0,-8*.42):new Vector3(),acceleration:push?new Vector3(0,8,8):new Vector3(),
+      const pose:MotionPose={q,omega:push?new Vector3(0,0,-8*.42):new Vector3(),acceleration:push?new Vector3(0,8,cpuTeammate?5:8):new Vector3(),
         epoch:0,time:now,hand}
       game.track!(i,pose,now+9)
     }

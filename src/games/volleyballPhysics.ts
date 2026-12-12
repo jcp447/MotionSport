@@ -128,11 +128,10 @@ export interface VolleySurface {
 }
 
 export const isVolleyAttack = (kind: VolleyballHit|'ready') => kind==='spike' || kind==='tip' || kind==='jumpServe'
-// Simulation m/s. Preserve ordinary touches and compress increasingly above
-// the knee. Each contact type keeps a different range of usable power.
+// Simulation m/s. Keep the existing knees and reduce each ceiling by 18%.
 export const volleyballPower: Record<VolleyballHit,readonly [knee:number,limit:number]> = {
-  underhand:[13,24], overhand:[18,26.4], float:[16,25], jumpServe:[18,26.4],
-  receive:[13.5,23], set:[12,21], spike:[19,26.4], tip:[8,14], block:[12,24],
+  underhand:[13,19.68], overhand:[18,21.648], float:[16,20.5], jumpServe:[18,21.648],
+  receive:[13.5,18.86], set:[12,17.22], spike:[19,21.648], tip:[8,11.48], block:[12,19.68],
 }
 
 function limitVolleySpeed(velocity:Vector3, kind:VolleyballHit) {
@@ -173,8 +172,29 @@ function strikeAttack(ball: CourtBall, surface: VolleySurface) {
     .addScaledVector(carry,.48).addScaledVector(grip,.48)
 }
 
+function strikeBlock(ball:CourtBall, surface:VolleySurface) {
+  const {normal,velocity,radial}=surface
+  const relative=ball.velocity.clone().sub(velocity)
+  const approach=-relative.dot(normal)
+  const tangent=relative.addScaledVector(normal,approach)
+  const alignment=clamp(radial.dot(normal),0,1)
+  const arm=radial.clone().multiplyScalar(-beachBall.physicalRadius)
+  const skin=new Vector3().crossVectors(ball.spin,arm)
+  skin.addScaledVector(normal,-skin.dot(normal)).clampLength(0,Math.max(0,approach)*.22)
+  // The arms absorb most of the incident speed. Retain the component along
+  // the palms and let a little of the spinning skin slip across the grip.
+  ball.velocity.copy(normal).multiplyScalar(Math.max(0,approach)*(.19+.13*alignment))
+    .addScaledVector(tangent,.19).addScaledVector(skin,-.17).addScaledVector(velocity,.23)
+  ball.spin.multiplyScalar(.57).addScaledVector(new Vector3().crossVectors(arm,skin),-5.8)
+    .addScaledVector(new Vector3().crossVectors(normal,tangent),.8).clampLength(0,92)
+}
+
 /** Exchange an impulse with the contacted surface. No position or target is used to launch the ball. */
 export function strikeVolleyball(ball: CourtBall, kind: VolleyballHit, surface: VolleySurface) {
+  if (kind==='block') {
+    strikeBlock(ball,surface)
+    return limitVolleySpeed(ball.velocity,kind)
+  }
   if (isVolleyAttack(kind)) {
     strikeAttack(ball,surface)
     return limitVolleySpeed(ball.velocity,kind)
@@ -184,13 +204,12 @@ export function strikeVolleyball(ball: CourtBall, kind: VolleyballHit, surface: 
   const separation=radial.lengthSq()>.1 ? Math.abs(radial.dot(normal)) : 1
   const quality=clamp(.61+.39*separation)
   const passing=kind==='receive'||kind==='set'
-  const block=kind==='block'
   const approach=Math.max(0,-relative.dot(normal))
-  const impulse=approach*(block?.54:kind==='receive'?.34:kind==='set'?.25:.31)*quality
+  const impulse=approach*(kind==='receive'?.34:kind==='set'?.25:.31)*quality
   const tangential=relative.addScaledVector(normal,-relative.dot(normal))
-  const outgoing=ball.velocity.copy(velocity).multiplyScalar(block?.42:passing?.74:.83)
-    .addScaledVector(normal,impulse).addScaledVector(tangential,block?.18:passing?.09:.055)
-  ball.spin.multiplyScalar(block?.48:passing?.25:.17)
+  const outgoing=ball.velocity.copy(velocity).multiplyScalar(passing?.74:.83)
+    .addScaledVector(normal,impulse).addScaledVector(tangential,passing?.09:.055)
+  ball.spin.multiplyScalar(passing?.25:.17)
     .addScaledVector(new Vector3().crossVectors(normal,tangential),passing?.77:1.55)
     .addScaledVector(angular,passing?.64:1.47)
     .addScaledVector(new Vector3().crossVectors(radial,normal),approach*(1-separation)*1.23).clampLength(0,92)

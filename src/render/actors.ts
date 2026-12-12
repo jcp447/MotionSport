@@ -278,7 +278,7 @@ export class Athlete extends THREE.Group {
     this.arms[1].rotation.set(isBox ? -.9 : -.19 - run * .3, .11, .13)
     if (this.footwork) {
       this.footwork.update(e,dt,braced)
-      this.rotation.y = this.footwork.yaw
+      this.rotation.y = e.volleyballDive?.yaw??this.footwork.yaw
       const { lateral, forward } = this.footwork
       const { offset, legs } = solveTennisLegs(e,this.footwork)
       for (let i=0;i<2;i++) {
@@ -297,16 +297,18 @@ export class Athlete extends THREE.Group {
     if (this.sport === 'volleyball') {
       this.trunk.position.copy(this.tennisPelvis)
       this.trunk.rotation.y *= .28
-      const lean = e.volleyballFollowThrough
+      const lean = e.volleyballDive?.lean??e.volleyballFollowThrough
       if (lean) {
-        this.trunk.rotation.x += lean
+        if (e.volleyballDive) this.trunk.rotation.set(lean,0,0)
+        else this.trunk.rotation.x += lean
         this.trunk.position.y += .763*(1-Math.cos(lean))
         this.trunk.position.z -= .763*Math.sin(lean)
       }
       if (action==='volleyball-defeat') this.trunk.rotation.x += .26
+      const handYaw=(e.volleyballDive?.yaw??courtYaw)-this.rotation.y
       for (const [i,hand] of (e.hands ?? []).entries()) {
-        this.volleyballHands[i].position.copy(hand.wrist).applyAxisAngle(up,courtYaw-this.rotation.y)
-        this.volleyballHands[i].quaternion.copy(hand.rotation).premultiply(new THREE.Quaternion().setFromAxisAngle(up,courtYaw-this.rotation.y))
+        this.volleyballHands[i].position.copy(hand.wrist).applyAxisAngle(up,handYaw)
+        this.volleyballHands[i].quaternion.copy(hand.rotation).premultiply(new THREE.Quaternion().setFromAxisAngle(up,handYaw))
       }
       return
     }

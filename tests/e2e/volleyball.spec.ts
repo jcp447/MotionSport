@@ -34,7 +34,7 @@ test('plays a beach-volleyball point with a score that hides at serve and report
     expect(columns[0].points).toBe(columns[1].points)
   }
   await page.getByRole('slider',{name:'Potencia',exact:true}).fill('0.74')
-  await page.getByRole('slider',{name:'Dirección',exact:true}).fill('-0.8')
+  await page.getByRole('slider',{name:'Dirección',exact:true}).fill('-0.98')
   await page.getByRole('slider',{name:'Efecto',exact:true}).fill('0.5')
   await page.getByRole('button',{name:'Saque por arriba',exact:true}).click()
   await expect(board).toHaveAttribute('data-hidden','true')

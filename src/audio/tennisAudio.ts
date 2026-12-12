@@ -186,6 +186,12 @@ export class TennisAudio {
         if(event.kind==='sandBall') resonance(123,61,.045+.094*weight,.088)
         break
       }
+      case 'sandSlide': {
+        const weight=clamp(event.speed/7)
+        grain(990+weight*360,275,.82,.16+.24*weight,.26,.025)
+        resonance(112,53,.13+.07*weight,.096)
+        break
+      }
       case 'rallyCrowd':
         grain(680,480,.74,.30+.16*speed,.48,.082)
         grain(1120,540,1.4,.15,.37,.056)

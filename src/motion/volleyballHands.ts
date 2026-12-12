@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three'
 import { solveArmReach, type ArmInput } from './arm'
 import { flatPhone, stringsToPhone } from './grip'
 import type { ArmPose } from './types'
-import { volleyballTuning, type VolleyballHit } from '../core/volleyball'
+import { volleyballTuning, type VolleyballDivePose, type VolleyballHit } from '../core/volleyball'
 
 const targets: Record<VolleyballHit | 'ready', [number, number, number]> = {
   ready: [.31,1.14,.36], receive: [.094,1.01,.53], set: [.16,1.86,.33],
@@ -41,6 +41,15 @@ export function volleyballPhone(sample: ArmInput) {
   return new Quaternion().copy(sample.q).multiply(stringsToPhone(sample.hand).invert()).normalize()
 }
 
+export function volleyballBlockGrip(sample?:ArmInput, pitch=-.12, aim=0) {
+  const forward=new Vector3(0,0,1)
+  const face=sample ? forward.clone().applyQuaternion(volleyballPhone(sample)) : new Vector3(aim,pitch,1)
+  // Both palms stay within a blocking stance. The phone tilts the platform
+  // without allowing the athlete to twist their wrists behind the net.
+  face.set(cap(face.x,-.67,.67),cap(face.y,-.68,.56),Math.max(.58,face.z)).normalize()
+  return new Quaternion().setFromUnitVectors(forward,face)
+}
+
 // A phone measures wrist attitude, including roll during pronation. Its top
 // edge is not a measurement of the fingers' direction. Preserve the palm's
 // measured normal and infer its long axis from the extended forearm.
@@ -57,10 +66,11 @@ function attackPalm(grip:Quaternion, screenNormal:Vector3, top:Vector3, wrist:Ve
 /** A bounded two-arm reach. Both visual palms and contact surfaces use this solution. */
 export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, sample?: ArmInput,
   swing = 0, heightAdjust = 0, previous?: [ArmPose,ArmPose], blend = 1, highReach = 0,
-  followThrough = 0, attack?:VolleyballArmSwing): [ArmPose,ArmPose] {
+  followThrough = 0, attack?:VolleyballArmSwing, blockGrip?:Quaternion, dive?:VolleyballDivePose): [ArmPose,ArmPose] {
   const attacking=kind==='spike'||kind==='tip'||kind==='jumpServe'
   const raised=kind==='block'||attacking
-  const grip = sample && kind!=='block' ? volleyballPhone(sample) : raised ? new Quaternion() : flatPhone.clone()
+  const grip = kind==='block' ? blockGrip??volleyballBlockGrip(sample) :
+    sample ? volleyballPhone(sample) : raised ? new Quaternion() : flatPhone.clone()
   const normal = new Vector3(0,0,1).applyQuaternion(grip)
   const top = new Vector3(0,1,0).applyQuaternion(grip)
   const lean = new Vector3().copy(sample?.displacement ?? {x:0,y:0,z:0})
@@ -78,12 +88,12 @@ export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, s
     const shoulder = new Vector3(side*volleyballBody.shoulderHalfWidth,
       shoulderHeight-crouch+reach*volleyballBody.shoulderLift,
       .005+reach*volleyballBody.shoulderForward)
-    if (attack?.finish) {
-      const {lean}=attack.finish
+    const bodyLean=dive?.lean??attack?.finish?.lean
+    if (bodyLean) {
       const hip=.763-crouch
       shoulder.y-=hip
-      shoulder.applyAxisAngle(hipAxis,lean)
-      shoulder.y+=hip
+      shoulder.applyAxisAngle(hipAxis,bodyLean)
+      shoulder.y+=hip+(dive?.lift??0)
     }
     const wristTarget = new Vector3(side*(support ? .32 : spread)+normal.x*(extended?.24:.17)+lean.x*.76,
       (support ? 1.24 : height+heightAdjust+top.y*.14+lean.y*.68)-crouch,
@@ -117,6 +127,10 @@ export function volleyballHands(kind: VolleyballHit | 'ready', crouch: number, s
       }
     } else if (freeReach) {
       wristTarget.lerp(lean.clone().setLength(volleyballBody.links[0]+volleyballBody.links[1]).add(shoulder),freeReach)
+    }
+    if (dive) {
+      wristTarget.lerp(new Vector3(side*.115+normal.x*.09,.24+dive.lift+normal.y*.12,
+        shoulder.z+.64+lean.z*.21),dive.extension)
     }
     if (previous && !(extended && attack?.exact)) wristTarget.lerp(new Vector3().copy(previous[index].wrist),1-blend)
     const {wrist,elbow} = solveArmReach(shoulder,wristTarget.sub(shoulder),side,volleyballBody.links)

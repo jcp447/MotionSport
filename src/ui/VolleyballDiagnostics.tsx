@@ -7,7 +7,8 @@ const actions = {
   spike:['Remate','Spike'], tip:['Finta','Tip'], block:['Bloqueo','Block']
 } as const
 const roles = {waiting:['Espera','Waiting'],receive:actions.receive,set:actions.set,attack:['Ataque','Attack'],block:actions.block,serve:['Saque','Serve']} as const
-const states = {ground:['En el suelo','Grounded'],loading:['Impulso','Taking off'],airborne:['En el aire','Airborne'],landing:['Aterrizaje','Landing']} as const
+const states = {ground:['En el suelo','Grounded'],loading:['Impulso','Taking off'],airborne:['En el aire','Airborne'],
+  landing:['Aterrizaje','Landing'],diving:['Plancha','Dive'],sliding:['Deslizamiento','Slide'],rising:['Incorporación','Recovery']} as const
 const inputs = {lift:['Elevación','Lift'],push:['Empuje','Push'],attack:['Golpe descendente','Downward swing'],forward:['Balanceo hacia delante','Forward swing']} as const
 const outcomes = {accepted:['Aceptado','Accepted'],buffered:['En espera','Buffered'],rejected:['Rechazado','Rejected']} as const
 const reasons: Record<NonNullable<NonNullable<VolleyballDiagnostic['gesture']>['reason']>,readonly [string,string]> = {

@@ -2,8 +2,8 @@ import type { TennisNetRipple } from './tennisEvents'
 import type { Vec3 } from '../motion/types'
 
 export const beachCourt = {
-  width: 4, depth: 8, net: 2.24, meshBottom: 1.24, post: 4.65, radius: .223, mass: .27, antenna: .8,
-  standOffset: 9.7, standEnd: 16,
+  width: 4.4, depth: 8.8, net: 2.24, meshBottom: 1.24, post: 5.115, radius: .223, mass: .27, antenna: .8,
+  standOffset: 10.1, standEnd: 16.8,
 } as const
 export const volleyballTuning = {
   ballSpeed: .9,
@@ -11,7 +11,7 @@ export const volleyballTuning = {
   jumpBuffer: .36,
   handScale: 1.40,
   attackSetback: .30, // Preferred extra distance behind the set, in court metres.
-  jumpHeight: { attack: 1.48, block: 1.10, serve: 1.18, normal: .78 },
+  jumpHeight: { attack: 1.48, block: 1.10, serve: 1.42, normal: .78 },
 } as const
 export function volleyballImpactPulse(impulse: number) {
   return impulse<1.1 ? 10 : impulse<2.6 ? 14 : impulse<4.4 ? 19 : impulse<6.2 ? 24 : 28
@@ -27,6 +27,13 @@ export type VolleyballRole = 'waiting' | 'receive' | 'set' | 'attack' | 'block' 
 export type VolleyballGesture = 'lift' | 'push' | 'attack' | 'forward'
 export type VolleyballJump = keyof typeof volleyballTuning.jumpHeight
 export type VolleyballSwingPhase = 'toss' | 'takeoff' | 'preparation' | 'forward' | 'contact' | 'followThrough' | 'landing'
+export interface VolleyballDivePose {
+  yaw: number
+  lean: number
+  extension: number
+  lift: number
+  sliding: boolean
+}
 export interface VolleyballArmDiagnostic {
   shoulder: Vec3
   wrist: Vec3
@@ -52,7 +59,7 @@ export interface VolleyballDiagnostic {
   player: number
   human: boolean
   role: VolleyballRole
-  state: 'ground' | 'loading' | 'airborne' | 'landing'
+  state: 'ground' | 'loading' | 'airborne' | 'landing' | 'diving' | 'sliding' | 'rising'
   gesture?: { input: VolleyballGesture; interpreted?: VolleyballHit; result: 'accepted' | 'buffered' | 'rejected'; reason?: 'outOfReach' | 'noContact' | 'stale' | 'preparation' | 'notForward' | 'early' | 'forward' }
   jump?: { pressedAt: number; kind?: VolleyballJump; result: 'accepted' | 'buffered' | 'rejected' }
   jumpPeak: number

@@ -1,7 +1,7 @@
 import type { Vec3 } from '../motion/types'
 
 export type TennisEffect = 'strings' | 'bounce' | 'swing' | 'mesh' | 'tape' | 'wall' | 'stands'
-  | 'forearms' | 'fingertips' | 'block' | 'volleyHit' | 'sandStep' | 'sandBall' | 'rallyCrowd'
+  | 'forearms' | 'fingertips' | 'block' | 'volleyHit' | 'sandStep' | 'sandBall' | 'sandSlide' | 'rallyCrowd'
 export type TennisEvent =
   | { kind: TennisEffect; at: Vec3; speed: number; spin?: number; touch?: number }
   | { kind: 'call'; clips: string[] }

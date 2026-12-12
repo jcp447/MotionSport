@@ -49,9 +49,10 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
       }
       const height=clamp(y,1.2,8)
       const opening=clamp(1-time/.92,0,1)**2
-      return {eye:[clamp(px*.65+x*.28,-4.5,4.5),4.15+height*.48+narrow*2.7+opening*.85,
-        side*(Math.max(11.25,pz+5.55,z*side+5.55)+narrow*3.1+opening*1.35)],
-        target:[clamp(px*.21+x*.42,-3.3,3.3),1.07+height*.43,side*clamp((pz-5)*.37+z*side*.17,-2.5,4.1)],
+      const scale=depth/8
+      return {eye:[clamp(px*.65+x*.28,-4.5*scale,4.5*scale),4.15*scale+height*.48+narrow*2.7+opening*.85,
+        side*(Math.max(11.25*scale,pz+5.55*scale,z*side+5.55*scale)+narrow*3.1+opening*1.35)],
+        target:[clamp(px*.21+x*.42,-3.3*scale,3.3*scale),1.07+height*.43,side*clamp((pz-5*scale)*.37+z*side*.17,-2.5*scale,4.1*scale)],
         fov:48+narrow*10+height*.7+opening*2.4}
     }
     case 'bowling': {
