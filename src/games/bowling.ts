@@ -5,7 +5,7 @@ import { bowlingArm } from '../motion/bowlingArm'
 import { bowlingReading } from '../motion/bowlingSwing'
 import type { MotionPose, Vec3 } from '../motion/types'
 import { BowlingCard, bowlingSymbols } from './bowlingScore'
-import { bowlingStep as dt, createLane, launchBall, pinColliders, rollOnLane } from './bowlingPhysics'
+import { bowlingStep as dt, createLane, deadBallCollisionGroups, launchBall, pinColliders, rollOnLane } from './bowlingPhysics'
 import { clamp } from './sportTools'
 
 const text = (es: string, en: string): LocalText => ({ es, en })
@@ -259,8 +259,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
   }
 
   function routeDeadBall() {
-    ball?.collider(0).setCollisionGroups(0x00020004)
-    for (const surface of [lane,...channels]) surface.setCollisionGroups(0x0004ffff)
+    ball?.collider(0).setCollisionGroups(deadBallCollisionGroups)
   }
 
   function updatePhysics() {
