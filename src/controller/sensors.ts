@@ -121,7 +121,7 @@ export class GestureEngine {
     if (!this.bowlingHeld) return null
     const threshold = this.threshold()
     const samples = [this.stroke, this.lastBowlingStroke].filter((stroke): stroke is Stroke =>
-      stroke !== null && now - stroke.peakAt >= 0 && now - stroke.peakAt <= 250 &&
+      stroke !== null && now - stroke.peakAt >= 0 && now - stroke.peakAt <= 250 && stroke.accel.z > 1.6 &&
       stroke.samples >= 3 && (stroke.peak >= threshold * 1.32 || stroke.peakSpeed >= .38))
     const stroke = samples.reduce<Stroke | null>((best, sample) => !best || sample.peakAt > best.peakAt ? sample : best, null)
     this.resetWindow()

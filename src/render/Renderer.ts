@@ -1,5 +1,6 @@
 import { beachCourt, isPoseSport } from '../core/volleyball'
 import { projectTennisShadow } from './tennisAppearance'
+import { BowlingLaneView } from './bowlingLaneView'
 import { BeachDust } from './beachDust'
 import { drawVolleyballContactOverlay, volleyballContactColors } from './volleyballContactOverlay'
 import * as THREE from "three";
@@ -107,6 +108,7 @@ export class Renderer {
   private crowd?: THREE.Mesh;
   private trace?: TennisTrace;
   private volleyTrace?: THREE.LineSegments<THREE.BufferGeometry,THREE.LineBasicMaterial>;
+  private bowlingView?: BowlingLaneView;
   private beachDust?: BeachDust;
   private tennisTile?: THREE.DataTexture;
   private tennisShadows?: TennisShadows;
@@ -144,7 +146,7 @@ export class Renderer {
         antialias: quality === "auto",
         powerPreference: "low-power",
       });
-      if (isPoseSport(sport)) this.tennisTile = tennisMaterial(this.material);
+      if (isPoseSport(sport) || sport==="bowling") this.tennisTile = tennisMaterial(this.material,sport==="bowling");
       this.view.outputColorSpace = THREE.SRGBColorSpace;
       const { sky, depth } = arenas[sport];
       this.scene.background = new THREE.Color(sky);
@@ -179,6 +181,11 @@ export class Renderer {
         this.environmentShadows = shadowTrees;
         this.tennisShadows = new TennisShadows(this.sunDirection);
         this.scene.add(this.tennisShadows);
+      }
+      if (sport === "bowling") {
+        this.bowlingView=new BowlingLaneView(this.material);
+        this.tennisShadows=new TennisShadows([.15,1,-.12]);
+        this.scene.add(this.bowlingView,this.tennisShadows);
       }
       if (sport === "volleyball" && quality === "auto") {
         this.beachDust = new BeachDust();
@@ -261,22 +268,24 @@ export class Renderer {
       this.netVertices.needsUpdate = true;
       this.netMoving = !!ripple;
     }
+    if (frame.bowling) this.bowlingView?.update(frame.bowling);
     const shadows = this.tennisShadows;
     if (shadows) {
       shadows.count = 0;
       for (const tree of this.environmentShadows) shadows.addShadow(tree,tree.y*.42,tree.y*.34,.29);
       const post=this.sport === "volleyball" ? beachCourt.post : netEnd;
-      for (const x of [-post,post]) shadows.addShadow({x,y:.22,z:0},.20,.17,.27);
+      if (this.sport!=="bowling") for (const x of [-post,post]) shadows.addShadow({x,y:.22,z:0},.20,.17,.27);
     }
     for (const object of this.objects.values()) object.visible = false;
     for (const entity of frame.entities) {
-      let object = this.objects.get(entity.id);
+      const objectId=this.sport==="bowling" && entity.kind==="ball" ? "bowling-ball-"+entity.color : entity.id;
+      let object = this.objects.get(objectId);
       if (!object) {
         object =
           entity.kind === "player"
             ? new Athlete(this.sport, entity, this.material)
             : sportsProp(this.sport, entity, this.material);
-        this.objects.set(entity.id, object);
+        this.objects.set(objectId, object);
         this.scene.add(object);
       }
       object.visible = true;
@@ -287,8 +296,8 @@ export class Renderer {
           this.time,
           frame.finished &&
             frame.winner !== undefined &&
-            entity.id === "p" + frame.winner,
-          this.sport === "tennis" ? tennisStrokeStance(frame,entity) : this.sport === "volleyball" && (entity.airborne || entity.crouch!>.09 || !frame.volleyball?.inPlay),
+            (entity.id === "p" + frame.winner || this.sport==="bowling" && entity.id === "bowler"+frame.winner),
+          this.sport === "tennis" ? tennisStrokeStance(frame,entity) : this.sport === "bowling" ? entity.action!=="approach" && entity.action!=="backswing" : this.sport === "volleyball" && (entity.airborne || entity.crouch!>.09 || !frame.volleyball?.inPlay),
         );
       else {
         object.position.set(entity.x, entity.y, entity.z);
@@ -309,6 +318,7 @@ export class Renderer {
           const depth=this.sport === "volleyball" ? beachCourt.radius*.84 : .16;
           shadows.addShadow(e,base+height*.026,depth+height*.021,.61-height*.032);
         }
+        if (this.sport==="bowling" && e.kind==="pin") shadows.addShadow(this.shadowPoint.set(e.x,.12+e.y,e.z),.14,.12,.33);
         if (e.kind !== "player") continue;
         shadows.addShadow(this.shadowPoint.set(e.x,.62+(this.sport === "volleyball" ? e.y : 0),e.z),.59,.48,.39);
         if (this.sport !== "tennis") continue;
@@ -395,6 +405,7 @@ export class Renderer {
     this.destroyed = true;
     this.canvas.removeEventListener("webglcontextlost", this.lost);
     this.trace?.dispose();
+    this.bowlingView?.dispose();
     this.volleyTrace?.geometry.dispose();
     this.volleyTrace?.material.dispose();
     this.scene.traverse((object) => {

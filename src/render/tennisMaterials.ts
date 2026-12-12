@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { seeded } from './shapes'
 
 /** One repeatable tile with independent clay, turf, textile and timber channels. */
-export function tennisMaterial(material: THREE.MeshStandardMaterial) {
+export function tennisMaterial(material: THREE.MeshStandardMaterial, indoorWood = false) {
   const size = 128
   const pixels = new Uint8Array(size*size*4)
   const random = seeded(3810)
@@ -29,24 +29,36 @@ export function tennisMaterial(material: THREE.MeshStandardMaterial) {
       attribute vec4 grain;
       varying vec4 vGrain;
       varying vec2 vGrainUv;
+      ${indoorWood ? 'varying vec3 vBowlingPosition;' : ''}
     `).replace('#include <uv_vertex>', `
       #include <uv_vertex>
       vGrain = grain;
       vGrainUv = uv;
+      ${indoorWood ? 'vBowlingPosition = position;' : ''}
     `)
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `
       #include <common>
       uniform sampler2D surfaceTile;
+      ${indoorWood ? 'varying vec3 vBowlingPosition;' : ''}
       varying vec4 vGrain;
       varying vec2 vGrainUv;
     `).replace('#include <color_fragment>', `
       #include <color_fragment>
       float detail = dot(texture2D(surfaceTile,vGrainUv) - vec4(.5), vGrain);
       diffuseColor.rgb *= 1.0 + detail;
+      ${indoorWood ? `
+        vec2 shift = vec2(cameraPosition.x*.16, cameraPosition.z*.12);
+        vec2 overhead = vec2(fract((vBowlingPosition.x+shift.x)/4.08+.5)-.5,
+          fract((vBowlingPosition.z-shift.y)/4.5+.5)-.5);
+        float sheen = exp(-overhead.x*overhead.x*24.0 - overhead.y*overhead.y*43.0);
+        diffuseColor.rgb += vec3(.20,.15,.084)*vGrain.a*sheen;
+      ` : ''}
+
     `).replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
       roughnessFactor = clamp(roughnessFactor - detail * .32,.35,1.0);
     `)
   }
+  if (indoorWood) material.customProgramCacheKey = () => 'indoor-bowling-wood'
   return tile
 }

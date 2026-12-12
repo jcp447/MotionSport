@@ -14,4 +14,12 @@ Se usaron las capturas oficiales, el manual del Wii Sports original y los fragme
 | Golf | [16:56](https://www.youtube.com/watch?v=z6KKz9U8EIg&t=1016s) | Encuadres de preparación, vuelo y putt. El putt fino tiene una curva de potencia propia. Hierba, arena y green cambian la absorción del bote. |
 | Boxeo | [25:57](https://www.youtube.com/watch?v=z6KKz9U8EIg&t=1557s) | Vista corta diagonal que conserva la guardia y los dos luchadores. Cada golpe tiene su tiempo de preparación, la defensa reduce el daño y el impacto desplaza al rival. Se pueden usar giros del móvil para esquivar o cubrirse. |
 
+### Bolos en la edición avanzada
+
+La p. 9 del manual describe los ajustes separados de colocación y puntería, la suelta en el tramo bajo del balanceo y el giro de muñeca. En la partida archivada, entre 0:42 y 1:07 se distinguen la guía, el avance de la cámara detrás de la bola, el impacto, el aviso de pleno y el breve plano de reacción. MotionSport adopta esa secuencia con su propia bolera, personajes y sonido. El cambio de superficie y la velocidad de deslizamiento de la bola gobiernan la curva. Las reglas de puntuación y la suelta con el pie tras la línea se contrastaron con el reglamento USBC.
+
+- [Partida de bolos archivada](https://archive.org/details/wii-sports-bowling-300-perfekt-max-platin)
+- [Manual oficial, p. 9](https://csassets.nintendo.com/noaext/image/private/t_KA_PDF/Wii_Wii_Sports?_a=DATAg1AAZAA0#page=6)
+- [Reglamento USBC](https://bowl.com/rules/usbc-playing-rules)
+
 Las cámaras dinámicas usan WebGL. El modo de reserva Canvas 2D conserva la cámara general. La respuesta de los sensores debe comprobarse en móviles físicos.

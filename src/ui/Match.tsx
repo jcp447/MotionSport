@@ -1,4 +1,7 @@
 import { isPoseSport, volleyballSlot } from '../core/volleyball'
+import { bowlingActions } from '../core/bowling'
+import { BowlingAim } from './BowlingAim'
+import { BowlingScoreboard, BowlingDiagnostics } from './BowlingPresentation'
 import { VolleyballDiagnostics } from './VolleyballDiagnostics'
 import { VolleyballScoreboard } from './VolleyballScoreboard'
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -42,6 +45,7 @@ export function Match({
 }: Props) {
   const t = (es: string, en: string) => (lang === "es" ? es : en);
   const sport = getSport(config.sport);
+  const bowling = config.sport === "bowling";
   const beach = config.sport === "volleyball";
   const advanced = isPoseSport(config.sport);
   const local = config.players.findIndex((p) => p.id === "local");
@@ -105,9 +109,10 @@ export function Match({
         return;
       }
       cleanup = () => engine.dispose?.();
-      const [{Renderer}, tennisSound] = await Promise.all([
+      const [{Renderer}, tennisSound, bowlingSound] = await Promise.all([
         import("../render/Renderer"),
-        advanced ? import("../audio/tennisAudio") : undefined
+        advanced ? import("../audio/tennisAudio") : undefined,
+        bowling ? import("../audio/bowlingAudio") : undefined
       ]);
       if (cancelled) return;
       const renderer = new Renderer(
@@ -119,6 +124,7 @@ export function Match({
         "p" + otherSlot,
       );
       const audio = tennisSound && new tennisSound.TennisAudio(beach ? "volleyball" : "tennis");
+      const bowlingAudio = bowlingSound && new bowlingSound.BowlingAudio();
       let previous = performance.now(),
         elapsed = 0,
         shown = -1,
@@ -135,7 +141,7 @@ export function Match({
       const history: GameFrame[] = [];
       const act = (i: number, a: Action) => {
         if (i >= 0 && !pause.current && !done &&
-            (sport.actions.includes(a.kind) || (config.sport === "tennis" && a.kind === "toss")))
+            (sport.actions.includes(a.kind) || (bowling && bowlingActions.some(kind=>kind===a.kind)) || (config.sport === "tennis" && a.kind === "toss")))
           engine.act(i, a);
       };
       handler.current = act;
@@ -160,7 +166,7 @@ export function Match({
         if (!pause.current && !done) {
           // A slow draw should not put the ball on a different clock from the
           // racket. Tennis catches up in fixed substeps after a missed frame.
-          const gameDt = advanced ? Math.min(wallDt, 0.125) : dt;
+          const gameDt = advanced || bowling ? Math.min(wallDt, 0.125) : dt;
           engine.step(gameDt, now);
           for (const contact of engine.drainVolleyballContacts?.() ?? []) {
             const player = config.players[contact.player];
@@ -169,6 +175,13 @@ export function Match({
           elapsed += gameDt;
         }
         const state = read();
+        if (state.bowling) {
+          const preparing=['approach','backswing','forward'].includes(state.bowling.phase);
+          if (preparing && pause.current) engine.act(state.activePlayer,{kind:'bowl-cancel',power:0,aim:0,spin:0});
+          const canDeliver=(preparing || state.bowling.phase==='aim')&&!pause.current;
+          room.setBowlingTurn(canDeliver?config.players[state.activePlayer]?.id:undefined);
+          bowlingAudio?.update(engine.drainBowlingSounds?.()??[],state.bowling.rollSpeed,mix.current,pause.current||replaying.current);
+        }
         if (audio) audio.update(engine.drainCourtEvents?.() ?? engine.drainTennisEvents?.() ?? [],mix.current,pause.current || replaying.current);
         if (!done && elapsed >= logAt) {
           history.push(structuredClone(state));
@@ -192,7 +205,7 @@ export function Match({
           court.dataset.courtLayout = renderer.courtLayout;
         const view = state.tennis?.presentation;
         const call = view?.bounceCall ?? state.volleyball?.out;
-        const inPlay = view?.inPlay ?? state.volleyball?.inPlay;
+        const inPlay = view?.inPlay ?? state.volleyball?.inPlay ?? state.bowling?.inPlay;
         if (tennisFade.current)
           tennisFade.current.style.opacity = String(replaying.current ? 0 : (view?.resetFade ?? state.volleyball?.fade ?? 0)*.62);
         tennisCalls.current.forEach((marker, index) => {
@@ -213,7 +226,11 @@ export function Match({
         }
         if (state.event && state.event.id !== eventId) {
           eventId = state.event.id;
-          if (!audio) playTone(state.event.kind);
+          if (bowlingAudio) {
+            if (state.event.kind==="win" && state.winner!==undefined)
+              bowlingAudio.announce(state.winner===focus?"win":"lose");
+            else if (state.bowling?.call) bowlingAudio.announce(state.bowling.call);
+          } else if (!audio) playTone(state.event.kind);
         }
         if (state.finished && !done) {
           done = true;
@@ -237,6 +254,7 @@ export function Match({
         cancelAnimationFrame(raf);
         handler.current = () => {};
         audio?.dispose();
+        bowlingAudio?.dispose();
         renderer.dispose();
         engine.dispose?.();
       };
@@ -248,7 +266,7 @@ export function Match({
       cleanup();
       room.setGame(null, "lobby");
     };
-  }, [config, room, low, repeat, sport, advanced, beach, focusSlot, otherSlot]);
+  }, [config, room, low, repeat, sport, advanced, beach, bowling, focusSlot, otherSlot]);
   function restart() {
     setReplay(false);
     setPaused(false);
@@ -307,6 +325,7 @@ export function Match({
         {frame?.tennis?.presentation && <TennisScoreboard score={frame.tennis.presentation}
           hidden={frame.tennis.presentation.inPlay || replay} lang={lang}
           training={config.mode === "training" ? frame.scores[2]?.value : undefined}/>}
+        {frame?.bowling && !replay && <BowlingScoreboard data={frame.bowling} active={frame.activePlayer} lang={lang}/>}
         {frame?.volleyball && <VolleyballScoreboard frame={frame} lang={lang} hidden={frame.volleyball.inPlay||replay}/>}
         {splitCourt && <div className="tennis-split-hud">
           {panels.map((player,index) => (
@@ -318,7 +337,7 @@ export function Match({
           ))}
         </div>}
         {advanced && !splitCourt && bounceMarker(0)}
-        {frame && !frame.tennis?.presentation && !frame.volleyball && (
+        {frame && !frame.tennis?.presentation && !frame.volleyball && !frame.bowling && (
           <div className="game-scores">
             {frame.scores.map((s, i) => (
               <div key={i}>
@@ -357,8 +376,15 @@ export function Match({
           ))}
         </ul>
       )}
+      {details && !replay && frame?.bowling && <BowlingDiagnostics data={frame.bowling} lang={lang}/>}
       {details && !replay && frame?.volleyball && <VolleyballDiagnostics data={frame.volleyball} entities={frame.entities} lang={lang}/>}
       {details && !replay && frame?.tennis && <TennisDiagnostics data={frame.tennis} peers={room.getSnapshot()} players={config.players} lang={lang}/>}
+      {bowling && frame && !frame.finished && (
+        <p className="bowl-turn">
+          <strong>{t("Turno de ", "Up next: ")}{frame.bowling?.player}</strong>
+          {frame.bowling?.cpu && <span> · {t("Rival de IA", "AI opponent")}</span>}
+        </p>
+      )}
       {frame && (
         <div className="game-status" aria-live="polite">
           <strong>{frame.status[lang]}</strong>
@@ -367,6 +393,8 @@ export function Match({
       )}
       {local >= 0 && frame && !frame.finished && (
         <div className="touch-panel">
+          {bowling && <BowlingAim lang={lang} disabled={paused||frame.activePlayer!==local||frame.bowling?.phase!=="aim"}
+            onAdjust={action=>handler.current(local,action)}/>}
           <div className="touch-ranges">
             {(
               [
@@ -393,6 +421,7 @@ export function Match({
               <button
                 className={"btn " + (i === 0 ? "dark" : "outline")}
                 key={kind}
+                disabled={bowling && (frame.activePlayer!==local || frame.bowling?.phase!=="aim")}
                 onClick={() =>
                   handler.current(local, { kind, power, aim, spin })
                 }
@@ -445,7 +474,7 @@ export function Match({
           close={() => setPaused(false)}
         >
           <div className="stack">
-            {advanced && <TennisAudioControls lang={lang} mix={tennisMix} change={setTennisMix}/>}
+            {(advanced || bowling) && <TennisAudioControls lang={lang} mix={tennisMix} change={setTennisMix} bowling={bowling}/>}
             <button className="btn dark full" onClick={() => setPaused(false)}>
               <Play size={16} />
               {t("Reanudar", "Resume")}

@@ -1,6 +1,6 @@
 """Build the offline English announcer with piper-tts, numpy and FFmpeg.
 
-Usage: python scripts/generate-tennis-voice.py path/to/joe.onnx [--keep-existing] [--volleyball]
+Usage: python scripts/generate-tennis-voice.py path/to/joe.onnx [--keep-existing] [--volleyball | --bowling]
 Place the matching .onnx.json alongside the model. See THIRD_PARTY_NOTICES.
 """
 import argparse
@@ -83,10 +83,17 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('model', type=Path)
     parser.add_argument('--keep-existing', action='store_true')
-    parser.add_argument('--volleyball', action='store_true')
+    sports = parser.add_mutually_exclusive_group()
+    sports.add_argument('--volleyball', action='store_true')
+    sports.add_argument('--bowling', action='store_true')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as scratch:
-        if args.volleyball:
+        if args.bowling:
+            generate(args.model, Path(scratch), args.keep_existing,
+                     ROOT/'public/audio/bowling-en.mp3', ROOT/'src/audio/bowlingVoiceClips.json',
+                     {'strike':'Strike!', 'spare':'Spare!', 'turkey':'Turkey!', 'gutter':'Gutter ball.',
+                      'foul':'Foul!', 'win':'You win!', 'lose':'You lose!'})
+        elif args.volleyball:
             generate(args.model, Path(scratch), args.keep_existing,
                      ROOT/'public/audio/volleyball-en.mp3', ROOT/'src/audio/volleyballVoiceClips.json',
                      {'ace': 'Ace!', 'fourHits': 'Four hits!', 'doubleContact': 'Double contact!', 'netFault': 'Net fault!'})

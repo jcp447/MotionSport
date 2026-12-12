@@ -1,6 +1,7 @@
 import type { ArmPose, MotionPose, TennisTelemetry } from "../motion/types";
 import type { TennisEvent, TennisExpression } from "./tennisEvents";
 
+import type { BowlingFrame, BowlingSound } from "./bowling";
 import type { VolleyballDivePose, VolleyballFrame } from "./volleyball";
 
 export type SportId =
@@ -32,12 +33,14 @@ export interface GameConfig {
   tennisGames?: number;
   volleyballPoints?: 5 | 10 | 15 | 21;
   volleyballTogether?: boolean;
+  bowlingCpu?: number;
 }
 export interface Action {
   kind: string;
   power: number;
   aim: number;
   spin: number;
+  loft?: number;
 }
 export interface Entity {
   id: string;
@@ -54,6 +57,7 @@ export interface Entity {
   arm?: ArmPose;
   hands?: [ArmPose, ArmPose];
   crouch?: number;
+  bowlingLean?: number;
   volleyballFollowThrough?: number;
   volleyballDive?: VolleyballDivePose;
   airborne?: boolean;
@@ -72,6 +76,7 @@ export interface GameFrame {
   event?: { id: number; kind: "hit" | "score" | "win" | "miss" };
   tennis?: TennisTelemetry;
   volleyball?: VolleyballFrame;
+  bowling?: BowlingFrame;
 }
 export interface GameEngine {
   step(dt: number, nowMs?: number): void;
@@ -79,6 +84,7 @@ export interface GameEngine {
   track?(playerIndex: number, pose: MotionPose | null, receivedMs: number): void;
   drainTennisEvents?(): TennisEvent[];
   drainCourtEvents?(): TennisEvent[];
+  drainBowlingSounds?(): { kind: BowlingSound; strength: number }[];
   drainVolleyballContacts?(): { player: number; pulse: number }[];
   frame(diagnostics?: boolean): GameFrame;
   dispose?(): void;

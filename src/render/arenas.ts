@@ -314,7 +314,16 @@ function boxing(s: Shapes) {
 }
 
 function bowling(s: Shapes) {
-  s.box([0, -.4, 0], [43, .6, 65], '#305660')
+  s.box([0, -.4, 0], [43, .6, 65], '#214149')
+  s.box([0, 5.85, 0], [43,.28,65], '#19383d')
+  for(let z=-10;z<15;z+=4.5) {
+    s.box([0,5.63,z],[41,.21,.31],'#46615c')
+    for(const x of [-9,-4.08,0,4.08,9]) s.box([x,5.49,z],[2.12,.07,.29],'#ffe7b0')
+  }
+  for(const x of [-10.2,10.2]) {
+    s.box([x,2.7,1],[.22,5.4,28],'#2d4d52')
+    s.box([x,2.22,1],[.28,.19,28],'#6b9b8a')
+  }
   s.box([0, 2.3, -13.1], [45, 4.8, .6], '#537f82')
   s.box([0, .5, -12.56], [44, 1.1, .55], '#254c53')
   for (let i = 0; i < 13; i++) {
@@ -324,6 +333,7 @@ function bowling(s: Shapes) {
   for (let lane = -2; lane <= 2; lane++) {
     const x = lane * 4.08
     s.box([x, -.082, 1.3], [3.36, .16, 25.8], '#b98155')
+    s.finish = 'wood'
     for (let plank = 0; plank < 13; plank++) {
       const px = x - 1.68 + (plank + .5) * (3.36 / 13)
       const plankColors = ['#cf9b66', '#dfb580', '#d6a771', '#e8be85', '#ddb177']
@@ -331,17 +341,25 @@ function bowling(s: Shapes) {
       s.box([px, -.004, (cut - 11.5) / 2], [.253, .012, cut + 11.5], plankColors[Math.floor(rand() * 5)])
       s.box([px, -.004, (cut + 14) / 2], [.253, .012, 14 - cut - .014], plankColors[Math.floor(rand() * 5)])
     }
+    s.finish = 'smooth'
     for (const side of [-1, 1]) {
       s.box([x + side * 1.81, -.045, 1.25], [.25, .075, 25.7], '#294d53')
       s.box([x + side * 1.98, .055, 1.2], [.095, .11, 25.8], '#6a887d')
     }
-    s.box([x, .01, 9.02], [3.36, .016, .085], ink)
+    s.box([x,.008,9.02], [3.36, .016, .085], ink)
     for (let marker = -3; marker <= 3; marker++) {
       const px = x + marker * .37
       const z = 5.5 + Math.abs(marker) * .22
       stripe(s, px - .045, z + .13, px, z -.05, pine, .014, .032)
       stripe(s, px + .045, z + .13, px, z -.05, pine, .014, .032)
     }
+    for(const side of [-1,1]) {
+      s.box([x+side*1.78,.74,-11.72],[.27,1.48,.70],'#254452')
+      s.box([x+side*1.85,.30,12.61],[.48,.52,1.33],'#254452')
+      s.orb([x+side*1.85,.64,12.60],[.26,.12,.55],'#e9b86c',10)
+    }
+    s.box([x,2.07,-11.85],[3.96,1.02,.52],'#204b51')
+    s.box([x,2.29,-11.53],[2.90,.055,.05],lane===0?'#b9e57b':'#83b5a8')
     s.box([x, 1.46, -11.85], [3.9, .42, .65], ink)
     s.box([x, 1.39, -11.51], [2.95, .075, .035], lane === 0 ? lime : '#9fceae')
     if (lane !== 0) {
@@ -389,8 +407,8 @@ function baseball(s: Shapes) {
 
 export function buildArena(sport: SportId) {
   const stadium = sport === 'tennis' || sport === 'volleyball'
-  const scenery = new Shapes(stadium)
-  const crowd = new Shapes(stadium)
+  const scenery = new Shapes(stadium || sport === 'bowling')
+  const crowd = new Shapes(stadium || sport === 'bowling')
   const shadowTrees: Vec3[] = []
   const courtNet = stadium ? new Shapes(true) : undefined
   if (courtNet) (sport === 'volleyball' ? beachNet : tennisNet)(courtNet)

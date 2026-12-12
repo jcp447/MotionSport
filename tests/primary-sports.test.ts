@@ -120,22 +120,22 @@ describe('Rapier bowling', () => {
   it('collides with the rack, preserves standing pins and refuses an out-of-turn delivery', async () => {
     const g = await bowling({...config, sport:'bowling', players:[...config.players,{id:'2',name:'Mar',color:'#f60'}]})
     try {
-      g.act(1,normal)
+      g.act(1,{...normal,kind:'roll'})
       advance(g,0.5)
       expect(g.frame().status.en).toBe('Lane ready')
       g.act(0,{...normal, kind:'roll', aim:0.33})
       advance(g,2.38)
       const pins = g.frame().entities.filter(e=>e.kind==='pin')
       expect(pins.some(e=>(e.tilt ?? 0)>0.1)).toBe(true)
-      advance(g,4)
+      for(let i=0;i<850 && g.frame().bowling?.phase!=='aim';i++) g.step(1/120)
       const f = g.frame()
       expect(f.status.en).toBe('Your delivery')
       const standing = f.entities.filter(e=>e.kind==='pin').length
       expect(standing).toBeGreaterThan(0)
       expect(standing).toBeLessThan(10)
       expect(f.activePlayer).toBe(0)
-      g.act(0,{...normal,aim:1})
-      advance(g,7)
+      g.act(0,{...normal,kind:'roll',aim:1})
+      advance(g,8)
       expect(g.frame().activePlayer).toBe(1)
       expect(g.frame().entities.filter(e=>e.kind==='pin')).toHaveLength(10)
     } finally { g.dispose?.() }
@@ -143,7 +143,7 @@ describe('Rapier bowling', () => {
   it('caps a practice round at five racks and records a zero for gutter balls', async () => {
     const g = await bowling({...config,sport:'bowling',mode:'training'})
     try {
-      for (let i=0;i<5;i++) { g.act(0,{...normal,aim:-1}); advance(g,7) }
+      for (let i=0;i<5;i++) { g.act(0,{...normal,kind:'roll',aim:-1}); advance(g,8) }
       expect(g.frame().finished).toBe(true)
       expect(g.frame().scores[0].value).toBe('0')
     } finally { g.dispose?.() }

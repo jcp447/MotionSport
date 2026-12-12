@@ -30,6 +30,7 @@ export function Setup({
   const [mode, sm] = useState<Mode>("quick"),
     [difficulty, sd] = useState<Difficulty>("normal"),
     [doubles, ss] = useState(false),
+    [bowlingCpu, setBowlingCpu] = useState(0),
     [tennisGames, setTennisGames] = useState(6),
     [volleyballPoints, setVolleyballPoints] = useState<5|10|15|21>(15),
     [volleyballTogether, setVolleyballTogether] = useState(false),
@@ -123,6 +124,12 @@ export function Setup({
           onChange={(e) => sl(e.target.checked)}
         />
       </label>
+      {sport.id === "bowling" && mode!=="training" && players.length<4 &&
+        <label className="check"><span>{t("Rivales de IA", "AI opponents")}</span>
+          <select value={Math.min(bowlingCpu,4-players.length)} onChange={event=>setBowlingCpu(Number(event.target.value))}>
+            {Array.from({length:Math.min(3,4-players.length)+1},(_,n)=><option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>}
       {sport.id === "tennis" && mode !== "training" &&
         <label className="check"><span>{t("Juegos para ganar", "Games to win")}</span>
           <select value={tennisGames} onChange={(event) => setTennisGames(Number(event.target.value))}>
@@ -146,7 +153,7 @@ export function Setup({
         {players.map((p) => (
           <span key={p.id}>
             <i style={{ background: p.color }} />
-            {p.name}{(sport.id === "tennis" || sport.id === "volleyball") && p.avatar && " · " + (p.avatar === "woman" ? t("Mujer", "Woman") : t("Hombre", "Man"))}
+            {p.name}{(sport.id === "tennis" || sport.id === "volleyball" || sport.id === "bowling") && p.avatar && " · " + (p.avatar === "woman" ? t("Mujer", "Woman") : t("Hombre", "Man"))}
           </span>
         ))}
       </div>
@@ -172,6 +179,7 @@ export function Setup({
             mode,
             difficulty,
             doubles: isDoubles && (doubles || players.length > 2),
+            bowlingCpu: sport.id==="bowling" && mode!=="training" ? Math.min(bowlingCpu,4-players.length) : undefined,
             tennisGames: sport.id === "tennis" ? tennisGames : undefined,
             volleyballPoints: sport.id === "volleyball" ? volleyballPoints : undefined,
             volleyballTogether: sport.id === "volleyball" && players.length===2 && volleyballTogether,
