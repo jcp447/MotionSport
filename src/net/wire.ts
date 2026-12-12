@@ -6,7 +6,7 @@ export type Profile = { name: string; color: string; calibrated: boolean; avatar
 export type Packet =
   | { t: 'hello'; key: string; profile: Profile; poseVersion?: 1; volleyFeedback?: 1 }
   | { t: 'profile'; profile: Profile }
-  | { t: 'game'; sport: string | null; status: string; poseVersion?: 1; poseRun?: number }
+  | { t: 'game'; sport: string | null; status: string; bowlingReady?: boolean; poseVersion?: 1; poseRun?: number }
   | { t: 'action' | 'motion'; action: Action; seq: number }
   | { t: 'pose'; run: number; seq: number; pose: MotionPose }
   | { t: 'pose-end'; run: number; seq: number }
@@ -15,9 +15,9 @@ export type Packet =
   | { t: 'bye'; reason: 'left' | 'kicked' | 'rejected' }
 export function validAction(a: unknown): a is Action {
   if (!a || typeof a !== 'object') return false
-  const { kind, power, aim, spin } = a as Action
+  const { kind, power, aim, spin, loft } = a as Action
   return typeof kind === 'string' && /^[a-z][a-z0-9_-]{0,31}$/i.test(kind)
-    && [power, aim, spin].every(n => Number.isFinite(n) && Math.abs(n) <= 1) && power >= 0
+    && [power, aim, spin].every(n => Number.isFinite(n) && Math.abs(n) <= 1) && power >= 0 && (loft===undefined || kind==='roll' && Number.isFinite(loft) && Math.abs(loft)<=1)
 }
 function validProfile(p: Profile) {
   return p && typeof p.name === 'string' && p.name.trim().length > 0 && p.name.length <= 24
@@ -90,7 +90,7 @@ export function readPacket(raw: unknown): Packet | null {
           poseVersion: p.poseVersion === 1 ? 1 : undefined, volleyFeedback: p.volleyFeedback === 1 ? 1 : undefined } : null
       case 'profile': return validProfile(p.profile)
         ? { t: 'profile', profile: normalizeProfile(p.profile.name, p.profile.color, p.profile.calibrated, p.profile.avatar) } : null
-      case 'game': return (p.sport === null || ['tennis','bowling','golf','boxing','baseball','pingpong','badminton','volleyball'].includes(p.sport))
+      case 'game': return (p.bowlingReady===undefined || p.sport==='bowling' && typeof p.bowlingReady==='boolean') && (p.sport === null || ['tennis','bowling','golf','boxing','baseball','pingpong','badminton','volleyball'].includes(p.sport))
         && typeof p.status === 'string' && p.status.length <= 120 && (p.poseRun === undefined || counter(p.poseRun)) ? p : null
       case 'pose': return counter(p.run) && counter(p.seq) && validPose(p.pose) ? p : null
       case 'pose-end': return counter(p.run) && counter(p.seq) ? p : null

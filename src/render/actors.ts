@@ -1,3 +1,4 @@
+import { bowlingPinProfile } from '../core/bowling'
 import { beachCourt, volleyballTuning } from '../core/volleyball'
 import * as THREE from 'three'
 import type { Entity, SportId } from '../core/types'
@@ -48,6 +49,7 @@ function racketFace(s: Shapes, x: number, y: number, z: number, radius: number) 
 
 const down = new THREE.Vector3(0, -1, 0)
 const up = new THREE.Vector3(0, 1, 0)
+const alongCourt = new THREE.Vector3(0,0,1)
 const direction = new THREE.Vector3(), shoulderAnchor = new THREE.Vector3()
 
 /** The IK and collision plane are in actor space, independent of decorative torso motion. */
@@ -88,6 +90,8 @@ export class Athlete extends THREE.Group {
   private arms: THREE.Object3D[] = []
   private tracked?: TrackedRacket
   private fallbackRacket?: THREE.Mesh
+  private bowlingHand?: THREE.Mesh
+  private bowlingLinks: THREE.Mesh[] = []
   private volleyballHands: THREE.Mesh[] = []
   private legs: THREE.Object3D[] = []
   private tennisPelvis = new THREE.Vector3()
@@ -105,7 +109,7 @@ export class Athlete extends THREE.Group {
 
   constructor(private sport: SportId, entity: Entity, material: THREE.Material) {
     super()
-    const articulated = sport === 'tennis' || sport === 'volleyball'
+    const articulated = sport === 'tennis' || sport === 'volleyball' || sport === 'bowling'
     if (articulated) this.footwork = new TennisLocomotion()
     this.seed = identity(entity.id)
     const n = this.seed
@@ -249,7 +253,22 @@ export class Athlete extends THREE.Group {
       this.legs.push(foot)
     }
     if (sport === 'boxing') this.scale.setScalar(1.11)
-    if (sport === 'bowling') this.scale.setScalar(1.12)
+    if (sport === 'bowling') {
+      const palm = new Shapes(true)
+      palm.finish = 'skin'
+      palm.orb([0,0,0],[.095,.079,.107],face!.skin,11)
+      palm.orb([-.066,.036,.044],[.040,.038,.045],face!.skin,8)
+      this.bowlingHand = palm.mesh(material)
+      this.add(this.bowlingHand)
+      for (const [length,width,tint] of [[.356,.088,jersey],[.324,.068,face!.skin]] as const) {
+        const link=new Shapes(true)
+        link.finish=tint===jersey?'fabric':'skin'
+        link.orb([0,0,0],[width,length*.62,width*.85],tint,10)
+        const mesh=link.mesh(material)
+        this.bowlingLinks.push(mesh)
+        this.add(mesh)
+      }
+    }
   }
 
   update(e: Entity, dt: number, time: number, won: boolean, braced = !!e.action) {
@@ -309,6 +328,38 @@ export class Athlete extends THREE.Group {
       for (const [i,hand] of (e.hands ?? []).entries()) {
         this.volleyballHands[i].position.copy(hand.wrist).applyAxisAngle(up,handYaw)
         this.volleyballHands[i].quaternion.copy(hand.rotation).premultiply(new THREE.Quaternion().setFromAxisAngle(up,handYaw))
+      }
+      return
+    }
+    if (this.sport==='bowling' && this.bowlingHand && e.arm) {
+      this.trunk.position.copy(this.tennisPelvis)
+      this.trunk.rotation.set(.035+(e.bowlingLean??0),0,(this.footwork?.lateral??0)*-.027)
+      const active=e.arm.hand==='right'?0:1
+      const yaw=courtYaw-this.rotation.y
+      this.arms[active].visible=false
+      this.arms[1-active].visible=true
+      this.arms[1-active].rotation.z+=(active===0?1:-1)*.34
+      const { shoulder, elbow, wrist, rotation } = e.arm
+      const joints=[shoulder,new THREE.Vector3().copy(elbow),new THREE.Vector3().copy(wrist)]
+      if(action==='bowl-celebrate'||action==='tennis-victory') {
+        const tempo=this.seed%2===0?7:4.7
+        const rise=Math.sin(Math.min(1,this.actionTime/.25)*Math.PI/2)
+        this.trunk.rotation.z+=(this.seed%2===0?.12:-.15)*Math.sin(time*tempo)
+        this.arms[1-active].rotation.z+=(active===0?1:-1)*rise*(1.44+.37*Math.sin(time*tempo))
+        for(const joint of [joints[1],joints[2]] as THREE.Vector3[]) {
+          joint.sub(shoulder).applyAxisAngle(up,(active===0?-1:1)*.52*rise)
+            .applyAxisAngle(alongCourt,(active===0?-1:1)*rise*(2.05+.19*Math.sin(time*tempo))).add(shoulder)
+        }
+      } else if(action==='bowl-reset'||action==='tennis-defeat') {
+        this.trunk.rotation.x+=.22
+        this.trunk.rotation.y=(this.seed%2===0?.23:-.23)*Math.sin(this.actionTime*2)
+      }
+      this.bowlingHand.position.copy(joints[2]).applyAxisAngle(up,yaw)
+      this.bowlingHand.quaternion.copy(rotation).premultiply(new THREE.Quaternion().setFromAxisAngle(up,yaw))
+      for(const [i,link] of this.bowlingLinks.entries()) {
+        link.position.copy(joints[i]).lerp(joints[i+1],.5).applyAxisAngle(up,yaw)
+        direction.subVectors(joints[i+1],joints[i]).applyAxisAngle(up,yaw).normalize()
+        link.quaternion.setFromUnitVectors(down,direction)
       }
       return
     }
@@ -416,15 +467,23 @@ export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) 
     mesh.name='volleyball-ball'
     return mesh
   }
-  const s = new Shapes()
-  if (e.kind === 'pin') {
-    s.cylinder([0, .08, 0], .16, .116, .16, cream)
-    s.orb([0, .25, 0], [.17, .245, .17], '#fff8e4', 12)
-    s.cylinder([0, .45, 0], .065, .133, .18, cream)
-    s.cylinder([0, .567, 0], .072, .07, .117, red)
-    s.cylinder([0, .566, 0], .078, .077, .035, cream)
-    s.orb([0, .69, 0], [.102, .127, .102], '#fff8e4', 12)
-  } else if (e.kind === 'flag') {
+  if (e.kind==='pin') {
+    const points=bowlingPinProfile.map(([y,r])=>new THREE.Vector2(r*2.7,y*2))
+    const geometry=new THREE.LatheGeometry([new THREE.Vector2(0,0),...points,new THREE.Vector2(0,.760)],22)
+    const coords=geometry.getAttribute('position'), colors=[]
+    const bodyColor=new THREE.Color('#fdf4df'), stripeColor=new THREE.Color('#b82837')
+    for(let i=0;i<coords.count;i++) {
+      const y=coords.getY(i)
+      const redBand=(y>.496&&y<.552) || (y>.560&&y<.602)
+      const color=redBand?stripeColor:bodyColor
+      colors.push(color.r,color.g,color.b)
+    }
+    geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3))
+    geometry.setAttribute('grain',new THREE.Float32BufferAttribute(new Float32Array(coords.count*4),4))
+    return new THREE.Mesh(geometry,material)
+  }
+  const s = new Shapes(sport==='bowling')
+  if (e.kind === 'flag') {
     s.cylinder([0, .022, 0], .21, .21, .025, dark, 18)
     s.segment([0, .03, 0], [0, 2.05, 0], .028, cream)
     s.box([.27, 1.84, 0], [.55, .29, .034], red)
@@ -438,10 +497,10 @@ export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) 
   } else {
     const radius = ({ bowling: .22, tennis: tennisBallRadius, golf: .108, baseball: .136, pingpong: .108, volleyball: .245, badminton: .1, boxing: .1 })[sport]
     const color = ({ bowling: '#325e6c', tennis: tennisColors.lime, golf: '#fffce9', baseball: '#fff5db', volleyball: '#ffcb68', pingpong: '#ffb558', badminton: cream, boxing: red })[sport]
-    s.orb([0, 0, 0], [radius, radius, radius], e.color ?? color, 16)
+    s.orb([0, 0, 0], [radius, radius, radius], e.color ?? color, sport==='bowling'?24:16)
     if (sport === 'bowling') {
       for (const [x, y] of [[-.052, .085], [.038, .103], [-.022, .004]]) s.orb([x, y, .201], [.031, .031, .019], '#152f35')
-      s.loop([0, 0, 0], radius * .986, .008, '#83ada6', [1, 1, 1], [.4, .8, 0])
+      s.loop([0, 0, 0], radius * .987, .006, '#c2ead0', [1, 1, 1], [.4, .8, 0])
     }
     if (sport === 'volleyball' || sport === 'baseball') {
       const seam = sport === 'baseball' ? red : cream

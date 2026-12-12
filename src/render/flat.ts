@@ -1,3 +1,4 @@
+import { bowlingDashes } from './bowlingLaneView'
 import { beachCourt,beachStands,isPoseSport,volleyballTuning } from '../core/volleyball'
 import { drawVolleyballContactOverlay, volleyballContactColors } from './volleyballContactOverlay'
 import { beachNetLines } from './arenas'
@@ -48,7 +49,7 @@ export class FlatView {
     this.ctx = ctx
     this.depth = arenas[sport].depth
     this.fieldWidth = arenas[sport].width
-    if (isPoseSport(sport)) this.tennisCamera = new PerspectiveCamera(47,1,.1,180)
+    if (isPoseSport(sport) || sport==='bowling') this.tennisCamera = new PerspectiveCamera(47,1,.1,180)
   }
   private project(x: number, y: number, z: number) {
     if (this.tennisCamera) {
@@ -309,7 +310,7 @@ export class FlatView {
             this.polygon([...edges(1,true),...right.slice().reverse()],ink)
             this.polygon([...left,...right.reverse()],ink)
           }
-          const lean = e.volleyballDive?.lean??e.volleyballFollowThrough
+          const lean = e.bowlingLean??e.volleyballDive?.lean??e.volleyballFollowThrough
           const trunkPoint = (height:number) => {
             const point = {x:offset.x,y:height+offset.y,z:offset.z}
             if (lean) {
@@ -363,6 +364,16 @@ export class FlatView {
           this.oval(p.x,p.y-1.61*scale+bob,.235*scale,.26*scale,'#c38d68')
           this.oval(p.x,p.y-1.77*scale+bob,.235*scale,.128*scale,ink)
         }
+        if (this.sport==='bowling' && e.arm) {
+          const yaw=tennisCourtYaw(e), c=Math.cos(yaw), s=Math.sin(yaw)
+          const local=(v:Vec3):V=>[e.x+c*v.x+s*v.z,e.y+v.y,e.z-s*v.x+c*v.z]
+          const {shoulder,elbow,wrist}=e.arm
+          const skin=tennisFaceProfile(e).skin
+          this.line(local(shoulder),local(elbow),color,scale*.17)
+          this.line(local(elbow),local(wrist),skin,scale*.12)
+          const palm=this.project(...local(wrist))
+          this.oval(palm.x,palm.y,scale*.092,scale*.078,skin)
+        }
         if (e.hands) {
           const yaw=e.volleyballDive?.yaw??tennisCourtYaw(e), c=Math.cos(yaw), s=Math.sin(yaw)
           for(const {center,rotation} of e.hands) {
@@ -407,9 +418,12 @@ export class FlatView {
         break
       }
       case 'pin': {
-        const lean = Math.sin(e.tilt ?? 0)
-        this.line([e.x,.02,e.z],[e.x+lean*.57,.62*Math.cos(e.tilt??0),e.z],white,scale*.19)
-        this.oval(p.x+lean*scale*.43,p.y-scale*.48*Math.cos(e.tilt??0),scale*.073,scale*.06,'#db674c')
+        const axis=new Vector3(0,1,0)
+        if(e.rotation) axis.applyQuaternion(new Quaternion().copy(e.rotation))
+        const at=(d:number):V=>[e.x+axis.x*d,e.y+axis.y*d,e.z+axis.z*d]
+        this.line(at(.025),at(.68),white,scale*.17)
+        this.line(at(.50),at(.57),'#bb2637',scale*.105)
+        this.line(at(.025),at(.27),'#fff9ec',scale*.26)
         break
       }
       case 'flag': {
@@ -494,11 +508,18 @@ export class FlatView {
     const horizon = this.tennisCamera ? Math.max(0,this.project(0,0,-140*Math.sign(this.tennisCamera.position.z)).y) : h*.145
     c.fillStyle = arenas[this.sport].sky; c.fillRect(0,0,w,h)
     c.fillStyle = arenas[this.sport].under; c.fillRect(0,horizon,w,h-horizon)
-    if (this.tennisCamera) this.drawTennisTerraces()
+    if (this.tennisCamera && isPoseSport(this.sport)) this.drawTennisTerraces()
     this.court()
     const side = Math.sign(this.tennisCamera?.position.z ?? 1)
     const ordered = [...frame.entities].sort((a,b) => side*(a.z-b.z))
-    if (this.tennisCamera) {
+    if (frame.bowling) {
+      if(frame.bowling.guide) bowlingDashes(frame.bowling.guide,(a,b)=>this.line(vec(a),vec(b),'#36784c',3))
+      for(const entity of ordered) this.shadow(entity,entity.kind==='player'?.42:.17,.14,.38)
+      for(const entity of ordered) this.drawEntity(entity,time)
+      if(frame.bowling.setter>0) this.line([-1.85,1.30-frame.bowling.setter*1.14,-8.92],[1.85,1.30-frame.bowling.setter*1.14,-8.92],'#aabebb',5)
+      const trail=frame.bowling.debug?.trail??[]
+      for(let i=1;i<trail.length;i++) this.line(vec(trail[i-1]),vec(trail[i]),'#ffb85f',1.5)
+    } else if (this.tennisCamera) {
       if (this.sport==='tennis') tennisNetShadow((a,b) => this.line(vec(a),vec(b),'rgba(47,36,32,.25)',.75),this.sun)
       for (const e of ordered) {
         const ballShadow=this.sport==='volleyball'?beachCourt.radius:.19

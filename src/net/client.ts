@@ -7,7 +7,7 @@ import { PairingTrace, type TraceSink } from './diagnostics'
 import { normalizeProfile, validAction, validPose, Wire } from './wire'
 
 type State = 'idle' | 'negotiating' | 'connecting' | 'connected' | 'recovering' | 'disconnected' | 'closed'
-interface ClientInfo { state: State; poseTracking: boolean; sport: string | null; status: string; rtt: number | null; loss: number; reason: string; fault?: NetError; answer?: string }
+interface ClientInfo { state: State; poseTracking: boolean; sport: string | null; status: string; bowlingReady?: boolean; rtt: number | null; loss: number; reason: string; fault?: NetError; answer?: string }
 const initial: ClientInfo = { state: 'idle', poseTracking: false, sport: null, status: '', rtt: null, loss: 0, reason: '' }
 export class ControllerLink {
   readonly diagnostics = new PairingTrace()
@@ -88,7 +88,7 @@ export class ControllerLink {
               this.nextPoseAt = -Infinity
             }
             this.poseRun = packet.poseVersion === 1 ? packet.poseRun : undefined
-            this.patch({ state: 'connected', sport: packet.sport, status: packet.status, reason: '', fault: undefined,
+            this.patch({ state: 'connected', sport: packet.sport, status: packet.status, bowlingReady:packet.bowlingReady, reason: '', fault: undefined,
               answer: undefined, poseTracking: packet.poseVersion === 1 })
           } else if (packet.t === 'volley-contact') {
             const {state,sport,status}=this.snapshot
@@ -147,7 +147,7 @@ export class ControllerLink {
   sendMotion(action: Action) { return this.send('motion', action) }
   sendPose(pose: MotionPose): boolean {
     const { state, sport, status } = this.snapshot
-    if (state !== 'connected' || !isPoseSport(sport) || status !== 'playing' || this.poseRun === undefined
+    if (state !== 'connected' || !(isPoseSport(sport) || sport==='bowling') || status !== 'playing' || this.poseRun === undefined
       || !this.profile.calibrated || !validPose(pose)) return false
     const now = performance.now()
     // Keep phase across small timing jitter on approximately 60 Hz devices.

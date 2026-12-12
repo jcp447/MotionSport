@@ -30,6 +30,7 @@ export class HostRoom {
   private nextRun = 0
   private volleySequence = 0
   private snapshot: PeerInfo[] = []
+  private bowlingPlayer?: string
   private game: Extract<Packet, { t: 'game' }> = { t: 'game', sport: null, status: '' }
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }
   getSnapshot = () => this.snapshot
@@ -51,10 +52,10 @@ export class HostRoom {
 
   private syncGame(seat: Seat) {
     const canTrack = seat.supportsPose && seat.info.calibrated && seat.info.connected
-      && isPoseSport(this.game.sport) && this.game.status === 'playing' && this.participants.has(seat.info.id)
+      && (isPoseSport(this.game.sport) || this.game.sport==='bowling') && this.game.status === 'playing' && this.participants.has(seat.info.id)
     if (canTrack) seat.tracking ??= { run: ++this.nextRun, inbox: new PoseInbox() }
     else this.clearTracking(seat)
-    seat.wire?.send({ ...this.game, poseVersion: seat.supportsPose ? 1 : undefined, poseRun: seat.tracking?.run })
+    seat.wire?.send({ ...this.game, bowlingReady: this.game.sport==='bowling' ? this.bowlingPlayer===seat.info.id : undefined, poseVersion: seat.supportsPose ? 1 : undefined, poseRun: seat.tracking?.run })
   }
 
   private publish() {
@@ -200,7 +201,13 @@ export class HostRoom {
     ticket.wire.end(false)
     ticket.acceptance?.reject(new LinkError(reason))
   }
+  setBowlingTurn(id?:string) {
+    if (this.bowlingPlayer===id) return
+    this.bowlingPlayer=id
+    if (this.game.sport==='bowling') this.seats.forEach(seat=>this.syncGame(seat))
+  }
   setGame(sport: string | null, status = '', playerIds?: readonly string[]) {
+    if (sport!=='bowling' || this.game.sport!==sport) this.bowlingPlayer=undefined
     if (playerIds) this.participants = new Set(playerIds)
     else if (sport !== this.game.sport) this.participants = new Set(this.seats.keys())
     this.game = { t: 'game', sport, status: status.slice(0, 120) }

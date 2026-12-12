@@ -48,12 +48,21 @@ La suite de aceptación simula la calibración, los sensores y los mensajes del 
 
 En **Diagnóstico y sensibilidad** del mando puedes desactivar **Respuesta al contacto**. La consola envía un único aviso al mando del jugador que toca el balón. Los navegadores compatibles, como Chrome en Android, pueden representar el impulso con pulsos de 10 a 28 ms tras una interacción con la página. La API solo permite variar la duración. Safari en iOS carece de esta API y Firefox para Android puede aceptar la llamada sin activar el motor. El mando muestra un destello de contacto en los navegadores compatibles con animaciones web. [Compatibilidad de la API de vibración](https://developer.mozilla.org/docs/Web/API/Navigator/vibrate)
 
+## Cómo jugar a los bolos
+
+1. Abre **Bolos** y vincula los mandos de la sala. En partida rápida puedes añadir rivales de IA hasta completar cuatro puestos. Cada participante juega su turno en la pista compartida.
+2. En el móvil elige la mano, activa los sensores y calibra con el teléfono plano, la pantalla hacia arriba y su extremo superior hacia la consola. **Mover** elige el punto de partida y **Girar** corrige el ángulo. Mantén una flecha pulsada para ajustes continuos. La guía discontinua muestra la dirección inicial y termina cerca de media pista.
+3. Mantén pulsado **Mantén para sujetar la bola**, balancea el móvil hacia atrás y luego hacia delante con un movimiento corto. Suelta el botón cerca del punto bajo del balanceo. Conserva el móvil en la mano. Introduce un giro de muñeca para aplicar efecto. También puedes usar **Solo táctil**.
+4. Activa **Diagnóstico** en la consola para ver la fase, pose y recorrido estimado de la mano, momento de suelta, fricción, giro, colisiones y energía de los bolos. La bolera usa una zona inicial lubricada y más fricción hacia el fondo. Rapier simula los contactos y el resultado se contabiliza después de dar tiempo a los bolos a asentarse.
+
+El marcador muestra diez cuadros, X, /, F y los tiros extra del último cuadro. El locutor de bolos habla en inglés. Los avisos y efectos están incluidos en la PWA. La vibración breve al soltar requiere un navegador y un dispositivo con esa capacidad.
+
 ## Qué se puede jugar
 
 | Deporte | Jugadores humanos | Reglas de esta edición |
 |---|---:|---|
 | Tenis | 1–4 | Individuales o dobles con IA y pantalla dividida para dos mandos en individuales. La raqueta sigue al teléfono y el gesto dirige la pelota. Hay saques, derechas y reveses, voleas, globos, liftados, cortados, remates y dejadas. Partidas de uno a seis juegos, con desempate al igualar el objetivo en los sets de dos o más juegos. |
-| Bolos | 1–4 | Diez cuadros, pleno, semipleno y tiradas extra. Física Rapier, canal y efecto. |
+| Bolos | 1–4 | Guía de puntería, suelta por gesto, efecto por fricción, diez cuadros y tiradas extra. Turnos con hasta 4 participantes, incluidos rivales de IA opcionales. |
 | Golf | 1–4 | Hoyos cortos, palos, terreno, viento y puntuación por golpes. |
 | Boxeo | 1–2 | Directo, gancho, uppercut, esquiva, bloqueo, resistencia y vida. |
 | Béisbol | 1–2 | Entradas cortas, conteo de bolas y strikes, bases, carreras y eliminaciones. |
@@ -70,8 +79,8 @@ Consulta los [vídeos de referencia y los cambios de movimiento, física y cáma
 - `src/core` define los contratos, el catálogo bilingüe, la carga diferida de los deportes, la síntesis de efectos mediante Web Audio y la persistencia local en IndexedDB.
 - `src/games` contiene motores independientes. Rapier simula las colisiones de bolos. Los deportes de pelota aplican integración balística, rebotes y colisiones adaptadas a sus reglas. Bádminton modela el arrastre del volante.
 - `src/render` dibuja los escenarios y personajes procedurales con Three.js. Ajusta la resolución si baja el rendimiento y usa Canvas 2D cuando WebGL falla. `art/generate.py` reproduce la ilustración original del catálogo en Blender.
-- `src/net` intercambia ofertas y respuestas SDP comprimidas con sus candidatos ICE locales. Cada invitación usa una clave aleatoria de un solo uso y caduca. WebRTC cifra los datos y la tablet decide si aplica una acción. El canal fiable lleva los golpes confirmados, los cambios de estado y los perfiles. El canal rápido lleva sondeos de calidad y poses de los mandos de tenis y voleibol. Los mensajes se validan y su tamaño y frecuencia tienen límites.
-- `src/controller` gestiona permisos, muestras de sensores, botones y diagnóstico del mando. `src/motion` fusiona la orientación relativa, procesa las poses recibidas y resuelve el brazo. Tenis y voleibol usan esta ruta continua. Los demás deportes conservan su reconocimiento de gestos.
+- `src/net` intercambia ofertas y respuestas SDP comprimidas con sus candidatos ICE locales. Cada invitación usa una clave aleatoria de un solo uso y caduca. WebRTC cifra los datos y la tablet decide si aplica una acción. El canal fiable lleva los golpes confirmados, los cambios de estado y los perfiles. El canal rápido lleva sondeos de calidad y poses de los mandos de tenis, voleibol y bolos. Los mensajes se validan y su tamaño y frecuencia tienen límites.
+- `src/controller` gestiona permisos, muestras de sensores, botones y diagnóstico del mando. `src/motion` fusiona la orientación relativa, procesa las poses recibidas y resuelve el brazo. Tenis, voleibol y bolos usan esta ruta continua. Los demás deportes conservan su reconocimiento de gestos.
 - `src/ui` y `src/App.tsx` enlazan consola, sala, marcador, configuración, ayuda y estadísticas. `scripts/offline.mjs` crea el Service Worker con precarga íntegra y control de integridad. `.github/workflows/pages.yml` verifica y publica el conjunto.
 
 ## Desarrollo y despliegue

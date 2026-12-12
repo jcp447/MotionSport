@@ -1,0 +1,80 @@
+import { expect,test,type Page } from '@playwright/test'
+import { pairPhone } from './pairPhone'
+
+async function stableArena(page:Page) {
+  await page.addInitScript(()=>{
+    const getContext=HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext=function(this:HTMLCanvasElement,type:string,...args:unknown[]){
+      return type.startsWith('webgl') ? null : Reflect.apply(getContext,this,[type,...args])
+    } as typeof getContext
+  })
+}
+
+test('plays bowling with independent aim, a ten-frame card and a physical gutter',async({page})=>{
+  await stableArena(page)
+  const faults:string[]=[]
+  page.on('pageerror',error=>faults.push(error.message))
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('./')
+  await page.getByRole('button',{name:'Bolos',exact:true}).click()
+  await page.getByLabel('Rivales de IA').selectOption('1')
+  await page.getByRole('button',{name:'Comenzar partida'}).click()
+  await page.getByRole('button',{name:'Diagnóstico'}).click()
+  const card=page.getByTestId('bowling-scoreboard')
+  await expect(card).toBeVisible()
+  expect(await card.getByRole('columnheader').count()).toBe(12)
+  await expect(card.getByText('Mara',{exact:true})).toBeVisible()
+  const reading=page.getByTestId('bowling-aim-reading')
+  await expect(reading).toHaveText('0.00 m · 0.00°')
+  const move=page.getByRole('button',{name:'Mover a la derecha',exact:true})
+  await move.scrollIntoViewIfNeeded()
+  await page.mouse.move(...await move.boundingBox().then(box=>[box!.x+15,box!.y+15] as const))
+  await page.mouse.down()
+  await expect.poll(async()=>parseFloat(await reading.textContent()??'0')).toBeGreaterThan(.07)
+  await page.mouse.up()
+  await page.getByRole('button',{name:'Girar a la derecha',exact:true}).click()
+  await expect(reading).toHaveText(/m · 0.26°/)
+  await page.getByRole('slider',{name:'Dirección',exact:true}).press('End')
+  await page.getByRole('button',{name:'Lanzar',exact:true}).click()
+  await expect(card).toHaveAttribute('data-hidden','true')
+  await expect(card).toHaveAttribute('data-hidden','false')
+  await expect(card.locator('tbody tr').first().locator('.bowl-balls').first()).toHaveText('–')
+  expect(faults).toEqual([])
+})
+
+test('links two bowlers to one view and lets only the active phone deliver',async({page,browser})=>{
+  test.setTimeout(100_000)
+  await stableArena(page)
+  const contexts=await Promise.all([0,1].map(()=>browser.newContext({viewport:{width:390,height:844}})))
+  try {
+    const phones=await Promise.all(contexts.map(ctx=>ctx.newPage()))
+    await page.goto('./')
+    for(let i=0;i<2;i++){
+      await pairPhone(page,phones[i],i>0)
+      await phones[i].getByLabel('Alias',{exact:true}).fill(i===0?'Luz':'Noa')
+      await phones[i].getByRole('button',{name:'Solo táctil'}).click()
+    }
+    await page.getByRole('button',{name:'Bolos',exact:true}).click()
+    await page.getByRole('button',{name:'Comenzar partida'}).click()
+    const card=page.getByTestId('bowling-scoreboard')
+    await expect(card.getByText('Luz')).toBeVisible()
+    await expect(card.getByText('Noa')).toBeVisible()
+    await expect(page.getByTestId('match-arena')).toHaveAttribute('data-court-layout','single')
+    const roll=phones.map(p=>p.getByRole('button',{name:'Lanzar',exact:true}))
+    await expect(roll[1]).toBeDisabled()
+    await expect(roll[0]).toBeEnabled()
+    await phones[0].bringToFront()
+    // Put both deliveries in the same gutter without relying on pin randomness.
+    for(let step=0;step<13;step++) await phones[0].getByRole('button',{name:'Mover a la derecha',exact:true}).click()
+    for(let step=0;step<13;step++) await phones[0].getByRole('button',{name:'Girar a la derecha',exact:true}).click()
+    for(let i=0;i<2;i++){
+      await expect(roll[0]).toBeEnabled()
+      await roll[0].click()
+      await expect(card).toHaveAttribute('data-hidden','true')
+      await expect(card).toHaveAttribute('data-hidden','false')
+    }
+    await expect(roll[1]).toBeEnabled()
+    await expect(roll[0]).toBeDisabled()
+    await expect(card.locator('tbody tr[data-active="true"]')).toContainText('Noa')
+  } finally {await Promise.all(contexts.map(ctx=>ctx.close()))}
+})

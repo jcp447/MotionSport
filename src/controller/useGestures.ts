@@ -1,3 +1,4 @@
+import { BowlingSwing } from '../motion/bowlingSwing'
 import { stringsToPhone } from '../motion/grip'
 import { Quaternion } from 'three/src/math/Quaternion.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -28,6 +29,8 @@ interface Tracking {
 
 export function useGestures(sport: SportId, hand: Hand, sensitivity: number, override: string | null, onAction: (action: Action) => void, tracking: Tracking) {
   const [engine] = useState(() => new GestureEngine())
+  const [bowlingSwing] = useState(() => new BowlingSwing())
+  const bowlingHeld = useRef(false)
   const [fusion] = useState(() => new GripFusion(true))
   const [access, setAccess] = useState<Access>('off')
   const [telemetry, setTelemetry] = useState(emptyTelemetry)
@@ -60,11 +63,13 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
     callbacks.current.tracking.onEnd()
     fusion.recenter()
     engine.calibrate()
+    bowlingHeld.current = false
+    bowlingSwing.reset()
     setPose(null)
     setSource('missing')
     setTelemetry({ ...engine.telemetry })
     setPoints([])
-  }, [engine, fusion])
+  }, [engine, fusion, bowlingSwing])
 
   const start = useCallback(async () => {
     if (!window.isSecureContext || (!window.DeviceMotionEvent && !(tracking.enabled && window.DeviceOrientationEvent))) {
@@ -117,8 +122,10 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
           ? {x:0,y:0,z:0} : pose.acceleration,
         omega:Math.hypot(pose.omega.x,pose.omega.y,pose.omega.z)<2.4 ? {x:0,y:0,z:0} : pose.omega,
       } : pose
+      if (next && bowlingHeld.current && sport==='bowling') bowlingSwing.update(next)
       if (next) callbacks.current.tracking.onPose(next)
       else if (wasReady && !fusion.ready) callbacks.current.tracking.onEnd()
+      if (sport==='bowling' && !next) return
       if (reading.t - lastDisplay < 100) return
       setPose(next)
       setSource(fusion.source)
@@ -155,6 +162,10 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
       if (!sample.linear && !sample.gravity && !sample.rotation) return
       lastSample = lastMotion = t
       if (tracking.enabled) {
+        if (sport==='bowling' && !fusion.ready) {
+          engine.ingest(readMotion(event,angles,screenDegrees(),t))
+          if (t-lastDisplay>=100) display(t,engine.telemetry)
+        }
         track({ ...sample, orientationTime: angleTime })
       } else {
         const action = engine.ingest(sample)
@@ -166,6 +177,8 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
       angles = null
       angleTime = lastMotion = -Infinity
       engine.resetWindow()
+      bowlingHeld.current = false
+      bowlingSwing.reset()
       lastSample = performance.now()
       if (tracking.enabled) calibrate()
     }
@@ -191,10 +204,25 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
       window.screen.orientation?.removeEventListener?.('change', angleChange)
       window.removeEventListener('orientationchange', angleChange)
     }
-  }, [engine, fusion, active, hasOrientation, calibrate, tracking.enabled, hand])
-  const armBowling = useCallback(() => engine.armBowling(), [engine])
-  const releaseBowling = useCallback(() => engine.releaseBowling(performance.now()), [engine])
-  const cancelBowling = useCallback(() => engine.resetWindow(), [engine])
+  }, [engine, fusion, active, hasOrientation, calibrate, tracking.enabled, hand, sport, bowlingSwing])
+  const armBowling = useCallback(() => {
+    bowlingSwing.reset()
+    bowlingHeld.current = fusion.ready || engine.armBowling()
+    return bowlingHeld.current
+  }, [bowlingSwing, engine, fusion])
+  const releaseBowling = useCallback(() => {
+    if (!bowlingHeld.current) return null
+    bowlingHeld.current = false
+    const now=performance.now()
+    const result=fusion.ready ? bowlingSwing.release(now,engine.sensitivity) : engine.releaseBowling(now)
+    engine.resetWindow()
+    return result
+  }, [bowlingSwing, engine, fusion])
+  const cancelBowling = useCallback(() => {
+    bowlingHeld.current = false
+    bowlingSwing.reset()
+    engine.resetWindow()
+  }, [bowlingSwing, engine])
   return { access, active, start, stop, calibrate, telemetry, points, pose, source, armBowling, releaseBowling, cancelBowling,
     protectVolleyballImpact }
 }
