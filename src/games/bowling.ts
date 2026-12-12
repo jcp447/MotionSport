@@ -37,6 +37,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
   const cards = players.map(() => new BowlingCard())
   const fouls = players.map(() => new Set<string>())
   const practiceThrows = players.map(() => 0)
+  const practicePins = players.map(():number[]=>[])
   const practiceScore = players.map(() => 0)
   const streak = players.map(() => 0)
   const aim = players.map((_,i)=>({offset:0,yaw:0,hand:(i>=config.players.length && i%3===2 ? 'left' : 'right') as MotionPose['hand']}))
@@ -189,7 +190,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     fallen = new Set((gutter || foul ? [] : fallenPins()).map(p => p.id))
     knocked = fallen.size
     const card = cards[active], index = card.frames.length-1, shot=card.frames[index].length, previous=card.standing()
-    if (foul) fouls[active].add(index+':'+shot)
+    if (foul && !training) fouls[active].add(index+':'+shot)
     const result = card.add(knocked)
     const strike = knocked===10
     const spare = knocked>0 && knocked<10 && knocked===previous
@@ -206,8 +207,9 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     changeTurn = training || result.ended
     newRack = training || result.newRack
     if (training) {
+      if (foul) fouls[active].add((practiceThrows[active]-1)+':0')
+      practicePins[active].push(knocked)
       cards[active] = new BowlingCard()
-      fouls[active].clear()
     }
     isLastDelivery=training ? practiceThrows.every(n=>n>=5) : cards.every(c=>c.done)
     phaseTo('result')
@@ -376,8 +378,9 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
           rollSpeed:phase==='rolling' ? Math.hypot(ball?.linvel().z??0,ball?.linvel().x??0) : 0,
           guide:phase==='aim'?{from:{x:aim[active].offset*sx,y:.018,z:release},
             to:{x:(aim[active].offset+Math.tan(aim[active].yaw)*guideLength)*sx,y:.018,z:release-guideLength}}:undefined,
-          players:players.map((p,i)=>({name:p.name,color:p.color,frames:cards[i].frames.map((f,index)=>bowlingSymbols(f,index,fouls[i])),
-            cumulative:cards[i].cumulative(),total:score[i]})),
+          players:players.map((p,i)=>({name:p.name,color:p.color,frames:(training ? practicePins[i].map(pins=>[pins]) : cards[i].frames).map((f,index)=>bowlingSymbols(f,index,fouls[i])),
+            cumulative:training ? practicePins[i].map((_,index)=>practicePins[i].slice(0,index+1).reduce((a,b)=>a+b,0)) : cards[i].cumulative(),
+            total:score[i]})),
           debug:diagnostics?{phone,offset:aim[active].offset,yaw:aim[active].yaw,hand,trail:[...trail],releaseAt,launch,velocity:ball?.linvel()??zero,
             angular:ball?.angvel()??zero,friction,slip,contacts,pinEnergy:peakPinEnergy}:undefined,
         },

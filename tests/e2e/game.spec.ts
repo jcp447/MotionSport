@@ -28,12 +28,14 @@ test("responsive catalog, controls, real bowling physics and pause", async ({
     body: await page.locator(".game-diagnostics").innerText(),
     contentType: "text/plain",
   });
-  const result = page.locator(".game-scores").first();
-  const before = await result.innerText();
+  const card = page.getByTestId("bowling-scoreboard");
+  const recorded = card.locator("tbody tr").first().locator(".bowl-balls").first();
+  await expect(card).toBeVisible();
+  await expect(recorded).toHaveText("");
   await roll.click();
-  await expect
-    .poll(() => result.innerText(), { timeout: 20_000 })
-    .not.toBe(before);
+  await expect(card).toHaveAttribute("data-hidden", "true");
+  await expect(card).toHaveAttribute("data-hidden", "false", { timeout: 20_000 });
+  await expect(recorded).toHaveText(/[0-9X–]/);
   await page.getByRole("button", { name: "Pausar" }).click();
   await page.getByRole("button", { name: "Reanudar" }).click();
   expect(errors).toEqual([]);

@@ -146,6 +146,7 @@ describe('Rapier bowling', () => {
       for (let i=0;i<5;i++) { g.act(0,{...normal,kind:'roll',aim:-1}); advance(g,8) }
       expect(g.frame().finished).toBe(true)
       expect(g.frame().scores[0].value).toBe('0')
+      expect(g.frame().bowling?.players[0].frames).toEqual(Array.from({length:5},()=>['–']))
     } finally { g.dispose?.() }
   })
 })
