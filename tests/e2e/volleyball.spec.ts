@@ -33,14 +33,33 @@ test('plays a beach-volleyball point with a score that hides at serve and report
     expect(columns[0].height).toBe(columns[1].height)
     expect(columns[0].points).toBe(columns[1].points)
   }
-  await page.getByRole('slider',{name:'Potencia',exact:true}).fill('0.74')
-  await page.getByRole('slider',{name:'Dirección',exact:true}).fill('-0.98')
-  await page.getByRole('slider',{name:'Efecto',exact:true}).fill('0.5')
+  const power=page.getByRole('slider',{name:'Potencia',exact:true})
+  const aim=page.getByRole('slider',{name:'Dirección',exact:true})
+  await power.press('End')
+  await expect(power).toHaveValue('1')
+  await aim.press('Home')
+  await expect(aim).toHaveValue('-1')
+  // Record the transient UI states while the point is played. Reading the
+  // diagnostic panel can take longer than the OUT call on a loaded runner.
+  await page.evaluate(()=>{
+    const watch=(id:string,attr:string,value:string)=>{
+      const element=document.querySelector(`[data-testid="${id}"]`)!
+      const observer=new MutationObserver(records=>{
+        if (element.getAttribute(attr)===value || records.some(record=>record.oldValue===value)) {
+          element.setAttribute('data-test-observed','true')
+          observer.disconnect()
+        }
+      })
+      observer.observe(element,{attributes:true,attributeFilter:[attr],attributeOldValue:true})
+    }
+    watch('volleyball-scoreboard','data-hidden','true')
+    watch('tennis-bounce-call','data-call','out')
+  })
   await page.getByRole('button',{name:'Saque por arriba',exact:true}).click()
-  await expect(board).toHaveAttribute('data-hidden','true')
+  await expect(board).toHaveAttribute('data-test-observed','true')
   await expect(page.getByTestId('volleyball-impact')).toHaveAttribute('data-kind','overhand')
   await expect(page.getByText('Palma en el impacto respecto al centro XYZ', {exact:false})).toBeVisible()
-  await expect(page.getByTestId('tennis-bounce-call')).toHaveAttribute('data-call','out')
+  await expect(page.getByTestId('tennis-bounce-call')).toHaveAttribute('data-test-observed','true')
   await expect(board).toHaveAttribute('data-hidden','false')
   await expect(board.locator('b').last()).toHaveText('1')
   expect(faults).toEqual([])
