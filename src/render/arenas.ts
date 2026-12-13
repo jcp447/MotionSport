@@ -1,4 +1,5 @@
 import { bowlingLane } from '../core/bowling'
+import { baseballFenceHalfWidth, baseballFenceHeight, baseballFenceZ, baseballPlateZ } from '../core/baseballField'
 import { bowlingPinGeometry } from './bowlingEquipment'
 import { beachCourt, beachStands } from '../core/volleyball'
 import type { Vec3 } from '../motion/types'
@@ -397,34 +398,53 @@ function golf(s: Shapes) {
 }
 
 function baseball(s: Shapes, crowd: Shapes) {
+  s.finish = 'turf'
   s.box([0, -.055, -6], [48, .11, 44], '#70a96f')
-  for (let i = 0; i < 7; i++)
-    s.box([0, .003, -3 - i * 3.1], [26, .006, 1.48], i % 2 ? '#7db579' : '#75af71')
+  for (let i = 0; i < 6; i++)
+    for (let j = 0; j < 8; j++)
+      s.box([(j - 3.5) * 3.1, .003, -2.6 - i * 3.1], [3.1, .006, 3.1],
+        (i + j) % 2 ? '#79af74' : '#71a96b')
+  s.finish = 'clay'
   s.orb([0, -.018, 1.72], [5.47, .04, 5.4], '#d5a071', 40)
   s.loop([0, .026, 1.85], 5.05, .035, '#c99564', [1, 1, 1], [-Math.PI / 2, 0, 0])
-  const basePoints = [[0, 6], [4, 2], [0, -2], [-4, 2]]
+  const basePoints = [[0, baseballPlateZ], [4, 2], [0, -2], [-4, 2]]
   for (let i = 0; i < 4; i++) {
     const [x, z] = basePoints[i]
     const [nextX, nextZ] = basePoints[(i + 1) % 4]
-    stripe(s, x, z, nextX, nextZ, white, .045, .065)
-    s.box([x, .057, z], [.34, .075, .34], white)
+    if (i === 0 || i === 3) stripe(s, x, z, nextX, nextZ, white, .023, .065)
+    s.box([x, .036, z], [.31, .035, .31], white, Math.PI / 4)
   }
-  for (const side of [-1, 1]) stripe(s, side * 4, 2, side * 12, -6, white, .018, .065)
+  for (const side of [-1, 1]) {
+    stripe(s, side * 4, 2, side * baseballFenceHalfWidth, baseballPlateZ - baseballFenceHalfWidth, white, .018, .065)
+    const x = side * .67
+    for (const edge of [-1, 1]) {
+      stripe(s, x + edge * .35, 5.44, x + edge * .35, 6.56, white, .021, .04)
+      stripe(s, x - .35, 6 + edge * .56, x + .35, 6 + edge * .56, white, .021, .04)
+    }
+    const dugoutX = side * 9.1
+    s.box([dugoutX, 1.29, 1.1], [3.9, .18, 1.55], '#47665c')
+    s.box([dugoutX, .65, 1.83], [3.9, 1.29, .15], '#6b8880')
+    s.box([dugoutX, .23, 1.37], [3.5, .15, .55], '#aa9578')
+    for (const post of [-1, 1]) s.box([dugoutX + post * 1.84, .64, .48], [.11, 1.28, .12], '#47665c')
+  }
   s.orb([0, .032, -2.55], [1.1, .14, .85], '#c39471')
   s.box([0, .172, -2.6], [.42, .022, .13], white)
-  for (let x = -12; x < 12; x += .75) {
+  s.finish = 'hard'
+  for (let x = -baseballFenceHalfWidth; x < baseballFenceHalfWidth; x += .75) {
     const next = x + .75
-    const z = -11 - .03 * x * x, nextZ = -11 - .03 * next * next
+    const z = baseballFenceZ(x), nextZ = baseballFenceZ(next)
     const dx = next - x, dz = nextZ - z
     const angle = Math.atan2(-dz, dx)
     const centerX = (x + next) / 2, centerZ = (z + nextZ) / 2
     s.box([centerX, .88, centerZ], [Math.hypot(dx, dz) + .025, 1.76, .13], '#476e56', angle)
-    s.box([centerX, 1.80, centerZ], [Math.hypot(dx, dz) + .06, .12, .20], '#e0dfbb', angle)
+    s.box([centerX, baseballFenceHeight - .06, centerZ], [Math.hypot(dx, dz) + .06, .12, .20], '#e0dfbb', angle)
   }
-  for (const x of [-12, 12]) {
-    const z = -11 - .03 * x * x
-    s.cylinder([x, 1.8, z], .055, .075, 3.6, '#f2f0d4', 9)
+  for (const x of [-baseballFenceHalfWidth, baseballFenceHalfWidth]) {
+    s.cylinder([x, 1.8, baseballPlateZ - Math.abs(x)], .055, .075, 3.6, '#e9ce76', 9)
   }
+  s.box([0, 5.25, -20.6], [6.8, 2.15, .32], '#354b43')
+  s.box([0, 5.4, -20.4], [6, 1.48, .06], '#365c54')
+  for (const x of [-1.9, 0, 1.9]) s.box([x, 5.46, -20.35], [1.45, .76, .025], '#517967')
   const random = seeded(22407)
   const shirts = ['#d3f765', '#fd957c', '#78ccc1', '#eaae6b', '#aabbd7']
   const skin = ['#d39b70', '#a16b4e', '#e6b897', '#895c46']

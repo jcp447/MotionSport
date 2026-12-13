@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import type { BaseballFrame, GameConfig, GameEngine } from '../src/core/types'
 import type { MotionPose } from '../src/motion/types'
+import { flatPhone, stringsToPhone } from '../src/motion/grip'
 import { baseballCatchable, baseballCatchOnSegment, baseballMagnusAcceleration, baseballReachedBase, baseballRunnerPosition, baseballRunnerTagged, baseballTagUpDestination, createGame } from '../src/games/baseball'
 
 const config: GameConfig = {
@@ -191,14 +192,10 @@ describe('continuous baseball bat tracking', () => {
     Math.random = () => .5
     try {
       const engine = createGame({ ...config, players: [config.players[0]] })
-      for (let out = 0; out < 3; out++) {
-        for (let strike = 0; strike < 3; strike++) {
-          engine.step(1.1)
-          engine.step(1.1)
-          engine.step(1.1)
-        }
-      }
+      for (let tick = 0; tick < 240 && engine.frame().baseball?.scoreboard?.half === 'top'; tick++)
+        engine.step(.25)
       expect(engine.frame().status.es).toContain('↓')
+      for (let tick = 0; tick < 8 && engine.frame().baseball?.phase === 'dead'; tick++) engine.step(.25)
       engine.act(0, { kind: 'fastball', power: .6, aim: 0, spin: 0 })
       engine.act(0, { kind: 'pitch', power: .6, aim: 0, spin: 0 })
       for (let frame = 0; frame < 180 && !engine.frame().baseball?.contact; frame++)
@@ -209,12 +206,95 @@ describe('continuous baseball bat tracking', () => {
         engine.step(dt)
         observedPhases.add(engine.frame().baseball!.phase)
       }
-      expect(observedPhases.has('field') || observedPhases.has('throw') || engine.frame().baseball?.result === 'homeRun').toBe(true)
-      expect(engine.frame().baseball?.phase).toBe('dead')
+      const state = engine.frame().baseball
+      expect(state?.phase).toBe('dead')
+      const caught = state?.result === 'out' && engine.drainBaseballSounds?.().some(sound => sound.kind === 'glove')
+      expect(observedPhases.has('field') || observedPhases.has('home-run') || caught).toBe(true)
       engine.dispose?.()
     } finally {
       Math.random = originalRandom
     }
+  })
+
+  it('continues a sensor-batted home run and scores only after the runner touches home', () => {
+    let homeRuns = 0
+    for (let variant = 0; variant < 48 && !homeRuns; variant++) {
+      runTimedSwing(variant, .90, engine => {
+        let advancing = false
+        let traveledAfterFence = 0
+        let previousZ: number | undefined
+        for (let tick = 0; tick < 960; tick++) {
+          const frame = engine.frame()
+          if (frame.baseball?.phase === 'dead') break
+          if (frame.baseball?.phase === 'home-run') {
+            const ball = frame.entities.find(entity => entity.id === 'ball')!
+            const runner = frame.entities.find(entity => entity.id === 'batter')!
+            if (previousZ !== undefined) traveledAfterFence += Math.abs(ball.z - previousZ)
+            previousZ = ball.z
+            expect(frame.scores[0].value).toBe('0')
+            if (runner.z < 1) advancing = true
+          }
+          engine.step(dt)
+        }
+        if (previousZ === undefined) return
+        expect(advancing).toBe(true)
+        expect(traveledAfterFence).toBeGreaterThan(.8)
+        expect(engine.frame().baseball?.result).toBe('homeRun')
+        expect(engine.frame().baseball?.phase).toBe('dead')
+        expect(engine.frame().scores[0].value).toBe('1')
+        expect(engine.drainBaseballSounds?.().filter(event => event.kind === 'crowd')).toHaveLength(1)
+        homeRuns++
+      })
+    }
+    expect(homeRuns).toBe(1)
+  })
+
+  it('uses the calibrated pitch gesture to aim, change elevation and apply signed wrist spin with either hand', () => {
+    function pitchFromPhone(hand: MotionPose['hand'], yaw: number, tilt: number, twist: number) {
+      const engine = createGame(config)
+      const neutral = new Quaternion().copy(flatPhone).multiply(stringsToPhone(hand))
+      const gesture = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw)
+        .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), tilt)).multiply(neutral)
+      const signal = (time: number, q: Quaternion, z: number) => ({
+        ...sample(time, hand, 0), q, acceleration: { x: 0, y: 0, z },
+        omega: new Vector3(0, 0, twist).applyQuaternion(q.clone().invert()),
+      })
+      engine.track!(0, signal(0, neutral, -8), 0)
+      engine.track!(0, signal(16, gesture, 12), 16)
+      expect(engine.frame().baseball?.phase).toBe('ready')
+      engine.track!(1, signal(0, neutral, -8), 0)
+      engine.step(dt, 8)
+      expect(engine.frame(true).baseball!.diagnostics!.pitch?.stage).toBe('windup')
+      engine.track!(1, signal(16, gesture, 12), 16)
+      const pitch = engine.frame(true).baseball!.diagnostics!.pitch!
+      expect(pitch.stage).toBe('released')
+      for (let tick = 0; tick < 120 && engine.frame().baseball?.phase === 'pitch'; tick++) engine.step(dt)
+      expect(engine.frame().baseball?.result).toBe('strike')
+      return pitch
+    }
+    for (const hand of ['left', 'right'] as const) {
+      const rightHigh = pitchFromPhone(hand, .48, -.35, 7)
+      const leftLow = pitchFromPhone(hand, -.48, .35, -7)
+      expect(rightHigh.plate!.x).toBeGreaterThan(leftLow.plate!.x + .55)
+      expect(rightHigh.plate!.y).toBeGreaterThan(leftLow.plate!.y + .28)
+      expect(rightHigh.spin).toBeCloseTo(7 / 13)
+      expect(leftLow.spin).toBeCloseTo(-7 / 13)
+    }
+  })
+
+  it('does not release a pitch using old preparation after an interruption', () => {
+    const engine = createGame(config)
+    const post = (time: number, z: number, epoch = 1) =>
+      engine.track!(1, { ...sample(time, 'right', 0), acceleration: { x: 0, y: 0, z }, epoch }, time)
+    post(0, -6)
+    post(120, 10)
+    expect(engine.frame().baseball?.phase).toBe('ready')
+    post(136, -6)
+    post(152, 10, 2)
+    expect(engine.frame().baseball?.phase).toBe('ready')
+    post(168, -6, 2)
+    post(184, 10, 2)
+    expect(engine.frame().baseball?.phase).toBe('pitch')
   })
 
   it('runs a batted ball through fielder pursuit, pickup and an animated throw', () => {

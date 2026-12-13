@@ -77,7 +77,7 @@ export interface GameFrame {
   activePlayer: number;
   finished: boolean;
   winner?: number;
-  view?: "address" | "putt" | "flight" | "bat" | "field" | "approach" | "deck";
+  view?: "address" | "putt" | "flight" | "bat" | "field" | "pitcher" | "home-run" | "approach" | "deck";
   event?: { id: number; kind: "hit" | "score" | "win" | "miss" };
   tennis?: TennisTelemetry;
   volleyball?: VolleyballFrame;
@@ -85,7 +85,7 @@ export interface GameFrame {
   baseball?: BaseballFrame;
 }
 export interface BaseballFrame {
-  phase: 'ready' | 'pitch' | 'flight' | 'field' | 'throw' | 'tag' | 'dead';
+  phase: 'ready' | 'pitch' | 'flight' | 'field' | 'throw' | 'tag' | 'home-run' | 'dead';
   pitchType?: 'fastball' | 'curve' | 'screwball' | 'splitter';
   result?: 'strike' | 'foul' | 'ball' | 'walk' | 'out' | 'doublePlay' | 'single' | 'double' | 'triple' | 'homeRun' | 'grandSlam' | 'sacrifice';
   scoreboard?: {
@@ -110,12 +110,17 @@ export interface BaseballFrame {
     outgoing?: Vec3;
   };
   diagnostics?: {
+    pitch?: { stage: 'ready' | 'windup' | 'released'; aim: number; loft: number; power: number; spin: number; plate?: Vec3 };
     sensor?: { orientation: Quat; acceleration: Vec3; angularVelocity: Vec3 };
     bat?: { start: Vec3; end: Vec3; speed: number; sweetSpot: Vec3 };
     ball?: { position: Vec3; velocity: Vec3; magnus?: Vec3; predictedContact?: Vec3; trajectory?: Vec3[] };
     lastMiss?: 'not-tracked' | 'stale-pose' | 'not-swinging' | 'out-of-reach' | 'early' | 'late';
   };
 }
+export type BaseballSound = {
+  kind: 'swing' | 'glove' | 'dirt' | 'grass' | 'wall' | 'step' | 'slide' | 'crowd';
+  strength: number;
+};
 export interface GameEngine {
   step(dt: number, nowMs?: number): void;
   act(playerIndex: number, action: Action): void;
@@ -125,6 +130,7 @@ export interface GameEngine {
   drainBowlingSounds?(): BowlingSoundEvent[];
   drainVolleyballContacts?(): { player: number; pulse: number }[];
   drainBaseballContacts?(): { player: number; pulse: number }[];
+  drainBaseballSounds?(): BaseballSound[];
   frame(diagnostics?: boolean): GameFrame;
   dispose?(): void;
 }

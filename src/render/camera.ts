@@ -89,9 +89,28 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
       return { eye: [x - ux * behind - uz * 1.7, close ? 2.3 : 3.25, z - uz * behind + ux * 1.7],
         target: [x + ux * Math.min(d, close ? 1.9 : 5), close ? .27 : .56, z + uz * Math.min(d, close ? 1.9 : 5)], fov: 43 + portrait * 10 }
     }
-    case 'baseball':
+    case 'baseball': {
+      if (frame.finished) {
+        const battingSide = frame.baseball?.scoreboard?.half === 'bottom' ? 1 : 0
+        const player = frame.entities.find(entity => entity.id === (Number(focus.slice(1)) === battingSide ? 'batter' : 'pitcher'))
+        if (player) {
+          const sign = player.yaw === 0 ? 1 : -1
+          return { eye: [player.x + 2.45, 2.15 + portrait * .7, player.z + sign * (3.4 + portrait)],
+            target: [player.x, 1.15, player.z], fov: 47 + portrait * 7 }
+        }
+      }
+      if (frame.view === 'home-run') {
+        const runner = frame.entities.find(entity => entity.id === 'batter')
+        const carry = Math.max(-13, z)
+        return { eye: [3.7 + x * .25, 7.5 + portrait * 2.4, 12 + carry * .30],
+          target: [x * .40, Math.min(3.2, y * .50), .45 * carry + .55 * (runner?.z ?? 6)], fov: 51 + portrait * 11 }
+      }
+      if (frame.view === 'pitcher') return { eye: [-1.6, 2.75 + portrait * .6, -6.4], target: [0, 1.1, 3.9], fov: 44 + portrait * 9 }
       if (frame.view === 'field') return { eye: [6.9 + x * .39, 9.4 + portrait * 3, z * .50 + 10.1], target: [x * .74, Math.min(2.8, y * .52), z - .65], fov: 48 + portrait * 9 }
-      return { eye: [2.45, 2.78 + portrait * .8, 10.1 + portrait * .6], target: [-.13, 1.06, -.9], fov: 44 + portrait * 12 }
+      const hitter = frame.entities.find(entity => entity.id === 'batter')
+      const side = (hitter?.x ?? -.45) > 0 ? -1 : 1
+      return { eye: [2.45 * side, 2.78 + portrait * .8, 10.1 + portrait * .6], target: [-.13 * side, 1.06, -.9], fov: 44 + portrait * 12 }
+    }
     case 'boxing': {
       const front = frame.entities.find(e => e.id === 'p0')
       const back = frame.entities.find(e => e.id === 'p1')

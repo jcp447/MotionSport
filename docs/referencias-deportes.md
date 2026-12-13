@@ -27,3 +27,13 @@ La p. 9 del manual describe los ajustes separados de colocación y puntería, la
 - [Reglamento USBC](https://bowl.com/rules/usbc-playing-rules)
 
 Las cámaras dinámicas usan WebGL. El modo de reserva Canvas 2D conserva la cámara general. La respuesta de los sensores debe comprobarse en móviles físicos.
+
+### Béisbol en la edición avanzada
+
+En la partida grabada, el plano pasa de una vista elevada del diamante a un plano bajo junto al bateador entre 0:48 y 0:55. El entrenamiento muestra el seguimiento del vuelo, la distancia y el aviso de jonrón entre 0:35 y 0:39. La demostración de IGN muestra el encuadre de preparación y el aviso de un swing temprano entre 0:12 y 0:19. MotionSport usa su propio estadio, una cámara de lanzador cuando el bateador es de IA y una transición de la pelota a los corredores después del jonrón.
+
+- [Partida grabada](https://archive.org/details/youtube-Z24f0xj7q7A)
+- [Entrenamiento de jonrones](https://archive.org/details/wii-sports-baseball-10-home-runs-max-platin)
+- [Demostración de IGN](https://archive.org/details/ign-wii-sports-wii-gc-2006-baseball-off-screen-gameplay-hd)
+
+Los sonidos del swing, guante, superficies, muro, pisadas y público se sintetizan en el navegador con Web Audio. Forman parte del código original de MotionSport.

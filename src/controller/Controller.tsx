@@ -87,6 +87,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   const [power, setPower] = useState(.72)
   const [aim, setAim] = useState(0)
   const [spin, setSpin] = useState(0)
+  const [pitchChoice, setPitchChoice] = useState({ kind: 'fastball', aim: 0, loft: 0 })
   const [last, setLast] = useState<{ action: Action; time: number; sent: boolean } | null>(null)
   const [touchReady, setTouchReady] = useState(false)
   const [notice, setNotice] = useState('')
@@ -140,7 +141,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
     window.addEventListener('hashchange',openInvitation)
     return ()=>window.removeEventListener('hashchange',openInvitation)
   },[])
-  useEffect(() => { setLast(null); setOverride('') }, [sport])
+  useEffect(() => { setLast(null); setOverride(''); setPitchChoice({ kind: 'fastball', aim: 0, loft: 0 }) }, [sport])
 
   const perform = (action: Action) => {
     if (pairing || document.hidden) return
@@ -160,10 +161,11 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   })
   const tracked = continuous && motion.active
   const volleyballPlaying = inGame && sport === 'volleyball' && state.status === 'playing'
+  const baseballPitcher = sport==='baseball' && inGame && state.baseballRole==='pitcher'
   const actionButtons = sportActions[sport].filter(kind => {
     if (sport==='baseball' && inGame) {
       if (!baseballRoleAllowsAction(state.baseballRole, kind)) return false
-      return !tracked || state.baseballRole==='pitcher' && kind!=='pitch'
+      return !tracked && !baseballPitcher
     }
     return !tracked && (!volleyballPlaying || kind!=='spike')
   })
@@ -241,6 +243,10 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
     lastTouch.current = now
     if (!motion.active) setTouchReady(true)
     perform({ kind, power, aim, spin })
+  }
+  const choosePitch = (choice: typeof pitchChoice) => {
+    setPitchChoice(choice)
+    perform({ ...choice, power, spin })
   }
   const statuses: Record<string, string> = {
     idle: t('Sin vincular', 'Unpaired'), connected: t('Conectado', 'Connected'), disconnected: t('Señal interrumpida', 'Signal interrupted'),
@@ -378,6 +384,33 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
             : state.baseballRole === 'pitcher' ? t('Lanzador · prepara y suelta el lanzamiento.', 'Pitcher · wind up and release the pitch.')
             : t('Espera a que te asignen el rol de bateador o lanzador.', 'Wait for your batter or pitcher role.')}
         </p>}
+        {baseballPitcher && <div className="ctrl-pitch">
+          <div className="ctrl-pitch-types" role="group" aria-label={t('Tipo de lanzamiento', 'Pitch type')}>
+            {['fastball', 'curve', 'screwball', 'splitter'].map(kind => <button key={kind} type="button"
+              aria-pressed={pitchChoice.kind===kind} onClick={() => choosePitch({ ...pitchChoice, kind })}>
+              {actionName(kind, lang)}
+            </button>)}
+          </div>
+          <fieldset>
+            <legend>{t('Zona de lanzamiento', 'Pitch target')}</legend>
+            <div className="ctrl-pitch-targets">
+              {[.52, 0, -.52].flatMap((loft, row) => [-.48, 0, .48].map((aim, column) => {
+                const label = t(['Alto', 'Medio', 'Bajo'][row], ['High', 'Middle', 'Low'][row]) + ' · ' +
+                  t(['Izquierda', 'Centro', 'Derecha'][column], ['Left', 'Center', 'Right'][column])
+                return <button key={label} type="button" aria-label={label} title={label}
+                  aria-pressed={pitchChoice.aim===aim && pitchChoice.loft===loft}
+                  onClick={() => choosePitch({ ...pitchChoice, aim, loft })}>
+                  {['↖', '↑', '↗', '←', '●', '→', '↙', '↓', '↘'][row * 3 + column]}
+                </button>
+              }))}
+            </div>
+          </fieldset>
+          {tracked ? <p>{t('Elige una zona y prepara el móvil hacia atrás. Impúlsalo hacia delante para lanzar. El ángulo del gesto y el giro de la muñeca ajustan la trayectoria.', 'Select a target and draw the phone back. Drive forward to pitch. Your release angle and wrist rotation adjust the flight.')}</p>
+            : <button className="ctrl-solid" type="button" onClick={() => {
+              setTouchReady(true)
+              perform({ ...pitchChoice, kind: 'pitch', power, spin })
+            }}>{actionName('pitch', lang)}</button>}
+        </div>}
         {sport === 'bowling' && motion.active && <div className="ctrl-bowling">
           {gripButton(false)}
           <p>{t('Mantén pulsado, balancea el móvil suavemente y suelta solo el botón. El giro de muñeca da efecto a la bola.', 'Hold the button, swing the phone gently and release only the button. A wrist turn adds spin.')}</p>
@@ -400,11 +433,11 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         </div>}
         {actionButtons.length > 0 && <div className="ctrl-actions">{actionButtons.map((kind, i) => <button key={kind} className={i === 0 ? 'primary-action' : ''} type="button" disabled={sport==='bowling'&&!bowlingTurn} onClick={() => sendTouch(kind)}>{i === 0 && <Zap size={18}/>} {actionName(kind, lang)}</button>)}</div>}
         <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), ...(['toss','jump'].includes(last.action.kind) ? [] : [Math.round(last.action.power * 100) + '%']), last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : tracked && sport==='baseball' ? t('El móvil sigue el movimiento del bate o de la mano de lanzamiento.', 'The phone tracks your bat or pitching hand.') : tracked && sport!=='bowling' ? sport === 'volleyball' ? t('Las manos siguen la orientación del móvil.', 'The hands follow phone orientation.') : t('La raqueta sigue la orientación del móvil al calibrarse.', 'The racket follows phone orientation after calibration.') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
-        {!tracked && <Panel icon={<SlidersHorizontal/>} title={t('Ajustes de golpe', 'Shot controls')}>
+        {!tracked && (!inGame || sport!=='baseball' || !!state.baseballRole) && <Panel icon={<SlidersHorizontal/>} title={t('Ajustes de golpe', 'Shot controls')}>
           <Range label={t('Potencia táctil', 'Touch power')} value={power} min={.1} max={1} show={Math.round(power * 100) + '%'} change={setPower}/>
-          <Range label={t('Dirección táctil', 'Touch direction')} value={aim} min={-1} max={1} show={aim.toFixed(2)} change={setAim}/>
+          {!baseballPitcher && <Range label={t('Dirección táctil', 'Touch direction')} value={aim} min={-1} max={1} show={aim.toFixed(2)} change={setAim}/>}
           <Range label={t('Efecto táctil', 'Touch spin')} value={spin} min={-1} max={1} show={spin.toFixed(2)} change={setSpin}/>
-          <label className="ctrl-field"><span>{t('Acción al mover el mando', 'Action on gesture')}</span><select value={effectiveOverride ?? ''} onChange={e => setOverride(e.target.value)}><option value="">{t('Reconocer gesto', 'Recognize gesture')}</option>{sportActions[sport].filter(id => id !== 'club').map(id => <option key={id} value={id}>{actionName(id, lang)}</option>)}</select></label>
+          {sport!=='baseball' && <label className="ctrl-field"><span>{t('Acción al mover el mando', 'Action on gesture')}</span><select value={effectiveOverride ?? ''} onChange={e => setOverride(e.target.value)}><option value="">{t('Reconocer gesto', 'Recognize gesture')}</option>{sportActions[sport].filter(id => id !== 'club').map(id => <option key={id} value={id}>{actionName(id, lang)}</option>)}</select></label>}
         </Panel>}
       </section>
       <Panel icon={<Activity/>} title={t('Diagnóstico y sensibilidad', 'Diagnostics & sensitivity')}>
@@ -422,6 +455,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         <div className="ctrl-handed"><b>{t('Mano', 'Hand')}</b><div>{(['left', 'right'] as const).map(h => <button key={h} type="button" aria-pressed={prefs.hand === h} onClick={() => update('hand', h)}>{h === 'left' ? t('Izquierda', 'Left') : t('Derecha', 'Right')}</button>)}</div></div>
         {(sport==='volleyball'||'vibrate' in navigator) && <label className="ctrl-check"><input type="checkbox" checked={prefs.vibration} onChange={e => update('vibration', e.target.checked)}/>{
           sport==='volleyball' ? t('Respuesta al contacto (vibración o destello)', 'Contact feedback (vibration or flash)') :
+            sport==='baseball' ? t('Vibrar al batear la pelota', 'Vibrate on bat contact') :
             t('Vibrar al ejecutar una acción', 'Vibrate on action')}</label>}
         <p className="ctrl-help"><CircleHelp size={15}/>{t('La dirección es relativa a la postura de calibración. El mando mide impulsos y giros.', 'Direction is relative to the calibration pose. The controller measures acceleration and rotation.')}</p>
       </Panel>

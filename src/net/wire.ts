@@ -22,8 +22,10 @@ export function baseballRoleAllowsAction(role: BaseballRole | undefined, kind: s
 export function validAction(a: unknown): a is Action {
   if (!a || typeof a !== 'object') return false
   const { kind, power, aim, spin, loft } = a as Action
+  const acceptsLoft = kind === 'roll' || baseballRoleAllowsAction('pitcher', kind)
   return typeof kind === 'string' && /^[a-z][a-z0-9_-]{0,31}$/i.test(kind)
-    && [power, aim, spin].every(n => Number.isFinite(n) && Math.abs(n) <= 1) && power >= 0 && (loft===undefined || kind==='roll' && Number.isFinite(loft) && Math.abs(loft)<=1)
+    && [power, aim, spin].every(n => Number.isFinite(n) && Math.abs(n) <= 1) && power >= 0
+    && (loft === undefined || acceptsLoft && Number.isFinite(loft) && Math.abs(loft) <= 1)
 }
 function validProfile(p: Profile) {
   return p && typeof p.name === 'string' && p.name.trim().length > 0 && p.name.length <= 24

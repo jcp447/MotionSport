@@ -870,6 +870,14 @@ legend,
 .baseball-scoreline strong {
   font-size: 17px;
 }
+.baseball-scoreboard[data-compact=true] {
+  grid-template-columns: auto auto;
+  padding: 5px 9px;
+  background: #193b36ce;
+}
+.baseball-scoreboard[data-compact=true] .baseball-scoreline {
+  display: none;
+}
 .baseball-count {
   white-space: nowrap;
 }

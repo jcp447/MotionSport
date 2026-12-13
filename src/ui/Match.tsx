@@ -112,11 +112,12 @@ export function Match({
         return;
       }
       cleanup = () => engine.dispose?.();
-      const [{Renderer}, tennisSound, bowlingSound, baseballVoice] = await Promise.all([
+      const [{Renderer}, tennisSound, bowlingSound, baseballVoice, baseballSound] = await Promise.all([
         import("../render/Renderer"),
         advanced ? import("../audio/tennisAudio") : undefined,
         bowling ? import("../audio/bowlingAudio") : undefined,
         config.sport === "baseball" ? import("../audio/baseballAnnouncer") : undefined,
+        config.sport === "baseball" ? import("../audio/baseballEffects") : undefined,
       ]);
       if (cancelled) return;
       const renderer = new Renderer(
@@ -130,6 +131,7 @@ export function Match({
       const audio = tennisSound && new tennisSound.TennisAudio(beach ? "volleyball" : "tennis");
       const bowlingAudio = bowlingSound && new bowlingSound.BowlingAudio();
       const baseballAnnouncer = baseballVoice && new baseballVoice.BaseballAnnouncer();
+      const baseballEffects = baseballSound && new baseballSound.BaseballEffects();
       let previous = performance.now(),
         elapsed = 0,
         shown = -1,
@@ -199,23 +201,25 @@ export function Match({
           );
         } else room.setBaseballRoles();
         const baseballContact = state.baseball?.contact;
+        const effectsVolume = mix.current.effects;
         if (baseballContact && baseballContact !== lastBaseballContact)
-          playBaseballHit(baseballContact.speed, baseballContact.quality);
+          playBaseballHit(baseballContact.speed, baseballContact.quality, effectsVolume);
         lastBaseballContact = baseballContact;
         if (state.baseball?.phase === "pitch" && lastBaseballPhase !== "pitch")
-          playBaseballCue("pitch");
+          playBaseballCue("pitch", effectsVolume);
         if (!state.finished && state.baseball?.result && state.baseball.result !== lastBaseballResult) {
           baseballAnnouncer?.announce(state.baseball.result);
           if (state.baseball.result === "homeRun" || state.baseball.result === "grandSlam") {
-            playBaseballCue("homeRun");
+            playBaseballCue("homeRun", effectsVolume);
           } else if (state.baseball.result === "strike" || state.baseball.result === "out" || state.baseball.result === "doublePlay") {
-            playBaseballCue(state.baseball.result === "strike" ? "strike" : "out");
-          } else if (state.baseball.result === "ball") playBaseballCue("ball");
+            playBaseballCue(state.baseball.result === "strike" ? "strike" : "out", effectsVolume);
+          } else if (state.baseball.result === "ball") playBaseballCue("ball", effectsVolume);
           else if (["single", "double", "triple", "sacrifice"].includes(state.baseball.result))
-            playBaseballCue("score");
+            playBaseballCue("score", effectsVolume);
         }
         lastBaseballResult = state.baseball?.result;
         lastBaseballPhase = state.baseball?.phase;
+        if (baseballEffects) baseballEffects.update(engine.drainBaseballSounds?.() ?? [], mix.current, pause.current || replaying.current);
         if (state.bowling) {
           const preparing=state.bowling.held;
           if (preparing && pause.current) engine.act(state.activePlayer,{kind:'bowl-cancel',power:0,aim:0,spin:0});
@@ -302,6 +306,7 @@ export function Match({
         audio?.dispose();
         bowlingAudio?.dispose();
         baseballAnnouncer?.dispose();
+        baseballEffects?.dispose();
         renderer.dispose();
         engine.dispose?.();
       };
@@ -386,7 +391,8 @@ export function Match({
         {frame?.bowling && !replay && <BowlingScoreboard data={frame.bowling} active={frame.activePlayer} lang={lang}/>}
         {frame?.volleyball && <VolleyballScoreboard frame={frame} lang={lang} hidden={frame.volleyball.inPlay||replay}/>}
         {frame?.baseball?.scoreboard && !replay && (
-          <div className="baseball-scoreboard" aria-label={t("Marcador de béisbol", "Baseball scoreboard")}>
+          <div className="baseball-scoreboard" data-compact={frame.baseball.phase === "pitch" || frame.baseball.phase === "flight"}
+            aria-label={t("Marcador de béisbol", "Baseball scoreboard")}>
             <div className="baseball-scoreline">
               {frame.scores.map((score, index) => (
                 <span key={index}><AvatarPortrait character={score.character} name={score.label}/>
@@ -411,7 +417,7 @@ export function Match({
             </div>
           </div>
         )}
-        {frame?.baseball?.result && frame.baseball.phase === "dead" && (
+        {frame?.baseball?.result && (frame.baseball.phase === "dead" || frame.baseball.phase === "home-run") && (
           <div className={`baseball-callout ${frame.baseball.result === "grandSlam" ? "grand-slam" : ""}`}
             data-result={frame.baseball.result} role="status" aria-live="polite">
             {({
@@ -478,6 +484,13 @@ export function Match({
       {details && !replay && frame?.baseball?.diagnostics && (
         <div className="game-diagnostics" aria-label={t("Diagnóstico de béisbol", "Baseball diagnostics")}>
           <strong>{t("Bateo", "Batting")}</strong>
+          {frame.baseball.diagnostics.pitch && (() => {
+            const pitch = frame.baseball.diagnostics.pitch;
+            const stage = pitch.stage === "windup" ? t("Preparación", "Windup") : pitch.stage === "released" ? t("Liberado", "Released") : t("En espera", "Ready");
+            return <span data-testid="baseball-pitch-diagnostics" data-stage={pitch.stage}>
+              {stage} · {t("Dirección", "Aim")} {pitch.aim.toFixed(2)} · {t("Altura", "Loft")} {pitch.loft.toFixed(2)} · {t("Potencia", "Power")} {pitch.power.toFixed(2)} · {t("Giro", "Spin")} {pitch.spin.toFixed(2)}
+            </span>;
+          })()}
           <span>
             {frame.baseball.diagnostics.sensor
               ? `ω ${Math.hypot(frame.baseball.diagnostics.sensor.angularVelocity.x, frame.baseball.diagnostics.sensor.angularVelocity.y, frame.baseball.diagnostics.sensor.angularVelocity.z).toFixed(1)} rad/s · a ${Math.hypot(frame.baseball.diagnostics.sensor.acceleration.x, frame.baseball.diagnostics.sensor.acceleration.y, frame.baseball.diagnostics.sensor.acceleration.z).toFixed(1)} m/s²`
@@ -597,7 +610,7 @@ export function Match({
           close={() => setPaused(false)}
         >
           <div className="stack">
-            {(advanced || bowling) && <TennisAudioControls lang={lang} mix={tennisMix} change={setTennisMix} bowling={bowling}/>}
+            {(advanced || bowling || config.sport === "baseball") && <TennisAudioControls lang={lang} mix={tennisMix} change={setTennisMix} bowling={bowling}/>}
             <button className="btn dark full" onClick={() => setPaused(false)}>
               <Play size={16} />
               {t("Reanudar", "Resume")}

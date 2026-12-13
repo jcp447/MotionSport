@@ -19,6 +19,13 @@ describe('pose channel', () => {
     expect(baseballRoleAllowsAction(undefined, 'swing')).toBe(false)
   })
 
+  it('carries the pitcher’s target height and rejects invalid or unrelated loft values', () => {
+    const packet = { t: 'action', seq: 4, action: { kind: 'curve', power: .6, aim: .48, spin: .2, loft: .52 } }
+    expect(readPacket(JSON.stringify(packet))).toEqual(packet)
+    for (const overrides of [{ loft: 1.01 }, { loft: '.52' }, { kind: 'jump' }])
+      expect(readPacket(JSON.stringify({ ...packet, action: { ...packet.action, ...overrides } }))).toBeNull()
+  })
+
   it('only accepts finite, bounded pose vectors, unit rotations, generations and timestamps', () => {
     const pose = sample()
     const parse = (data: unknown, run: unknown = 1, seq: unknown = 3) =>

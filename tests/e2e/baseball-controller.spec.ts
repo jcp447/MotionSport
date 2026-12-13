@@ -9,6 +9,14 @@ declare global {
 
 test('two baseball phones calibrate in the match and a pitch gesture reaches the shared scoreboard', async ({ browser, page }) => {
   test.setTimeout(90_000)
+  // Keep the pairing and sensor timing independent of headless software rasterization.
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function(type: string, ...args: unknown[]) {
+      if (type.startsWith('webgl')) return null
+      return Reflect.apply(getContext, this, [type, ...args])
+    } as typeof getContext
+  })
   const contexts = await Promise.all([0, 1].map(() => browser.newContext({ viewport: { width: 390, height: 844 } })))
   try {
     const [batter, pitcher] = await Promise.all(contexts.map(context => context.newPage()))
@@ -47,14 +55,23 @@ test('two baseball phones calibrate in the match and a pitch gesture reaches the
     await expect(pitcher.getByRole('button', { name: 'Golpear', exact: true })).toHaveCount(0)
     await expect(pitcher.getByRole('button', { name: 'Lanzar', exact: true })).toHaveCount(0)
     await pitcher.getByRole('button', { name: 'Recta', exact: true }).click()
-    await pitcher.evaluate(async () => {
+    const release = () => pitcher.evaluate(async () => {
       window.baseballImu.drive = -7
       await new Promise(resolve => setTimeout(resolve, 125))
       window.baseballImu.drive = 10
       await new Promise(resolve => setTimeout(resolve, 100))
       window.baseballImu.drive = 0
     })
+    await page.getByRole('button', { name: 'Diagnóstico', exact: true }).click()
+    await release()
     await expect(board.getByText('S 1', { exact: true })).toBeVisible()
+    await expect(pitcher.getByRole('group', { name: 'Tipo de lanzamiento' })).toBeVisible()
+    const target = pitcher.getByRole('button', { name: 'Alto · Derecha' })
+    await target.click()
+    await expect(target).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('baseball-pitch-diagnostics')).toContainText('0.48')
+    await release()
+    await expect(board.getByText('S 2', { exact: true })).toBeVisible()
   } finally {
     await Promise.all(contexts.map(context => context.close()))
   }

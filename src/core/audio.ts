@@ -52,8 +52,8 @@ export function playTone(kind: "hit" | "score" | "win" | "miss" | "select") {
   });
 }
 
-export function playBaseballHit(speed: number, quality: number) {
-  if (!enabled || !context || context.state !== "running") return;
+export function playBaseballHit(speed: number, quality: number, volume = 1) {
+  if (!enabled || !context || context.state !== "running" || volume < .01) return;
   const ctx = context;
   const now = ctx.currentTime;
   const strength = Math.min(1, 0.22 + Math.max(0, speed) * 0.035 + Math.max(0, quality) * 0.22);
@@ -63,7 +63,7 @@ export function playBaseballHit(speed: number, quality: number) {
   oscillator.frequency.setValueAtTime(115 + strength * 85, now);
   oscillator.frequency.exponentialRampToValueAtTime(42, now + 0.13);
   tone.gain.setValueAtTime(0.0001, now);
-  tone.gain.exponentialRampToValueAtTime(0.18 * strength, now + 0.006);
+  tone.gain.exponentialRampToValueAtTime(0.18 * strength * volume, now + 0.006);
   tone.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
   oscillator.connect(tone);
   tone.connect(ctx.destination);
@@ -85,7 +85,7 @@ export function playBaseballHit(speed: number, quality: number) {
   filter.type = "lowpass";
   filter.frequency.setValueAtTime(2100 + strength * 1900, now);
   crack.gain.setValueAtTime(0.0001, now);
-  crack.gain.exponentialRampToValueAtTime(0.12 * strength, now + 0.004);
+  crack.gain.exponentialRampToValueAtTime(0.12 * strength * volume, now + 0.004);
   crack.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
   noise.connect(filter);
   filter.connect(crack);
@@ -99,8 +99,8 @@ export function playBaseballHit(speed: number, quality: number) {
   };
 }
 
-export function playBaseballCue(kind: "pitch" | "strike" | "out" | "ball" | "score" | "homeRun") {
-  if (!enabled || !context || context.state !== "running") return;
+export function playBaseballCue(kind: "pitch" | "strike" | "out" | "ball" | "score" | "homeRun", volume = 1) {
+  if (!enabled || !context || context.state !== "running" || volume < .01) return;
   const ctx = context;
   const now = ctx.currentTime;
   const notes: Record<typeof kind, number[]> = {
@@ -119,7 +119,7 @@ export function playBaseballCue(kind: "pitch" | "strike" | "out" | "ball" | "sco
     oscillator.frequency.setValueAtTime(frequency, start);
     oscillator.frequency.exponentialRampToValueAtTime(frequency * (kind === "out" || kind === "strike" ? .72 : 1.18), start + .11);
     gain.gain.setValueAtTime(.0001, start);
-    gain.gain.exponentialRampToValueAtTime(kind === "homeRun" ? .08 : .045, start + .008);
+    gain.gain.exponentialRampToValueAtTime((kind === "homeRun" ? .08 : .045) * volume, start + .008);
     gain.gain.exponentialRampToValueAtTime(.0001, start + .15);
     oscillator.connect(gain);
     gain.connect(ctx.destination);

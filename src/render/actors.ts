@@ -159,7 +159,7 @@ export class Athlete extends THREE.Group {
         this.tracked.visible = false
         this.add(this.tracked)
       }
-      if (sport === 'volleyball' || sport === 'baseball' && entity.id === 'batter') {
+      if (sport === 'volleyball' || sport === 'baseball' && (entity.id === 'batter' || entity.id === 'pitcher')) {
         const hand = new Shapes()
         const scale = sport === 'baseball' ? .78 : 1
         hand.orb([0,.045,0],[.102*scale,.124*scale,.054*scale],skin,14)
@@ -288,6 +288,21 @@ export class Athlete extends THREE.Group {
       }
       return
     }
+    if (this.sport === 'baseball' && this.volleyballHands.length) {
+      this.volleyballHands.forEach(hand => { hand.visible = !!e.hands })
+      this.arms.forEach(arm => { arm.visible = !e.hands })
+      if (this.baseballBat) this.baseballBat.visible = !!e.baseballBat
+      this.trunk.position.copy(this.tennisPelvis)
+      const dive = e.volleyballDive
+      if (dive) {
+        this.trunk.rotation.set(dive.lean, 0, 0)
+        this.trunk.position.y += .763 * (1 - Math.cos(dive.lean))
+        this.trunk.position.z -= .763 * Math.sin(dive.lean)
+        this.arms[0].rotation.x = -1.95 * dive.extension
+        this.arms[1].rotation.x = -1.85 * dive.extension
+        return
+      }
+    }
     if (this.sport === 'baseball' && this.volleyballHands.length && e.hands) {
       this.trunk.position.copy(this.tennisPelvis)
       this.trunk.rotation.y *= .45
@@ -303,11 +318,21 @@ export class Athlete extends THREE.Group {
           e.baseballBat.rotation.z, e.baseballBat.rotation.w)
       }
       this.arms.forEach(arm => { arm.visible = false })
+      if (action === 'pitch-windup') {
+        this.trunk.rotation.x = -.14
+        this.trunk.rotation.y = e.hands[0].wrist.y > e.hands[1].wrist.y ? .24 : -.24
+      } else if (action === 'pitch') {
+        this.trunk.rotation.x = .30 * Math.sin(Math.min(1, this.actionTime / .48) * Math.PI)
+      }
       if (action === 'baseball-celebrate') {
         const rise = Math.sin(Math.min(1, this.actionTime / .24) * Math.PI / 2)
         this.trunk.rotation.x = -.18 * rise
         this.trunk.rotation.z += Math.sin(time * 8 + this.seed) * .14 * rise
         this.position.y += .045 * rise
+      }
+      if (action === 'baseball-defeat') {
+        this.trunk.rotation.x = .27
+        this.head.rotation.x += .15
       }
       return
     }
@@ -415,6 +440,15 @@ export class Athlete extends THREE.Group {
       this.arms[1].rotation.set(-.7 * throwPhase, -.18 * throwPhase, -.25 * throwPhase)
       this.legs[0].rotation.x = -.24 * throwPhase
       this.legs[1].rotation.x = .18 * throwPhase
+    } else if (this.sport === 'baseball' && action === 'baseball-celebrate') {
+      const rise = Math.sin(Math.min(1, this.actionTime / .32) * Math.PI / 2)
+      const wave = .23 * Math.sin(time * 10 + this.seed)
+      this.arms[0].rotation.set(-1.85 * rise, 0, -.34 + wave)
+      this.arms[1].rotation.set(-1.75 * rise, 0, .34 - wave)
+      this.trunk.rotation.x = -.18 * rise
+    } else if (this.sport === 'baseball' && action === 'baseball-defeat') {
+      this.trunk.rotation.x = .29
+      this.head.rotation.x += .17
     } else if (this.sport === 'golf' && (action === 'swing' || action === 'putt')) {
       const putt = action === 'putt'
       this.trunk.rotation.x = putt ? .21 : .17

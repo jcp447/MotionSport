@@ -3,6 +3,7 @@ import { bowlingFingerHoles } from './bowlingEquipment'
 import { bowlingDashes } from './bowlingLaneView'
 import { beachCourt,beachStands,isPoseSport,volleyballTuning } from '../core/volleyball'
 import { drawVolleyballContactOverlay, volleyballContactColors } from './volleyballContactOverlay'
+import { drawBaseballContactOverlay } from './baseballContactOverlay'
 import { beachNetLines } from './arenas'
 import type { Entity, GameFrame, SportId } from '../core/types'
 import { arenas } from './arenas'
@@ -619,6 +620,8 @@ export class FlatView {
     if (diagnostics && frame.tennis) this.drawTennisTrace(frame.tennis, frame.entities.find(e => e.id === 'ball'))
     if (diagnostics && frame.volleyball) drawVolleyballContactOverlay(frame.volleyball,
       (a,b,color)=>this.line(vec(a),vec(b),volleyballContactColors[color],1))
+    if (diagnostics && frame.baseball) drawBaseballContactOverlay(frame.baseball,
+      (a,b,color)=>this.line(vec(a),vec(b),color,1))
     if (clip) c.restore()
   }
 }
