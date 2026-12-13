@@ -12,7 +12,7 @@ test('two baseball phones calibrate in the match and a pitch gesture reaches the
   // Keep the pairing and sensor timing independent of headless software rasterization.
   await page.addInitScript(() => {
     const getContext = HTMLCanvasElement.prototype.getContext
-    HTMLCanvasElement.prototype.getContext = function(type: string, ...args: unknown[]) {
+    HTMLCanvasElement.prototype.getContext = function(this: HTMLCanvasElement, type: string, ...args: unknown[]) {
       if (type.startsWith('webgl')) return null
       return Reflect.apply(getContext, this, [type, ...args])
     } as typeof getContext
