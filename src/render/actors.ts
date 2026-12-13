@@ -1,4 +1,4 @@
-import { bowlingLane, bowlingPinProfile } from '../core/bowling'
+import { bowlingLane } from "../core/bowling"
 import { beachCourt, volleyballTuning } from '../core/volleyball'
 import * as THREE from 'three'
 import type { Entity, SportId } from '../core/types'
@@ -423,22 +423,7 @@ export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) 
     mesh.name='volleyball-ball'
     return mesh
   }
-  if (e.kind==='pin') {
-    const points=bowlingPinProfile.map(([y,r])=>new THREE.Vector2(r,y))
-    const geometry=new THREE.LatheGeometry([new THREE.Vector2(0,0),...points,new THREE.Vector2(0,.380)],16)
-    const coords=geometry.getAttribute('position'), colors=[]
-    const bodyColor=new THREE.Color('#fdf4df'), stripeColor=new THREE.Color('#b82837')
-    for(let i=0;i<coords.count;i++) {
-      const y=coords.getY(i)
-      const redBand=(y>.244&&y<.281) || (y>.286&&y<.301)
-      const color=redBand?stripeColor:bodyColor
-      colors.push(color.r,color.g,color.b)
-    }
-    geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3))
-    geometry.setAttribute('grain',new THREE.Float32BufferAttribute(new Float32Array(coords.count*4),4))
-    return new THREE.Mesh(geometry,material)
-  }
-  const s = new Shapes(sport==='bowling')
+  const s = new Shapes()
   if (e.kind === 'flag') {
     s.cylinder([0, .022, 0], .21, .21, .025, dark, 18)
     s.segment([0, .03, 0], [0, 2.05, 0], .028, cream)
@@ -453,11 +438,7 @@ export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) 
   } else {
     const radius = ({ bowling: bowlingLane.ballRadius, tennis: tennisBallRadius, golf: .108, baseball: .136, pingpong: .108, volleyball: .245, badminton: .1, boxing: .1 })[sport]
     const color = ({ bowling: '#325e6c', tennis: tennisColors.lime, golf: '#fffce9', baseball: '#fff5db', volleyball: '#ffcb68', pingpong: '#ffb558', badminton: cream, boxing: red })[sport]
-    s.orb([0, 0, 0], [radius, radius, radius], e.color ?? color, sport==='bowling'?24:16)
-    if (sport === 'bowling') {
-      for (const [x, y] of [[-.024,.037],[.022,.042],[-.006,.002]]) s.orb([x,y,.097],[.014,.014,.010], '#152f35')
-      s.loop([0, 0, 0], radius * .987, .006, '#c2ead0', [1, 1, 1], [.4, .8, 0])
-    }
+    s.orb([0, 0, 0], [radius, radius, radius], e.color ?? color, 16)
     if (sport === 'volleyball' || sport === 'baseball') {
       const seam = sport === 'baseball' ? red : cream
       s.loop([0, 0, 0], radius * .99, radius * .047, seam, [1, 1, 1], [.63, .32, .48])

@@ -11,8 +11,9 @@ import { clamp } from './sportTools'
 
 const text = (es: string, en: string): LocalText => ({ es, en })
 const smooth = (n: number) => {const t=clamp(n,0,1); return t*t*(3-2*t)}
-const { release, foulLine, headPin, halfWidth, deckEnd, maxOffset, maxYaw, guideLength, ballRadius } = bowlingLane
-const avatarStart = foulLine+2.10
+const { release, foulLine, headPin, halfWidth, deckEnd, maxOffset, maxYaw, guideLength, ballRadius, approachStart, pinSpacing, pinRowDepth } = bowlingLane
+const avatarStart = approachStart
+const fadeIn=.30, swapAt=.38, revealAt=.46, resetDuration=.91
 const zero = {x:0,y:0,z:0}
 const pickBowlers=makeOpponentPicker()
 type Pin = { id: string; body: RAPIER.RigidBody }
@@ -45,14 +46,15 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
   let phase: BowlingPhase = 'aim', active = 0, clock = 0, age = 0, accumulator = 0, disposed = false
   let trajectoryClock = 0, deckAge = 0, quiet = 0, contacts = 0, friction = 0, slip = 0, turn = 0
   let lastStep = -1, pinEnergy = 0, peakPinEnergy = 0
+  let resetPrepared=false
   let gutter = false, newRack = true, changeTurn = false, isLastDelivery = false
   let knocked = 0, call: BowlingCall | undefined, phone: MotionPose | undefined
   let fallen = new Set<string>()
   let status = text('Pista preparada', 'Lane ready')
   let event: GameFrame['event']
-  let position = 0, heading = 0, bodyZ = avatarStart, swing = .72, crouch = 0, lean = 0
+  let position = 0, heading = 0, bodyZ:number = avatarStart, swing = .72, crouch = 0, lean = 0
   let launch: NonNullable<BowlingFrame['debug']>['launch'], releaseAt: number | undefined
-  let releaseSwing=0, releaseZ=avatarStart, releaseCrouch=0, releaseLean=0, releaseRate=0
+  let releaseSwing=0, releaseZ:number=avatarStart, releaseCrouch=0, releaseLean=0, releaseRate=0
   let reading:BowlingReading|undefined, baselineAngle=0, baselineSwing=.72
   let poseTime=-Infinity, visualRate=0, trackedArc=0, approachTime=0
   let audit=false, maximumPenetration=0, floorPenetration=0, maximumPinX=0, peakPinSpeed=0
@@ -81,8 +83,8 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     for (let row = 0; row < 4; row++) {
       for (let column = 0; column <= row; column++) {
         const p = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
-          .setTranslation((column - row / 2) * .3048,.001,headPin-row*.264)
-          .setLinearDamping(.50).setAngularDamping(.79).setCcdEnabled(true).setSoftCcdPrediction(.040).setAdditionalSolverIterations(4))
+          .setTranslation((column - row / 2) * pinSpacing,.001,headPin-row*pinRowDepth)
+          .setLinearDamping(.57).setAngularDamping(.88).setCcdEnabled(true).setSoftCcdPrediction(.040).setAdditionalSolverIterations(4))
         const pin={id:'pin'+pins.length,body:p}
         for(const shape of shapes) pinHandles.set(world.createCollider(shape,p).handle,pin)
         pins.push(pin)
@@ -90,7 +92,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     }
   }
 
-  function beginTurn() {
+  function prepareTurn() {
     if (ball) { world.removeRigidBody(ball); ball = undefined }
     if (changeTurn) active = (active + 1) % cards.length
     if (newRack || changeTurn) rack()
@@ -107,7 +109,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
       return false
     })
     fallen = new Set()
-    phaseTo('aim')
+    resetPrepared=true
     turn++
     call = undefined
     phone = undefined
@@ -140,7 +142,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     const motionShot = action.loft!==undefined
     const power = clamp(action.power,0,1), turn = clamp(action.aim,-1,1)
     const rotation = clamp(action.spin,-1,1), loft = clamp(action.loft??0,-1,1)
-    const yaw=aim[active].yaw+turn*(motionShot?.031:.042)
+    const yaw=aim[active].yaw+turn*(motionShot?.036:.050)
     const wasGripping=gripping()
     const hand=wasGripping?handInWorld():undefined
     const startX=hand?.x??aim[active].offset
@@ -392,8 +394,11 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     } else if (phase==='rolling' || phase==='deck') updatePhysics()
     else if (phase==='result' && age>(call==='strike'||call==='turkey'||call==='spare'?1.45:1.04)) {
       if (isLastDelivery) { phaseTo('finished'); emit('win') }
-      else { phaseTo('reset'); sound('machine',.58) }
-    } else if (phase==='reset' && age>.75) beginTurn()
+      else { resetPrepared=false; phaseTo('reset'); sound('machine',.58) }
+    } else if (phase==='reset') {
+      if (!resetPrepared && age>=swapAt) prepareTurn()
+      if (age>=resetDuration) phaseTo('aim')
+    }
   }
 
   function localArm() {return bowlingArm(aim[active].hand,swing,crouch,ready()?phone:undefined)}
@@ -415,8 +420,10 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     drainBowlingSounds:()=>sounds.splice(0),
     frame(diagnostics) {
       audit=!!diagnostics
-      const visiblePins = phase==='reset' && age>.45 ? (newRack||changeTurn ? [] : pins.filter(p=>!fallen.has(p.id))) : pins
-      const entities: Entity[] = visiblePins.map(({id,body}) => {
+      const newScene=phase==='reset'&&resetPrepared
+      const lineupVisible=ready()||newScene
+      const resetFade=phase==='reset'?smooth(age/fadeIn)*(1-smooth((age-revealAt)/(resetDuration-revealAt))):0
+      const entities: Entity[] = pins.map(({id,body}) => {
         const q=body.rotation(), p=body.translation()
         const up = clamp(1-2*(q.x*q.x+q.z*q.z),-1,1)
         return {id,kind:'pin',x:p.x,y:p.y,z:p.z,tilt:Math.acos(up),rotation:q}
@@ -438,20 +445,20 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
         arm:bowlingArm(aim[subject].hand,swing,crouching,ready()?phone:undefined)})
       const pos=ball?.translation()
       const hand=handInWorld()
-      if((pos || ready()) && phase!=='finished') entities.push({id:'ball',kind:'ball',x:pos ? pos.x : hand.x,
+      if((pos || lineupVisible) && phase!=='finished') entities.push({id:'ball',kind:'ball',x:pos ? pos.x : hand.x,
         y:pos?pos.y:hand.y,z:pos?pos.z:hand.z,color:current.color,rotation:ball?.rotation()})
       const card = cards[active], count = card.frames.length, roll = card.frames[count-1].length+1
       return {
-        entities,view:ready()?'approach':phase==='rolling'?'flight':'deck',activePlayer:active,status,event,finished:phase==='finished',winner:phase==='finished'?winner:undefined,
+        entities,view:lineupVisible?'approach':phase==='rolling'?'flight':'deck',activePlayer:active,status,event,finished:phase==='finished',winner:phase==='finished'?winner:undefined,
         scores:players.map((p,i)=>({label:p.name,value:String(score[i]),character:p.character})),
         hint:training?text('Práctica · '+Math.min(practiceThrows[active]+1,5)+'/5','Practice · '+Math.min(practiceThrows[active]+1,5)+'/5'):
           text('Cuadro '+count+'/10 · '+(ready()?'Lanzamiento '+roll:current.name),'Frame '+count+'/10 · '+(ready()?'Ball '+roll:current.name)),
         bowling:{
-          phase,player:players[active].name,cpu:isCpu(),turn,inPlay:!['aim','grip','result','reset','finished'].includes(phase),knocked,call,setter:phase==='reset'?Math.sin(Math.PI*clamp(age/.75,0,1)):0,
+          phase,player:players[active].name,cpu:isCpu(),turn,inPlay:!['aim','grip','result','reset','finished'].includes(phase),knocked,call,resetFade,setter:phase==='reset'&&!newScene?smooth(age/fadeIn):0,
           rollSpeed:(phase==='rolling'||phase==='deck')&&pos&&pos.y>-.36 ? Math.hypot(ball?.linvel().z??0,ball?.linvel().x??0) : 0,
           held:gripping(),rollingContact:friction>0?1:0,rollingSlip:slip,
-          aim:{x:position,yaw:heading,ghost:phase==='aim'||phase==='grip'?1:gripping()?1-smooth(approachTime/.48):0},
-          guide:phase==='aim'||phase==='grip'?{from:{x:aim[active].offset,y:.008,z:release},
+          aim:{x:position,yaw:heading,ghost:phase==='aim'||phase==='grip'||newScene?1:gripping()?1-smooth(approachTime/.48):0},
+          guide:phase==='aim'||phase==='grip'||newScene?{from:{x:aim[active].offset,y:.008,z:release},
             to:{x:aim[active].offset+Math.sin(aim[active].yaw)*guideLength,
               y:.008,z:release-Math.cos(aim[active].yaw)*guideLength}}:undefined,
           players:players.map((p,i)=>({name:p.name,color:p.color,character:p.character,frames:(training ? practicePins[i].map(pins=>[pins]) : cards[i].frames).map((f,index)=>bowlingSymbols(f,index)),

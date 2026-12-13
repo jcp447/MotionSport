@@ -3,26 +3,27 @@ import { bowlingLane, bowlingPinProfile } from '../core/bowling'
 import { clamp } from './sportTools'
 
 export const bowlingStep = 1 / 240
-export const bowlingBallMass = 6.35
-export const bowlingPinMass = 1.68
+export const bowlingBallMass = 6.9
+export const bowlingPinMass = 2.05
 const pinCollisionGroups = 0x0001ffff
 const surfaceCollisionGroups = 0x0004ffff
 export const deadBallCollisionGroups = 0x00020004
-const { ballRadius: radius, release, headPin, halfWidth, deckEnd, pitEnd, pitDepth, gutterDepth, gutterWidth, apronEnd } = bowlingLane
+const { ballRadius: radius, release, headPin, halfWidth, deckEnd, pitEnd, pitDepth, gutterDepth, gutterWidth, dividerWidth, apronEnd, foulLine } = bowlingLane
 const softRestitution = RAPIER.CoefficientCombineRule.Min
 
 export function pinColliders() {
   // Two convex, closed pieces share a neck section. The bulk of the pin's
   // mass is in the maple belly. Rapier derives the tensor from both parts.
-  return [bowlingPinProfile.slice(0,7),bowlingPinProfile.slice(6)].map((rows,index)=>{
+  const collar=bowlingPinProfile.findIndex(([y])=>y===.302)
+  return [bowlingPinProfile.slice(0,collar+1),bowlingPinProfile.slice(collar)].map((rows,index)=>{
     const points=rows.flatMap(([y,r])=>Array.from({length:16},(_,i)=>{
       const angle=i*Math.PI/8
       return [r*Math.cos(angle),y,r*Math.sin(angle)]
     }).flat())
     return RAPIER.ColliderDesc.convexHull(new Float32Array(points))!
-      .setCollisionGroups(pinCollisionGroups).setMass(bowlingPinMass*(index?.08:.92))
-      .setFriction(.37).setRestitution(.085).setRestitutionCombineRule(softRestitution)
-      .setContactSkin(.0055).setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+      .setCollisionGroups(pinCollisionGroups).setMass(bowlingPinMass*(index?.10:.90))
+      .setFriction(.41).setRestitution(.071).setRestitutionCombineRule(softRestitution)
+      .setContactSkin(.0045).setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
       .setContactForceEventThreshold(5)
   })
 }
@@ -34,8 +35,9 @@ export function createLane(world:RAPIER.World) {
       .setRestitution(restitution).setRestitutionCombineRule(softRestitution).setContactSkin(.0035))
   }
   const span=(a:number,b:number)=>({mid:(a+b)*.5,half:(b-a)*.5})
-  const main=span(deckEnd,apronEnd), gutter=span(deckEnd,9.1), pocket=span(pitEnd,deckEnd)
+  const main=span(deckEnd,foulLine), apron=span(foulLine,apronEnd), gutter=main, pocket=span(pitEnd,deckEnd)
   const lane=surface(0,-.30,main.mid,halfWidth,.30,main.half,.32,.045)
+  surface(0,-.30,apron.mid,halfWidth+gutterWidth,.30,apron.half,.32,.045)
   const channels=[-1,1].map(side=>surface(side*(halfWidth+gutterWidth*.5),-gutterDepth-.214,gutter.mid,
     gutterWidth*.5+.002,.214,gutter.half,.35,.035))
   const pit=surface(0,-pitDepth-.095,pocket.mid,halfWidth+gutterWidth+.045,.095,pocket.half+.022,.62,.018)
@@ -44,11 +46,12 @@ export function createLane(world:RAPIER.World) {
   surface(0,-pitDepth-.088,safety.mid,halfWidth+gutterWidth+.11,.060,safety.half,.59,.018)
   // Low rails along each channel are part of the lane divider. At the deck,
   // full-height side panels and the back cushion enclose the collection bay.
+  const halfDivider=dividerWidth*.5
   for(const side of [-1,1]) {
-    const x=side*(halfWidth+gutterWidth+.039)
-    surface(x,-.035,gutter.mid,.039,.159,gutter.half,.48,.025)
+    const x=side*(halfWidth+gutterWidth+halfDivider)
+    surface(x,-.035,gutter.mid,halfDivider,.185,gutter.half,.48,.025)
     const deck=span(pitEnd,headPin+.72)
-    surface(x,.32,deck.mid,.039,.89,deck.half,.59,.012)
+    surface(x,.29,deck.mid,halfDivider,.95,deck.half,.59,.012)
   }
   return {lane,channels,pit,back}
 }

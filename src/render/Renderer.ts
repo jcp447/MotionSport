@@ -1,3 +1,5 @@
+import { BowlingEquipment } from './bowlingEquipment'
+import { bowlingLane } from '../core/bowling'
 import { beachCourt, isPoseSport } from '../core/volleyball'
 import { projectTennisShadow } from './tennisAppearance'
 import { BowlingLaneView } from './bowlingLaneView'
@@ -109,6 +111,8 @@ export class Renderer {
   private trace?: TennisTrace;
   private volleyTrace?: THREE.LineSegments<THREE.BufferGeometry,THREE.LineBasicMaterial>;
   private bowlingView?: BowlingLaneView;
+  private bowlingEquipment?: BowlingEquipment;
+  private bowlingTurn?: number;
   private beachDust?: BeachDust;
   private tennisTile?: THREE.DataTexture;
   private tennisShadows?: TennisShadows;
@@ -183,6 +187,7 @@ export class Renderer {
         this.scene.add(this.tennisShadows);
       }
       if (sport === "bowling") {
+        this.bowlingEquipment=new BowlingEquipment();
         this.bowlingView=new BowlingLaneView(this.material,quality==="low");
         this.tennisShadows=new TennisShadows([.15,1,-.12]);
         this.scene.add(this.bowlingView,this.tennisShadows);
@@ -289,7 +294,9 @@ export class Renderer {
         object =
           entity.kind === "player"
             ? new Athlete(this.sport, entity, this.material)
-            : sportsProp(this.sport, entity, this.material);
+            : this.bowlingEquipment && entity.kind==="pin" ? this.bowlingEquipment.pinMesh()
+              : this.bowlingEquipment && entity.kind==="ball" ? this.bowlingEquipment.ballMesh(entity.color)
+                : sportsProp(this.sport, entity, this.material);
         this.objects.set(objectId, object);
         this.scene.add(object);
       }
@@ -321,11 +328,11 @@ export class Renderer {
         if (e.kind === "ball") {
           if(this.sport==='bowling'&&e.y<.0) continue;
           const height = Math.min(7,e.y);
-          const base=this.sport === "volleyball" ? beachCourt.radius : this.sport==='bowling'?.105:.19;
+          const base=this.sport === "volleyball" ? beachCourt.radius : this.sport==='bowling'?bowlingLane.ballRadius:.19;
           const depth=this.sport === "volleyball" ? beachCourt.radius*.84 : .16;
           shadows.addShadow(e,base+height*.026,depth+height*.021,.61-height*.032);
         }
-        if (this.sport==="bowling" && e.kind==="pin" && e.y>=-.025) shadows.addShadow(this.shadowPoint.set(e.x,.065+e.y,e.z),.105,.075,.33);
+        if (this.sport==="bowling" && e.kind==="pin" && e.y>=-.025) shadows.addShadow(this.shadowPoint.set(e.x,.065+e.y,e.z),.116,.085,.33);
         if (e.kind !== "player") continue;
         shadows.addShadow(this.shadowPoint.set(e.x,.62+(this.sport === "volleyball" ? e.y : 0),e.z),.59,.48,.39);
         if (this.sport !== "tennis") continue;
@@ -379,12 +386,14 @@ export class Renderer {
     view.setScissorTest(split);
     if (!split && this.cameras[1]) this.cameras[1].ready = false;
     this.scene.updateMatrixWorld();
+    const bowlingCut = frame.bowling?.phase==="reset" && this.bowlingTurn!==frame.bowling.turn;
+    this.bowlingTurn=frame.bowling?.turn;
     for (const [index,pane] of panes.entries()) {
       const rig = this.cameras[index] ?? (this.cameras[index] = cameraRig());
       const {camera,target} = rig;
       const aspect = pane.width/pane.height;
       const shot = cameraShot(this.sport,frame,aspect,arenas[this.sport].depth,index === 0 ? this.focus : this.secondary,this.time);
-      const easing = rig.ready ? 1-Math.exp(-(isPoseSport(this.sport) ? 4.7 : 7)*dt) : 1;
+      const easing = rig.ready && !bowlingCut ? 1-Math.exp(-(isPoseSport(this.sport) ? 4.7 : 7)*dt) : 1;
       rig.ready = true;
       camera.position.lerp(this.cameraVector.set(...shot.eye),easing);
       target.lerp(this.cameraVector.set(...shot.target),easing);
@@ -415,11 +424,12 @@ export class Renderer {
     this.canvas.removeEventListener("webglcontextlost", this.lost);
     this.trace?.dispose();
     this.bowlingView?.dispose();
+    this.bowlingEquipment?.dispose();
     this.volleyTrace?.geometry.dispose();
     this.volleyTrace?.material.dispose();
     this.scene.traverse((object) => {
       if (object instanceof Athlete) object.releaseFace();
-      if (object instanceof THREE.Mesh) {
+      if (object instanceof THREE.Mesh && object.name!=="bowling-ball" && object.name!=="bowling-pin") {
         object.geometry.dispose();
         if (object.name === "volleyball-ball") (object.material as THREE.Material).dispose();
       }

@@ -76,6 +76,7 @@ export function Match({
     arena = useRef<HTMLDivElement>(null),
     tennisCalls = useRef<(HTMLDivElement | null)[]>([]),
     tennisFade = useRef<HTMLDivElement>(null),
+    bowlingFade = useRef<HTMLDivElement>(null),
     handler = useRef<(i: number, a: Action) => void>(() => {}),
     pause = useRef(false),
     replaying = useRef(false),
@@ -209,6 +210,7 @@ export function Match({
         const view = state.tennis?.presentation;
         const call = view?.bounceCall ?? state.volleyball?.out;
         const inPlay = view?.inPlay ?? state.volleyball?.inPlay ?? state.bowling?.inPlay;
+        if (bowlingFade.current) bowlingFade.current.style.opacity=String(displayed.bowling?.resetFade??0);
         if (tennisFade.current)
           tennisFade.current.style.opacity = String(replaying.current ? 0 : (view?.resetFade ?? state.volleyball?.fade ?? 0)*.62);
         tennisCalls.current.forEach((marker, index) => {
@@ -324,6 +326,7 @@ export function Match({
           ref={canvas}
           aria-label={t("Escenario deportivo", "Sports arena")}
         />
+        {bowling && <div ref={bowlingFade} className="bowling-reset-fade" aria-hidden="true" data-testid="bowling-reset-fade"/>}
         {advanced && <div ref={tennisFade} className="tennis-reset-fade" aria-hidden="true"/>}
         {frame?.tennis?.presentation && <TennisScoreboard score={frame.tennis.presentation}
           hidden={frame.tennis.presentation.inPlay || replay} lang={lang}
