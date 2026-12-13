@@ -1,14 +1,14 @@
 import type { Appearance } from '../characters/profile'
-import { isPoseSport } from '../core/volleyball'
+import { supportsMotionTracking } from '../motion/sportTracking'
 import type { MotionPose } from '../motion/types'
 import type { Action, AvatarStyle } from '../core/types'
 import { applyRemote, decodeSignal, encodeSignal, gather, candidateSummary, invitationMs, linkError, LinkError, localPeer,
   type NetError, type Signal } from './signal'
 import { PairingTrace, type TraceSink } from './diagnostics'
-import { normalizeProfile, validAction, validPose, Wire } from './wire'
+import { baseballRoleAllowsAction, normalizeProfile, validAction, validPose, Wire } from './wire'
 
 type State = 'idle' | 'negotiating' | 'connecting' | 'connected' | 'recovering' | 'disconnected' | 'closed'
-interface ClientInfo { state: State; poseTracking: boolean; sport: string | null; status: string; bowlingReady?: boolean; rtt: number | null; loss: number; reason: string; fault?: NetError; answer?: string }
+interface ClientInfo { state: State; poseTracking: boolean; sport: string | null; status: string; bowlingReady?: boolean; baseballRole?: 'batter' | 'pitcher'; rtt: number | null; loss: number; reason: string; fault?: NetError; answer?: string }
 const initial: ClientInfo = { state: 'idle', poseTracking: false, sport: null, status: '', rtt: null, loss: 0, reason: '' }
 export class ControllerLink {
   readonly diagnostics = new PairingTrace()
@@ -89,7 +89,8 @@ export class ControllerLink {
               this.nextPoseAt = -Infinity
             }
             this.poseRun = packet.poseVersion === 1 ? packet.poseRun : undefined
-            this.patch({ state: 'connected', sport: packet.sport, status: packet.status, bowlingReady:packet.bowlingReady, reason: '', fault: undefined,
+            this.patch({ state: 'connected', sport: packet.sport, status: packet.status, bowlingReady:packet.bowlingReady,
+              baseballRole: packet.baseballRole, reason: '', fault: undefined,
               answer: undefined, poseTracking: packet.poseVersion === 1 })
           } else if (packet.t === 'volley-contact') {
             const {state,sport,status}=this.snapshot
@@ -141,6 +142,9 @@ export class ControllerLink {
     }
   }
   private send(kind: 'action' | 'motion', action: Action) {
+    if (this.snapshot.sport === 'baseball' && this.snapshot.status === 'playing') {
+      if (!baseballRoleAllowsAction(this.snapshot.baseballRole, action.kind)) return false
+    }
     return this.snapshot.state === 'connected' && validAction(action)
       && !!this.wire?.send({ t: kind, action, seq: ++this.sequence })
   }
@@ -148,7 +152,7 @@ export class ControllerLink {
   sendMotion(action: Action) { return this.send('motion', action) }
   sendPose(pose: MotionPose): boolean {
     const { state, sport, status } = this.snapshot
-    if (state !== 'connected' || !(isPoseSport(sport) || sport==='bowling') || status !== 'playing' || this.poseRun === undefined
+    if (state !== 'connected' || !(supportsMotionTracking(sport) || sport==='bowling') || status !== 'playing' || this.poseRun === undefined
       || !this.profile.calibrated || !validPose(pose)) return false
     const now = performance.now()
     // Keep phase across small timing jitter on approximately 60 Hz devices.

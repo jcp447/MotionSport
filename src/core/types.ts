@@ -1,5 +1,5 @@
 import type { Appearance } from "../characters/profile";
-import type { ArmPose, MotionPose, TennisTelemetry } from "../motion/types";
+import type { ArmPose, MotionPose, Quat, TennisTelemetry, Vec3 } from "../motion/types";
 import type { TennisEvent, TennisExpression } from "./tennisEvents";
 
 import type { BowlingFrame, BowlingSoundEvent } from "./bowling";
@@ -33,6 +33,7 @@ export interface GameConfig {
   mode: Mode;
   doubles: boolean;
   tennisGames?: number;
+  baseballInnings?: 1 | 3 | 5 | 9;
   volleyballPoints?: 5 | 10 | 15 | 21;
   volleyballTogether?: boolean;
   bowlingCpu?: number;
@@ -66,6 +67,7 @@ export interface Entity {
   airborne?: boolean;
   faceKey?: string;
   expression?: TennisExpression;
+  baseballBat?: { position: Vec3; rotation: Quat };
 }
 export interface GameFrame {
   entities: Entity[];
@@ -80,6 +82,39 @@ export interface GameFrame {
   tennis?: TennisTelemetry;
   volleyball?: VolleyballFrame;
   bowling?: BowlingFrame;
+  baseball?: BaseballFrame;
+}
+export interface BaseballFrame {
+  phase: 'ready' | 'pitch' | 'flight' | 'field' | 'throw' | 'tag' | 'dead';
+  pitchType?: 'fastball' | 'curve' | 'screwball' | 'splitter';
+  result?: 'strike' | 'foul' | 'ball' | 'walk' | 'out' | 'doublePlay' | 'single' | 'double' | 'triple' | 'homeRun' | 'grandSlam' | 'sacrifice';
+  scoreboard?: {
+    inning: number;
+    half: 'top' | 'bottom';
+    outs: number;
+    strikes: number;
+    balls: number;
+    bases: [boolean, boolean, boolean];
+  };
+  contact?: {
+    at: Vec3;
+    speed: number;
+    quality: number;
+    launchAngle: number;
+    bearing: number;
+    spin: Vec3;
+    assisted: boolean;
+    relativeSpeed?: number;
+    normalImpulse?: Vec3;
+    tangentialImpulse?: Vec3;
+    outgoing?: Vec3;
+  };
+  diagnostics?: {
+    sensor?: { orientation: Quat; acceleration: Vec3; angularVelocity: Vec3 };
+    bat?: { start: Vec3; end: Vec3; speed: number; sweetSpot: Vec3 };
+    ball?: { position: Vec3; velocity: Vec3; magnus?: Vec3; predictedContact?: Vec3; trajectory?: Vec3[] };
+    lastMiss?: 'not-tracked' | 'stale-pose' | 'not-swinging' | 'out-of-reach' | 'early' | 'late';
+  };
 }
 export interface GameEngine {
   step(dt: number, nowMs?: number): void;
@@ -89,6 +124,7 @@ export interface GameEngine {
   drainCourtEvents?(): TennisEvent[];
   drainBowlingSounds?(): BowlingSoundEvent[];
   drainVolleyballContacts?(): { player: number; pulse: number }[];
+  drainBaseballContacts?(): { player: number; pulse: number }[];
   frame(diagnostics?: boolean): GameFrame;
   dispose?(): void;
 }

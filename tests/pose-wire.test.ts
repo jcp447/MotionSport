@@ -1,12 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import type { MotionPose } from '../src/motion/types'
-import { PoseInbox, readPacket } from '../src/net/wire'
+import { baseballRoleAllowsAction, PoseInbox, readPacket } from '../src/net/wire'
 
 function sample(time = 42, epoch = 0): MotionPose {
   return { q: { x: 0, y: 0, z: 0, w: 1 }, omega: { x: 0, y: 2, z: 0 }, acceleration: { x: -3, y: 0, z: 1 }, hand: 'left', epoch, time }
 }
 
 describe('pose channel', () => {
+  it('only authorizes pitching actions for the pitcher and batting actions for the batter', () => {
+    for (const kind of ['pitch', 'fastball', 'curve', 'screwball', 'splitter']) {
+      expect(baseballRoleAllowsAction('pitcher', kind)).toBe(true)
+      expect(baseballRoleAllowsAction('batter', kind)).toBe(false)
+    }
+    for (const kind of ['swing', 'power', 'bunt']) {
+      expect(baseballRoleAllowsAction('batter', kind)).toBe(true)
+      expect(baseballRoleAllowsAction('pitcher', kind)).toBe(false)
+    }
+    expect(baseballRoleAllowsAction(undefined, 'swing')).toBe(false)
+  })
+
   it('only accepts finite, bounded pose vectors, unit rotations, generations and timestamps', () => {
     const pose = sample()
     const parse = (data: unknown, run: unknown = 1, seq: unknown = 3) =>
@@ -26,6 +38,10 @@ describe('pose channel', () => {
     expect(readPacket(JSON.stringify(hello))).toMatchObject(hello)
     expect(readPacket(JSON.stringify({ ...hello, poseVersion: 1 }))).toMatchObject({ poseVersion: 1 })
     expect(readPacket(JSON.stringify({ t: 'game', sport: 'tennis', status: 'playing' }))).toBeTruthy()
+    expect(readPacket(JSON.stringify({ t: 'game', sport: 'baseball', status: 'playing', baseballRole: 'batter', poseRun: 3 })))
+      .toMatchObject({ baseballRole: 'batter', poseRun: 3 })
+    expect(readPacket(JSON.stringify({ t: 'game', sport: 'tennis', status: 'playing', baseballRole: 'pitcher' }))).toBeNull()
+    expect(readPacket(JSON.stringify({ t: 'game', sport: 'baseball', status: 'playing', baseballRole: 'third-base' }))).toBeNull()
     expect(readPacket(JSON.stringify({ t: 'profile', profile: { ...profile, id: 'foreign', connected: false } }))).toEqual({ t: 'profile', profile })
     for (const avatar of ['man', 'woman']) {
       const updated = { t: 'profile', profile: { ...profile, avatar } }

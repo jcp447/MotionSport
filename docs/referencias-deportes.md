@@ -5,11 +5,14 @@ Se usaron las capturas oficiales, el manual del Wii Sports original y los fragme
 - [Capturas oficiales de Nintendo](https://www.nintendo.com/en-gb/Games/Wii/Wii-Sports-283971.html)
 - [Manual oficial de Nintendo](https://csassets.nintendo.com/noaext/image/private/t_KA_PDF/Wii_Wii_Sports?_a=DATAg1AAZAA0)
 - [Vídeo de demostración con los gestos de golf, bolos, tenis y béisbol](https://www.gameswelt.de/wii/video/gameplay-videos-252620)
+- [Partida completa de Wii Sports con capítulo de béisbol desde 4:05](https://www.youtube.com/watch?v=bstlnXTpbG4&t=245s)
+- [Entrenamiento de bateo y home runs](https://www.youtube.com/watch?v=HPoMNAZ40DA)
+- [Reglas simplificadas, timing del bateo y tipos de lanzamiento](https://strategywiki.org/wiki/Wii_Sports/Baseball)
 
 | Deporte | Vídeo de partida | Adaptación en MotionSport |
 | --- | --- | --- |
 | Tenis | [1:09](https://www.youtube.com/watch?v=z6KKz9U8EIg&t=69s) | Vista elevada que conserva las dos mitades de la pista y se desplaza suavemente con la pelota. El teléfono orienta las cuerdas de forma continua. El saque y las devoluciones dependen del contacto. [Modelo del brazo y la pelota](tenis-por-movimiento.md). |
-| Béisbol | [3:49](https://www.youtube.com/watch?v=z6KKz9U8EIg&t=229s) | Encuadre oblicuo junto al bateador y seguimiento elevado al conectar. Recta, curva y cambio de velocidad diferenciados. La pelota bateada continúa desde el punto de contacto y describe un arco bajo gravedad. |
+| Béisbol | [3:49](https://www.youtube.com/watch?v=z6KKz9U8EIg&t=229s) · [4:05](https://www.youtube.com/watch?v=bstlnXTpbG4&t=245s) | Encuadre oblicuo junto al bateador y seguimiento elevado al conectar. El timing decide la dirección horizontal; el plano del swing influye en la altura. La defensa y las carreras son automáticas en la referencia original. Recta, curvas opuestas y splitter distinguen velocidad y trayectoria. MotionSport usa geometría propia y no incorpora recursos ni código de Nintendo. |
 | Bolos | [13:40](https://www.youtube.com/watch?v=z6KKz9U8EIg&t=820s) | Vista de aproximación con el jugador, seguimiento por la pista y vista del impacto. Postura de sujeción y deslizamiento al soltar. La altura de salida depende de la fuerza y Rapier conserva la rotación y las colisiones. |
 | Golf | [16:56](https://www.youtube.com/watch?v=z6KKz9U8EIg&t=1016s) | Encuadres de preparación, vuelo y putt. El putt fino tiene una curva de potencia propia. Hierba, arena y green cambian la absorción del bote. |
 | Boxeo | [25:57](https://www.youtube.com/watch?v=z6KKz9U8EIg&t=1557s) | Vista corta diagonal que conserva la guardia y los dos luchadores. Cada golpe tiene su tiempo de preparación, la defensa reduce el daño y el impacto desplaza al rival. Se pueden usar giros del móvil para esquivar o cubrirse. |

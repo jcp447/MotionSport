@@ -4,16 +4,22 @@ import type { MotionPose, Vec3 } from '../motion/types'
 import type { TraceSink } from './diagnostics'
 import { recoveryMs, type NetError } from './signal'
 export type Profile = { name: string; color: string; calibrated: boolean; avatar?: AvatarStyle; character?: Appearance }
+export type BaseballRole = 'batter' | 'pitcher'
 export type Packet =
   | { t: 'hello'; key: string; profile: Profile; poseVersion?: 1; volleyFeedback?: 1 }
   | { t: 'profile'; profile: Profile }
-  | { t: 'game'; sport: string | null; status: string; bowlingReady?: boolean; poseVersion?: 1; poseRun?: number }
+  | { t: 'game'; sport: string | null; status: string; bowlingReady?: boolean; baseballRole?: BaseballRole; poseVersion?: 1; poseRun?: number }
   | { t: 'action' | 'motion'; action: Action; seq: number }
   | { t: 'pose'; run: number; seq: number; pose: MotionPose }
   | { t: 'pose-end'; run: number; seq: number }
   | { t: 'volley-contact'; seq: number; pulse: number }
   | { t: 'ping' | 'pong'; seq: number }
   | { t: 'bye'; reason: 'left' | 'kicked' | 'rejected' }
+export function baseballRoleAllowsAction(role: BaseballRole | undefined, kind: string) {
+  if (!role) return false
+  const pitching = ['pitch', 'fastball', 'curve', 'screwball', 'splitter'].includes(kind)
+  return (role === 'pitcher') === pitching
+}
 export function validAction(a: unknown): a is Action {
   if (!a || typeof a !== 'object') return false
   const { kind, power, aim, spin, loft } = a as Action
@@ -92,7 +98,9 @@ export function readPacket(raw: unknown): Packet | null {
           poseVersion: p.poseVersion === 1 ? 1 : undefined, volleyFeedback: p.volleyFeedback === 1 ? 1 : undefined } : null
       case 'profile': return validProfile(p.profile)
         ? { t: 'profile', profile: normalizeProfile(p.profile.name, p.profile.color, p.profile.calibrated, p.profile.avatar, p.profile.character) } : null
-      case 'game': return (p.bowlingReady===undefined || p.sport==='bowling' && typeof p.bowlingReady==='boolean') && (p.sport === null || ['tennis','bowling','golf','boxing','baseball','pingpong','badminton','volleyball'].includes(p.sport))
+      case 'game': return (p.bowlingReady===undefined || p.sport==='bowling' && typeof p.bowlingReady==='boolean')
+        && (p.baseballRole===undefined || p.sport==='baseball' && ['batter','pitcher'].includes(p.baseballRole))
+        && (p.sport === null || ['tennis','bowling','golf','boxing','baseball','pingpong','badminton','volleyball'].includes(p.sport))
         && typeof p.status === 'string' && p.status.length <= 120 && (p.poseRun === undefined || counter(p.poseRun)) ? p : null
       case 'pose': return counter(p.run) && counter(p.seq) && validPose(p.pose) ? p : null
       case 'pose-end': return counter(p.run) && counter(p.seq) ? p : null

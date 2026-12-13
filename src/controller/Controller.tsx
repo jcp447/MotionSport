@@ -1,4 +1,4 @@
-import { isPoseSport } from '../core/volleyball'
+import { supportsMotionTracking } from '../motion/sportTracking'
 import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode } from 'react'
 import { Activity, ArrowLeft, ArrowUpRight, BatteryLow, Check, ChevronDown, CircleHelp, Crosshair, Gamepad2, Hand, Link2, Radio, RefreshCcw, ScanLine, SlidersHorizontal, Smartphone, UserRound, Wifi, Zap } from 'lucide-react'
 import type { Action, Lang, SportId } from '../core/types'
@@ -148,9 +148,15 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
     if (prefs.vibration && sport!=='volleyball') navigator.vibrate?.(sent ? 22 : 10)
   }
   const bowlingTurn = !inGame || state.bowlingReady!==false && state.status==='playing'
-  const continuous = (isPoseSport(sport) || sport==='bowling') && (!inGame || state.poseTracking)
+  const baseballTurn = !inGame || sport !== 'baseball' || state.baseballRole !== undefined
+  const baseballCanAct = (kind: string) => {
+    if (!inGame || sport !== 'baseball') return true
+    const pitching = ['pitch', 'fastball', 'curve', 'screwball', 'splitter'].includes(kind)
+    return state.baseballRole === 'pitcher' ? pitching : state.baseballRole === 'batter' ? !pitching : false
+  }
+  const continuous = (supportsMotionTracking(sport) || sport==='bowling') && (!inGame || state.poseTracking)
   const motion = useGestures(sport, prefs.hand, prefs.sensitivity, effectiveOverride, action => {
-    if (sport !== 'bowling' && !isPoseSport(sport)) perform(action)
+    if (sport !== 'bowling' && !supportsMotionTracking(sport)) perform(action)
   }, {
     enabled: continuous,
     onPose: sample => { if (!pairing && inGame) link.sendPose(sample) },
@@ -364,6 +370,11 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         {sport === 'boxing' && motion.active && <p>{t('Gira el móvil hacia un lado para esquivar. Inclínalo hacia ti para cubrirte. Usa gestos cortos para golpear.', 'Turn the phone to one side to dodge. Tilt it toward you to guard. Use short gestures to punch.')}</p>}
         {sport === 'bowling' && <BowlingAim lang={lang} disabled={!inGame||!bowlingTurn||holding} onAdjust={action=>{ if(inGame) link.sendAction(action) }}/>}
         {sport === 'bowling' && !bowlingTurn && <p role="status">{t('Espera a tu turno en la pista.', 'Wait for your turn on the lane.')}</p>}
+        {sport === 'baseball' && inGame && !baseballTurn && <p role="status">{t('Espera a que te asignen el rol de bateador o lanzador.', 'Wait for your batter or pitcher role.')}</p>}
+        {sport === 'baseball' && inGame && baseballTurn && <p role="status">
+          {state.baseballRole === 'batter' ? t('Bateador · sigue el lanzamiento.', 'Batter · track the pitch.')
+            : t('Lanzador · prepara y suelta el lanzamiento.', 'Pitcher · wind up and release the pitch.')}
+        </p>}
         {sport === 'bowling' && motion.active && <div className="ctrl-bowling">
           {gripButton(false)}
           <p>{t('Mantén pulsado, balancea el móvil suavemente y suelta solo el botón. El giro de muñeca da efecto a la bola.', 'Hold the button, swing the phone gently and release only the button. A wrist turn adds spin.')}</p>
@@ -384,7 +395,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
             <p>{t('Antes del bote, acorta el gesto para volear. Amortigua con la cara abierta para una dejada. Para rematar una pelota alta, mueve la raqueta hacia delante y abajo.', 'Before the bounce, use a short stroke to volley. Cushion with an open face for a drop shot. To smash a high ball, swing forward and down.')}</p>
           </details>
         </div>}
-        {!tracked && <div className="ctrl-actions">{sportActions[sport].filter(kind=>!volleyballPlaying || kind!=='spike').map((kind, i) => <button key={kind} className={i === 0 ? 'primary-action' : ''} type="button" disabled={sport==='bowling'&&!bowlingTurn} onClick={() => sendTouch(kind)}>{i === 0 && <Zap size={18}/>} {actionName(kind, lang)}</button>)}</div>}
+        {!tracked && <div className="ctrl-actions">{sportActions[sport].filter(kind=>!volleyballPlaying || kind!=='spike').map((kind, i) => <button key={kind} className={i === 0 ? 'primary-action' : ''} type="button" disabled={sport==='bowling'&&!bowlingTurn || sport==='baseball'&&!baseballCanAct(kind)} onClick={() => sendTouch(kind)}>{i === 0 && <Zap size={18}/>} {actionName(kind, lang)}</button>)}</div>}
         <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), ...(['toss','jump'].includes(last.action.kind) ? [] : [Math.round(last.action.power * 100) + '%']), last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : tracked && sport!=='bowling' ? sport === 'volleyball' ? t('Las manos siguen la orientación del móvil.', 'The hands follow phone orientation.') : t('La raqueta sigue la orientación del móvil al calibrarse.', 'The racket follows phone orientation after calibration.') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
         {!tracked && <Panel icon={<SlidersHorizontal/>} title={t('Ajustes de golpe', 'Shot controls')}>
           <Range label={t('Potencia táctil', 'Touch power')} value={power} min={.1} max={1} show={Math.round(power * 100) + '%'} change={setPower}/>

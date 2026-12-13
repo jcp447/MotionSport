@@ -1,10 +1,10 @@
-import { isPoseSport } from '../core/volleyball'
+import { supportsMotionTracking } from '../motion/sportTracking'
 import type { MotionPose } from '../motion/types'
 import type { Action } from '../core/types'
 import { applyRemote, connectionMs, decodeSignal, encodeSignal, gather, candidateSummary, invitationMs, linkError, LinkError,
   localPeer, randomId, type NetError } from './signal'
 import { PairingTrace } from './diagnostics'
-import { Wire, PoseInbox, type Packet, type Profile } from './wire'
+import { baseballRoleAllowsAction, Wire, PoseInbox, type Packet, type Profile } from './wire'
 
 export interface PeerInfo extends Profile { id: string; connected: boolean; recovering?: boolean; rtt: number | null; loss: number }
 type Seat = {
@@ -31,6 +31,7 @@ export class HostRoom {
   private volleySequence = 0
   private snapshot: PeerInfo[] = []
   private bowlingPlayer?: string
+  private baseballRoles = new Map<string, 'batter' | 'pitcher'>()
   private game: Extract<Packet, { t: 'game' }> = { t: 'game', sport: null, status: '' }
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }
   getSnapshot = () => this.snapshot
@@ -45,6 +46,13 @@ export class HostRoom {
       seat.wire?.send({t:'volley-contact',seq:++this.volleySequence,pulse})
   }
 
+  sendBaseballContact(id: string, pulse: number) {
+    const seat=this.seats.get(id)
+    if (this.game.sport==='baseball' && this.game.status==='playing' && this.participants.has(id) &&
+      seat?.info.connected && seat.supportsVolleyFeedback)
+      seat.wire?.send({t:'volley-contact',seq:++this.volleySequence,pulse})
+  }
+
   private clearTracking(seat: Seat) {
     if (seat.tracking?.inbox.active) this.poses.forEach(fn => fn(seat.info.id, null))
     seat.tracking = undefined
@@ -52,10 +60,12 @@ export class HostRoom {
 
   private syncGame(seat: Seat) {
     const canTrack = seat.supportsPose && seat.info.calibrated && seat.info.connected
-      && (isPoseSport(this.game.sport) || this.game.sport==='bowling') && this.game.status === 'playing' && this.participants.has(seat.info.id)
+      && (supportsMotionTracking(this.game.sport) || this.game.sport==='bowling') && this.game.status === 'playing' && this.participants.has(seat.info.id)
+      && (this.game.sport !== 'baseball' || this.baseballRoles.has(seat.info.id))
     if (canTrack) seat.tracking ??= { run: ++this.nextRun, inbox: new PoseInbox() }
     else this.clearTracking(seat)
-    seat.wire?.send({ ...this.game, bowlingReady: this.game.sport==='bowling' ? this.bowlingPlayer===seat.info.id : undefined, poseVersion: seat.supportsPose ? 1 : undefined, poseRun: seat.tracking?.run })
+    seat.wire?.send({ ...this.game, bowlingReady: this.game.sport==='bowling' ? this.bowlingPlayer===seat.info.id : undefined,
+      baseballRole: this.baseballRoles.get(seat.info.id), poseVersion: seat.supportsPose ? 1 : undefined, poseRun: seat.tracking?.run })
   }
 
   private publish() {
@@ -120,7 +130,13 @@ export class HostRoom {
           if (calibrationChanged) this.syncGame(seat)
           this.publish()
         }
-        else if (packet.t === 'action' && seat.info.connected) this.actions.forEach(fn => fn(id, packet.action))
+        else if (packet.t === 'action' && seat.info.connected) {
+          if (this.game.sport === 'baseball' && this.game.status === 'playing') {
+            const role = this.baseballRoles.get(id)
+            if (!baseballRoleAllowsAction(role, packet.action.kind)) return
+          }
+          this.actions.forEach(fn => fn(id, packet.action))
+        }
         else if (packet.t === 'motion' && seat.info.connected) this.motions.forEach(fn => fn(id, packet.action))
         else if (packet.t === 'bye') wire.end()
         else if (packet.t !== 'action' && packet.t !== 'motion') wire.end()
@@ -206,7 +222,16 @@ export class HostRoom {
     this.bowlingPlayer=id
     if (this.game.sport==='bowling') this.seats.forEach(seat=>this.syncGame(seat))
   }
+  setBaseballRoles(batterId?: string, pitcherId?: string) {
+    const roles = new Map<string, 'batter' | 'pitcher'>()
+    if (batterId && this.participants.has(batterId)) roles.set(batterId, 'batter')
+    if (pitcherId && this.participants.has(pitcherId) && pitcherId !== batterId) roles.set(pitcherId, 'pitcher')
+    if (roles.size === this.baseballRoles.size && [...roles].every(([id, role]) => this.baseballRoles.get(id) === role)) return
+    this.baseballRoles = roles
+    if (this.game.sport === 'baseball') this.seats.forEach(seat => this.syncGame(seat))
+  }
   setGame(sport: string | null, status = '', playerIds?: readonly string[]) {
+    if (sport !== 'baseball' || status !== 'playing') this.baseballRoles.clear()
     if (sport!=='bowling' || this.game.sport!==sport) this.bowlingPlayer=undefined
     if (playerIds) this.participants = new Set(playerIds)
     else if (sport !== this.game.sport) this.participants = new Set(this.seats.keys())

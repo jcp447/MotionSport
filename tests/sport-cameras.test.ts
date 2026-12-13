@@ -1,6 +1,7 @@
-import { PerspectiveCamera, Vector3 } from 'three'
+import { PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import type { GameConfig, GameEngine, SportId } from '../src/core/types'
+import type { MotionPose } from '../src/motion/types'
 import { createGame as golf } from '../src/games/golf'
 import { createGame as baseball } from '../src/games/baseball'
 import { createGame as boxing } from '../src/games/boxing'
@@ -14,6 +15,17 @@ const config: GameConfig = {
 const ball = (game: GameEngine) => game.frame().entities.find(entity => entity.id === 'ball')!
 const step = (game: GameEngine, n: number) => { for (let i=0; i<n; i++) game.step(1/120) }
 const hit = {kind:'swing',power:.8,aim:0,spin:0}
+const dt = 1 / 120
+
+function trackedPose(time: number, angle: number, omega = 0): MotionPose {
+  const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), angle)
+  return {
+    q: { x: q.x, y: q.y, z: q.z, w: q.w },
+    omega: { x: 0, y: omega, z: 0 },
+    acceleration: { x: 0, y: 0, z: 0 },
+    time, epoch: 1, hand: 'right',
+  }
+}
 
 describe('sport mechanics and camera phases', () => {
   it('switches golf between address, ball flight and the putting view', () => {
@@ -31,13 +43,34 @@ describe('sport mechanics and camera phases', () => {
   })
   it('follows a pitched and batted ball without teleporting at contact',()=>{
     const game=baseball({...config,sport:'baseball'})
+    let now = 0
+    const post = (angle: number, omega = 0) => {
+      now += dt * 1000
+      game.track?.(0, trackedPose(now, angle, omega), now)
+      game.step(dt, now)
+    }
+    post(-.45)
+    post(.12)
+    post(.62)
     game.act(1,{...hit,kind:'fastball'})
-    step(game,102)
-    const pre=ball(game)
-    expect(game.frame().view).toBe('bat')
-    game.act(0,hit)
+    game.act(1,{...hit,kind:'pitch'})
+    let contacted = false
+    let pre = ball(game)
+    for (let frame = 0; frame < 180 && !contacted; frame++) {
+      const state = game.frame()
+      const pitchBall = ball(game)
+      const progress = (pitchBall.z + 2.5) / 8.5
+      const phase = Math.max(0, Math.min(1, (progress - .81) / .15))
+      const arc = .9
+      const angle = -.45 + arc * phase
+      pre = { ...pitchBall }
+      post(angle, phase > 0 && phase < 1 ? arc / (.15 * 1.4) : 0)
+      contacted = game.frame().baseball?.phase === 'flight' && !!game.frame().baseball?.contact
+      if (!contacted && state.baseball?.phase !== 'pitch') break
+    }
+    expect(contacted).toBe(true)
     expect(game.frame().view).toBe('field')
-    expect(ball(game)).toEqual(pre)
+    expect(Math.abs(ball(game).z - pre.z)).toBeLessThan(.2)
     step(game,22)
     expect(ball(game).z).toBeLessThan(pre.z)
     expect(ball(game).y).toBeGreaterThan(pre.y)

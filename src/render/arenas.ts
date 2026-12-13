@@ -15,7 +15,7 @@ export const arenas = {
   bowling: { width: bowlingLane.halfWidth, depth: 10, sky: '#3a565a', court: '#d8ab73', under: '#395e60', net: 0 },
   golf: { width: 6, depth: 12, sky: '#c9ebe1', court: '#79af6e', under: '#94bc7c', net: 0 },
   boxing: { width: 3.2, depth: 3.2, sky: '#d8e6d9', court: '#669b9c', under: '#ccab82', net: 0 },
-  baseball: { width: 7, depth: 9, sky: '#cde9df', court: '#79bb93', under: '#80b791', net: 0 },
+  baseball: { width: 12, depth: 20, sky: '#cde9df', court: '#79bb93', under: '#80b791', net: 0 },
 } as const
 
 const white = '#fffae2'
@@ -396,7 +396,10 @@ function golf(s: Shapes) {
   for (const x of [-1, 1]) s.orb([x * .71, .1, 8.1], [.12, .1, .12], '#eee6c7')
 }
 
-function baseball(s: Shapes) {
+function baseball(s: Shapes, crowd: Shapes) {
+  s.box([0, -.055, -6], [48, .11, 44], '#70a96f')
+  for (let i = 0; i < 7; i++)
+    s.box([0, .003, -3 - i * 3.1], [26, .006, 1.48], i % 2 ? '#7db579' : '#75af71')
   s.orb([0, -.018, 1.72], [5.47, .04, 5.4], '#d5a071', 40)
   s.loop([0, .026, 1.85], 5.05, .035, '#c99564', [1, 1, 1], [-Math.PI / 2, 0, 0])
   const basePoints = [[0, 6], [4, 2], [0, -2], [-4, 2]]
@@ -409,16 +412,43 @@ function baseball(s: Shapes) {
   for (const side of [-1, 1]) stripe(s, side * 4, 2, side * 12, -6, white, .018, .065)
   s.orb([0, .032, -2.55], [1.1, .14, .85], '#c39471')
   s.box([0, .172, -2.6], [.42, .022, .13], white)
-  for (let i = -5; i <= 5; i++) {
-    const x = i * 2.37
-    clubBoard(s, x, -14 + .022 * x * x, 2.43)
+  for (let x = -12; x < 12; x += .75) {
+    const next = x + .75
+    const z = -11 - .03 * x * x, nextZ = -11 - .03 * next * next
+    const dx = next - x, dz = nextZ - z
+    const angle = Math.atan2(-dz, dx)
+    const centerX = (x + next) / 2, centerZ = (z + nextZ) / 2
+    s.box([centerX, .88, centerZ], [Math.hypot(dx, dz) + .025, 1.76, .13], '#476e56', angle)
+    s.box([centerX, 1.80, centerZ], [Math.hypot(dx, dz) + .06, .12, .20], '#e0dfbb', angle)
+  }
+  for (const x of [-12, 12]) {
+    const z = -11 - .03 * x * x
+    s.cylinder([x, 1.8, z], .055, .075, 3.6, '#f2f0d4', 9)
+  }
+  const random = seeded(22407)
+  const shirts = ['#d3f765', '#fd957c', '#78ccc1', '#eaae6b', '#aabbd7']
+  const skin = ['#d39b70', '#a16b4e', '#e6b897', '#895c46']
+  for (let row = 0; row < 5; row++) {
+    const z = -15.8 - row * .88, y = 1.05 + row * .52
+    s.box([0, y / 2, z], [34, y, .82], row % 2 ? '#829887' : '#718879')
+    s.box([0, y + .04, z + .18], [34, .08, .68], '#d2d7a4')
+    for (let col = 0; col < 64; col++) {
+      if (random() < .12) continue
+      const x = -16.4 + col * .52 + (random() - .5) * .1
+      const height = .50 + random() * .22
+      const shirt = shirts[Math.floor(random() * shirts.length)]
+      crowd.finish = 'fabric'
+      crowd.box([x, y + height * .38, z - .12], [.32, height * .7, .23], shirt)
+      crowd.finish = 'skin'
+      crowd.orb([x, y + height * .86, z - .13], [.13, .14, .13], skin[Math.floor(random() * skin.length)], 8)
+    }
   }
 }
 
 export function buildArena(sport: SportId) {
   const stadium = sport === 'tennis' || sport === 'volleyball'
-  const scenery = new Shapes(stadium || sport === 'bowling')
-  const crowd = new Shapes(stadium || sport === 'bowling')
+  const scenery = new Shapes(stadium || sport === 'bowling' || sport === 'baseball')
+  const crowd = new Shapes(stadium || sport === 'bowling' || sport === 'baseball')
   const shadowTrees: Vec3[] = []
   const courtNet = stadium ? new Shapes(true) : undefined
   if (courtNet) (sport === 'volleyball' ? beachNet : tennisNet)(courtNet)
@@ -439,7 +469,7 @@ export function buildArena(sport: SportId) {
     switch (sport) {
       case 'boxing': boxing(scenery); break
       case 'golf': golf(scenery); break
-      case 'baseball': baseball(scenery); break
+      case 'baseball': baseball(scenery, crowd); break
       default: court(scenery,sport)
     }
     if (sport !== 'golf') {

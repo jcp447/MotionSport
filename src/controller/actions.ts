@@ -9,7 +9,7 @@ export const sportActions: Record<SportId, string[]> = {
   bowling: ['roll'],
   golf: ['swing', 'club', 'drive', 'iron', 'putt'],
   boxing: ['jab', 'hook', 'uppercut', 'block', 'dodge'],
-  baseball: ['swing', 'pitch', 'bunt', 'power', 'fastball', 'curve', 'changeup'],
+  baseball: ['swing', 'pitch', 'bunt', 'power', 'fastball', 'curve', 'screwball', 'splitter'],
   pingpong: ['serve', 'forehand', 'backhand', 'topspin', 'backspin'],
   badminton: ['serve', 'clear', 'drop', 'smash'],
   volleyball: ['serve','receive','set','spike','tip','underhand','overhand','float']
@@ -21,6 +21,7 @@ const labels: Record<string, [string, string]> = {
   iron: ['Hierro', 'Iron'], putt: ['Putt', 'Putt'], jab: ['Directo', 'Jab'], hook: ['Gancho', 'Hook'], uppercut: ['Uppercut', 'Uppercut'],
   block: ['Bloquear', 'Block'], dodge: ['Esquivar', 'Dodge'], pitch: ['Lanzar', 'Pitch'], bunt: ['Toque', 'Bunt'], power: ['Bateo fuerte', 'Power hit'],
   fastball: ['Recta', 'Fastball'], curve: ['Curva', 'Curveball'], changeup: ['Cambio', 'Changeup'],
+  screwball: ['Curva inversa', 'Screwball'], splitter: ['Splitter', 'Splitter'],
   topspin: ['Liftado', 'Topspin'], backspin: ['Cortado', 'Backspin'], clear: ['Despejar', 'Clear'], drop: ['Dejada', 'Drop shot'],
   smash: ['Remate', 'Smash'], receive: ['Recibir', 'Receive'], set: ['Colocar', 'Set'], spike: ['Rematar', 'Spike'],
   tip: ['Finta','Tip'], underhand: ['Saque de abajo','Underhand serve'], overhand: ['Saque por arriba','Overhand serve'],

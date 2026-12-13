@@ -9,8 +9,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Gauge, Pause, Play, RotateCcw, Trophy } from "lucide-react";
 import { getSport, names, tr } from "../core/catalog";
 import { loadGame } from "../core/loadGame";
-import { playTone } from "../core/audio";
-import type { Action, GameConfig, GameFrame, Lang } from "../core/types";
+import { playBaseballCue, playBaseballHit, playTone, speakBaseball } from "../core/audio";
+import type { Action, BaseballFrame, GameConfig, GameFrame, Lang } from "../core/types";
 import type { HostRoom } from "../net/host";
 import { Modal } from "./Modal";
 import { tennisResultWon } from "../games/tennisScore";
@@ -70,6 +70,7 @@ export function Match({
   const [power, setPower] = useState(0.67),
     [aim, setAim] = useState(0),
     [spin, setSpin] = useState(0),
+    [loft, setLoft] = useState(0),
     [repeat, setRepeat] = useState(0),
     [replay, setReplay] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -138,6 +139,9 @@ export function Match({
         logAt = 0,
         replayIndex = 0,
         replayTime = 0;
+      let lastBaseballContact: BaseballFrame['contact'];
+      let lastBaseballResult: string | undefined;
+      let lastBaseballPhase: BaseballFrame['phase'] | undefined;
       let shownInPlay: boolean | undefined;
 
       const history: GameFrame[] = [];
@@ -161,6 +165,7 @@ export function Match({
       });
       const read = () => engine.frame(diagnostics.current);
       setFrame(read());
+      lastBaseballContact = read().baseball?.contact;
       function tick(now: number) {
         const wallDt = (now - previous) / 1000;
         const dt = Math.min(0.05, wallDt);
@@ -168,15 +173,49 @@ export function Match({
         if (!pause.current && !done) {
           // A slow draw should not put the ball on a different clock from the
           // racket. Tennis catches up in fixed substeps after a missed frame.
-          const gameDt = advanced || bowling ? Math.min(wallDt, 0.125) : dt;
+          const gameDt = advanced || bowling || config.sport === "baseball" ? Math.min(wallDt, 0.125) : dt;
           engine.step(gameDt, now);
           for (const contact of engine.drainVolleyballContacts?.() ?? []) {
             const player = config.players[contact.player];
             if (player) room.sendVolleyballContact(player.id, contact.pulse);
           }
+          for (const contact of engine.drainBaseballContacts?.() ?? []) {
+            const player = config.players[contact.player];
+            if (player) room.sendBaseballContact(player.id, contact.pulse);
+          }
           elapsed += gameDt;
         }
         const state = read();
+        if (state.baseball?.scoreboard && !state.finished) {
+          const batterIndex = state.baseball.scoreboard.half === "top" ? 0 : 1;
+          const pitcherIndex = 1 - batterIndex;
+          const batting = state.baseball.phase === "ready" || state.baseball.phase === "pitch";
+          const pitching = state.baseball.phase === "ready";
+          room.setBaseballRoles(
+            batting ? config.players[batterIndex]?.id : undefined,
+            pitching ? config.players[pitcherIndex]?.id : undefined,
+          );
+        } else room.setBaseballRoles();
+        const baseballContact = state.baseball?.contact;
+        if (baseballContact && baseballContact !== lastBaseballContact)
+          playBaseballHit(baseballContact.speed, baseballContact.quality);
+        lastBaseballContact = baseballContact;
+        if (state.baseball?.phase === "pitch" && lastBaseballPhase !== "pitch")
+          playBaseballCue("pitch");
+        if (state.baseball?.result && state.baseball.result !== lastBaseballResult) {
+          if (state.baseball.result === "homeRun" || state.baseball.result === "grandSlam") {
+            playBaseballCue("homeRun");
+            speakBaseball(state.baseball.result === "grandSlam" ? "GRAND SLAM!" : "HOME RUN!");
+          } else if (state.baseball.result === "strike" || state.baseball.result === "out" || state.baseball.result === "doublePlay") {
+            playBaseballCue(state.baseball.result === "strike" ? "strike" : "out");
+            speakBaseball(state.baseball.result === "strike" ? "STRIKE!" :
+              state.baseball.result === "doublePlay" ? "DOUBLE PLAY!" : "OUT!");
+          } else if (state.baseball.result === "ball") playBaseballCue("ball");
+          else if (["single", "double", "triple", "sacrifice"].includes(state.baseball.result))
+            playBaseballCue("score");
+        }
+        lastBaseballResult = state.baseball?.result;
+        lastBaseballPhase = state.baseball?.phase;
         if (state.bowling) {
           const preparing=state.bowling.held;
           if (preparing && pause.current) engine.act(state.activePlayer,{kind:'bowl-cancel',power:0,aim:0,spin:0});
@@ -235,11 +274,13 @@ export function Match({
             if (state.event.kind==="win" && state.winner!==undefined)
               bowlingAudio.announce(state.winner===focus?"win":"lose");
             else if (state.bowling?.call) bowlingAudio.announce(state.bowling.call);
-          } else if (!audio) playTone(state.event.kind);
+          } else if (!audio && config.sport !== "baseball") playTone(state.event.kind);
         }
         if (state.finished && !done) {
           done = true;
           setFrame(state);
+          if (config.sport === "baseball")
+            speakBaseball(state.winner === focus ? "YOU WIN." : "YOU LOSE.");
           finishRef.current(state, elapsed);
           room.setGame(null, "result");
         }
@@ -292,6 +333,16 @@ export function Match({
       <span>{frame.scores.slice(0,2).map(s=>s.value.split(" · ")[0]).join(" – ")}</span>
     </div>
   );
+  const canUseAction = (kind: string) => {
+    if (bowling) return frame?.activePlayer === local && frame.bowling?.phase === "aim";
+    if (config.sport !== "baseball" || !frame?.baseball?.scoreboard) return true;
+    const batterIndex = frame.baseball.scoreboard.half === "top" ? 0 : 1;
+    const isBatter = local === batterIndex;
+    const isPitchAction = ["pitch", "fastball", "curve", "screwball", "splitter"].includes(kind);
+    if (frame.baseball.phase === "ready") return !isBatter && isPitchAction;
+    if (frame.baseball.phase === "pitch") return isBatter && !isPitchAction;
+    return false;
+  };
   return (
     <main className="game-shell">
       <div className="game-header">
@@ -333,6 +384,44 @@ export function Match({
           training={config.mode === "training" ? frame.scores[2]?.value : undefined}/>}
         {frame?.bowling && !replay && <BowlingScoreboard data={frame.bowling} active={frame.activePlayer} lang={lang}/>}
         {frame?.volleyball && <VolleyballScoreboard frame={frame} lang={lang} hidden={frame.volleyball.inPlay||replay}/>}
+        {frame?.baseball?.scoreboard && !replay && (
+          <div className="baseball-scoreboard" aria-label={t("Marcador de béisbol", "Baseball scoreboard")}>
+            <div className="baseball-scoreline">
+              {frame.scores.map((score, index) => (
+                <span key={index}><AvatarPortrait character={score.character} name={score.label}/>
+                  <b>{score.label}</b><strong>{score.value}</strong></span>
+              ))}
+            </div>
+            <div className="baseball-count">
+              {t("Entrada", "Inning")} {frame.baseball.scoreboard.inning}
+              {frame.baseball.scoreboard.half === "top" ? " ↑" : " ↓"}
+              <span>B {frame.baseball.scoreboard.balls}</span>
+              <span>S {frame.baseball.scoreboard.strikes}</span>
+              <span>O {frame.baseball.scoreboard.outs}</span>
+            </div>
+            <div className="baseball-bases" aria-label={t("Corredores en bases", "Runners on base")}>
+              {[2, 1, 0].map((index) => (
+                <span key={index} data-occupied={frame.baseball!.scoreboard!.bases[index] ? "true" : "false"}
+                  aria-label={t(`Base ${index + 1} ${frame.baseball!.scoreboard!.bases[index] ? "ocupada" : "vacía"}`,
+                    `Base ${index + 1} ${frame.baseball!.scoreboard!.bases[index] ? "occupied" : "empty"}`)}>
+                  {index + 1}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        {frame?.baseball?.result && frame.baseball.phase === "dead" && (
+          <div className={`baseball-callout ${frame.baseball.result === "grandSlam" ? "grand-slam" : ""}`}
+            data-result={frame.baseball.result} role="status" aria-live="polite">
+            {({
+              strike: t("STRIKE", "STRIKE"), foul: t("FOUL", "FOUL"), ball: t("BALL", "BALL"),
+              walk: t("WALK", "WALK"), out: t("OUT", "OUT"), doublePlay: t("DOUBLE PLAY!", "DOUBLE PLAY!"),
+              sacrifice: t("SACRIFICE!", "SACRIFICE!"), single: t("SINGLE", "SINGLE"),
+              double: t("DOUBLE", "DOUBLE"), triple: t("TRIPLE", "TRIPLE"),
+              homeRun: t("HOME RUN!", "HOME RUN!"), grandSlam: t("GRAND SLAM!", "GRAND SLAM!"),
+            })[frame.baseball.result]}
+          </div>
+        )}
         {splitCourt && <div className="tennis-split-hud">
           {panels.map((player,index) => (
             <section key={index} className="tennis-pane" aria-label={t("Vista de ", "View for ")+player.name}>
@@ -343,7 +432,7 @@ export function Match({
           ))}
         </div>}
         {advanced && !splitCourt && bounceMarker(0)}
-        {frame && !frame.tennis?.presentation && !frame.volleyball && !frame.bowling && (
+        {frame && !frame.tennis?.presentation && !frame.volleyball && !frame.bowling && !frame.baseball && (
           <div className="game-scores">
             {frame.scores.map((s, i) => (
               <div key={i}>
@@ -385,6 +474,27 @@ export function Match({
       {details && !replay && frame?.bowling && <BowlingDiagnostics data={frame.bowling} lang={lang}/>}
       {details && !replay && frame?.volleyball && <VolleyballDiagnostics data={frame.volleyball} entities={frame.entities} lang={lang}/>}
       {details && !replay && frame?.tennis && <TennisDiagnostics data={frame.tennis} peers={room.getSnapshot()} players={config.players} lang={lang}/>}
+      {details && !replay && frame?.baseball?.diagnostics && (
+        <div className="game-diagnostics" aria-label={t("Diagnóstico de béisbol", "Baseball diagnostics")}>
+          <strong>{t("Bateo", "Batting")}</strong>
+          <span>
+            {frame.baseball.diagnostics.sensor
+              ? `ω ${Math.hypot(frame.baseball.diagnostics.sensor.angularVelocity.x, frame.baseball.diagnostics.sensor.angularVelocity.y, frame.baseball.diagnostics.sensor.angularVelocity.z).toFixed(1)} rad/s · a ${Math.hypot(frame.baseball.diagnostics.sensor.acceleration.x, frame.baseball.diagnostics.sensor.acceleration.y, frame.baseball.diagnostics.sensor.acceleration.z).toFixed(1)} m/s²`
+              : t("Sin lectura reciente del mando", "No recent controller sample")}
+          </span>
+          {frame.baseball.diagnostics.bat && (
+            <span>
+              {t("Bate", "Bat")} {frame.baseball.diagnostics.bat.speed.toFixed(1)} m/s · {t("sweet spot", "sweet spot")} {frame.baseball.diagnostics.bat.sweetSpot.x.toFixed(2)}, {frame.baseball.diagnostics.bat.sweetSpot.y.toFixed(2)}, {frame.baseball.diagnostics.bat.sweetSpot.z.toFixed(2)}
+            </span>
+          )}
+          {frame.baseball.contact && (
+            <span>
+              {t("Contacto", "Contact")} {frame.baseball.contact.speed.toFixed(1)} m/s · {t("calidad", "quality")} {Math.round(frame.baseball.contact.quality * 100)}% · {t("dirección", "bearing")} {frame.baseball.contact.bearing.toFixed(2)}
+            </span>
+          )}
+          <span>{t("Último fallo", "Last miss")}: {frame.baseball.diagnostics.lastMiss ?? t("ninguno", "none")}</span>
+        </div>
+      )}
       {bowling && frame && !frame.finished && (
         <p className="bowl-turn">
           <strong>{t("Turno de ", "Up next: ")}{frame.bowling?.player}</strong>
@@ -422,14 +532,20 @@ export function Match({
               </label>
             ))}
           </div>
+          {config.sport === "baseball" && (
+            <label className="baseball-loft">
+              {t("Altura del lanzamiento", "Pitch height")}
+              <input type="range" min="-1" max="1" step=".01" value={loft} onChange={(e) => setLoft(+e.target.value)} />
+            </label>
+          )}
           <div className="touch-actions">
             {sport.actions.map((kind, i) => (
               <button
                 className={"btn " + (i === 0 ? "dark" : "outline")}
                 key={kind}
-                disabled={bowling && (frame.activePlayer!==local || frame.bowling?.phase!=="aim")}
+                disabled={!canUseAction(kind)}
                 onClick={() =>
-                  handler.current(local, { kind, power, aim, spin })
+                  handler.current(local, { kind, power, aim, spin, loft: config.sport === "baseball" ? loft : undefined })
                 }
               >
                 {tr(lang, names[kind])}

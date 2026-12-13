@@ -96,6 +96,7 @@ export class Athlete extends THREE.Group {
   private teamColor?: string
   private identityKey?: string
   private volleyballHands: THREE.Mesh[] = []
+  private baseballBat?: THREE.Group
   private legs: THREE.Object3D[] = []
   private tennisPelvis = new THREE.Vector3()
   private calves: THREE.Mesh[] = []
@@ -112,7 +113,7 @@ export class Athlete extends THREE.Group {
 
   constructor(private sport: SportId, entity: Entity, material: THREE.Material, preview = false) {
     super()
-    const articulated = sport === 'tennis' || sport === 'volleyball' || sport === 'bowling'
+    const articulated = sport === 'tennis' || sport === 'volleyball' || sport === 'bowling' || sport === 'baseball'
     if (articulated) this.footwork = new TennisLocomotion()
     this.seed = identity(entity.id)
     this.appearance = entity.character
@@ -135,10 +136,6 @@ export class Athlete extends THREE.Group {
       }
       if (side > 0) {
         if (sport === 'badminton' || sport === 'pingpong') racket(arm, sport)
-        if (sport === 'baseball' && entity.id === 'batter') {
-          arm.segment([.18, -.43, .24], [.62, .32, .19], .044, '#c78d54', .085)
-          arm.orb([.63, .33, .19], [.084, .073, .082], '#d6a86a', 8)
-        }
         if (sport === 'golf') {
           arm.segment([.19, -.4, .235], [.51, -1.14, .44], .027, '#869c92', .016)
           arm.box([.55, -1.15, .48], [.19, .115, .165], dark)
@@ -162,12 +159,13 @@ export class Athlete extends THREE.Group {
         this.tracked.visible = false
         this.add(this.tracked)
       }
-      if (sport === 'volleyball') {
+      if (sport === 'volleyball' || sport === 'baseball' && entity.id === 'batter') {
         const hand = new Shapes()
-        hand.orb([0,.045,0],[.102,.124,.054],skin,14)
+        const scale = sport === 'baseball' ? .78 : 1
+        hand.orb([0,.045,0],[.102*scale,.124*scale,.054*scale],skin,14)
         const palm = hand.mesh(this.matte)
-        palm.name = side<0?'volleyball-left-hand':'volleyball-right-hand'
-        palm.scale.setScalar(volleyballTuning.handScale)
+        palm.name = sport === 'baseball' ? 'baseball-floating-hand' : side<0?'volleyball-left-hand':'volleyball-right-hand'
+        palm.scale.setScalar(sport === 'baseball' ? 1 : volleyballTuning.handScale)
         this.add(palm)
         this.volleyballHands.push(palm)
         node.visible = false
@@ -198,6 +196,19 @@ export class Athlete extends THREE.Group {
       this.add(upper)
       this.legs.push(upper)
     }
+    if (sport === 'baseball' && entity.id === 'batter') {
+      const bat = new Shapes(true)
+      bat.finish = 'wood'
+      bat.cylinder([0, .51, 0], .020, .050, .88, '#bd8856', 14)
+      bat.cylinder([0, .20, 0], .023, .025, .24, '#76533d', 12)
+      bat.orb([0, .075, 0], [.042, .052, .042], '#8f6242', 12)
+      const model = bat.mesh(material)
+      model.rotation.x = Math.PI / 2
+      this.baseballBat = new THREE.Group()
+      this.baseballBat.name = 'tracked-baseball-bat'
+      this.baseballBat.add(model)
+      this.add(this.baseballBat)
+    }
     if (sport === 'boxing') this.scale.setScalar(1.11)
     if (sport === 'bowling') {
       const palm = new Shapes()
@@ -215,7 +226,7 @@ export class Athlete extends THREE.Group {
 
   update(e: Entity, dt: number, time: number, won: boolean, braced = !!e.action) {
     const action = e.action ?? ''
-    const mood: TennisExpression = won || action==='bowl-celebrate' ? 'celebrate' :
+    const mood: TennisExpression = won || action==='bowl-celebrate' || action==='baseball-celebrate' ? 'celebrate' :
       action.includes('defeat') ? 'defeat' : e.expression??(action==='recoil'?'surprised':action?'focus':'ready')
     this.head.show(mood,(time+this.seed*.72)%3.6>3.47)
     this.head.rotation.x = mood==='defeat' ? .16 : mood==='surprised' ? -.11 : Math.sin(time*1.9+this.seed)*.023
@@ -274,6 +285,29 @@ export class Athlete extends THREE.Group {
       for (const [i,hand] of (e.hands ?? []).entries()) {
         this.volleyballHands[i].position.copy(hand.wrist).applyAxisAngle(up,handYaw)
         this.volleyballHands[i].quaternion.copy(hand.rotation).premultiply(new THREE.Quaternion().setFromAxisAngle(up,handYaw))
+      }
+      return
+    }
+    if (this.sport === 'baseball' && this.volleyballHands.length && e.hands) {
+      this.trunk.position.copy(this.tennisPelvis)
+      this.trunk.rotation.y *= .45
+      const handYaw = courtYaw - this.rotation.y
+      for (const [i, hand] of e.hands.entries()) {
+        this.volleyballHands[i].position.copy(hand.wrist).applyAxisAngle(up, handYaw)
+        this.volleyballHands[i].quaternion.copy(hand.rotation).premultiply(new THREE.Quaternion().setFromAxisAngle(up, handYaw))
+      }
+      if (this.baseballBat && e.baseballBat) {
+        this.baseballBat.visible = true
+        this.baseballBat.position.set(e.baseballBat.position.x, e.baseballBat.position.y, e.baseballBat.position.z)
+        this.baseballBat.quaternion.set(e.baseballBat.rotation.x, e.baseballBat.rotation.y,
+          e.baseballBat.rotation.z, e.baseballBat.rotation.w)
+      }
+      this.arms.forEach(arm => { arm.visible = false })
+      if (action === 'baseball-celebrate') {
+        const rise = Math.sin(Math.min(1, this.actionTime / .24) * Math.PI / 2)
+        this.trunk.rotation.x = -.18 * rise
+        this.trunk.rotation.z += Math.sin(time * 8 + this.seed) * .14 * rise
+        this.position.y += .045 * rise
       }
       return
     }
@@ -368,6 +402,19 @@ export class Athlete extends THREE.Group {
       this.trunk.rotation.x = .45 * pitch
       this.arms[1].rotation.x = -2.45 * pitch
       this.legs[0].rotation.x = -.56 * pitch
+    } else if (this.sport === 'baseball' && action === 'field-catch') {
+      const rise = Math.sin(Math.min(1, this.actionTime / .45) * Math.PI / 2)
+      this.trunk.rotation.x = -.14 * rise
+      this.arms[0].rotation.x = -1.85 * rise
+      this.arms[1].rotation.x = -1.85 * rise
+    } else if (this.sport === 'baseball' && action === 'field-throw') {
+      const throwPhase = Math.sin(Math.min(1, this.actionTime / .38) * Math.PI)
+      this.trunk.rotation.x = -.24 * throwPhase
+      this.trunk.rotation.y = -.18 * throwPhase
+      this.arms[0].rotation.set(-1.35 * throwPhase, .22 * throwPhase, .3 * throwPhase)
+      this.arms[1].rotation.set(-.7 * throwPhase, -.18 * throwPhase, -.25 * throwPhase)
+      this.legs[0].rotation.x = -.24 * throwPhase
+      this.legs[1].rotation.x = .18 * throwPhase
     } else if (this.sport === 'golf' && (action === 'swing' || action === 'putt')) {
       const putt = action === 'putt'
       this.trunk.rotation.x = putt ? .21 : .17
@@ -436,7 +483,7 @@ export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) 
     s.cylinder([0, .085, 0], .13, .052, .20, cream, 10)
     s.loop([0, .18, 0], .122, .017, cream, [1, 1, 1], [-Math.PI / 2, 0, 0])
   } else {
-    const radius = ({ bowling: bowlingLane.ballRadius, tennis: tennisBallRadius, golf: .108, baseball: .136, pingpong: .108, volleyball: .245, badminton: .1, boxing: .1 })[sport]
+    const radius = ({ bowling: bowlingLane.ballRadius, tennis: tennisBallRadius, golf: .108, baseball: .055, pingpong: .108, volleyball: .245, badminton: .1, boxing: .1 })[sport]
     const color = ({ bowling: '#325e6c', tennis: tennisColors.lime, golf: '#fffce9', baseball: '#fff5db', volleyball: '#ffcb68', pingpong: '#ffb558', badminton: cream, boxing: red })[sport]
     s.orb([0, 0, 0], [radius, radius, radius], e.color ?? color, 16)
     if (sport === 'volleyball' || sport === 'baseball') {

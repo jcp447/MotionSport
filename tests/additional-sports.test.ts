@@ -11,9 +11,20 @@ import { readPacket } from "../src/net/wire";
 
 describe("sport rules", () => {
   it("handles baseball advancement and forced walks", () => {
-    expect(advanceOnHit([true, true, true], 4)).toBe(4);
-    expect(forcedWalk([true, true, true])).toBe(1);
-    expect(forcedWalk([false, false, true])).toBe(0);
+    const loaded = [true, true, true];
+    expect(advanceOnHit(loaded, 4)).toBe(4);
+    expect(loaded).toEqual([false, false, false]);
+    expect(forcedWalk(loaded)).toBe(0);
+    expect(loaded).toEqual([true, false, false]);
+    const firstOccupied = [true, false, false];
+    expect(forcedWalk(firstOccupied)).toBe(0);
+    expect(firstOccupied).toEqual([true, true, false]);
+    const loadedAgain = [true, true, true];
+    expect(forcedWalk(loadedAgain)).toBe(1);
+    expect(loadedAgain).toEqual([true, true, true]);
+    const runnersOnCorners = [true, false, true];
+    expect(advanceOnHit(runnersOnCorners, 2)).toBe(1);
+    expect(runnersOnCorners).toEqual([false, true, true]);
   });
   it("changes table-tennis serve after each point at deuce", () => {
     expect([

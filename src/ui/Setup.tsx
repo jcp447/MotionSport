@@ -33,6 +33,7 @@ export function Setup({
     [doubles, ss] = useState(false),
     [bowlingCpu, setBowlingCpu] = useState(0),
     [tennisGames, setTennisGames] = useState(6),
+    [baseballInnings, setBaseballInnings] = useState<1|3|5|9>(3),
     [volleyballPoints, setVolleyballPoints] = useState<5|10|15|21>(15),
     [volleyballTogether, setVolleyballTogether] = useState(false),
     [local, sl] = useState(peers.every((p) => !p.connected));
@@ -137,6 +138,12 @@ export function Setup({
             {[1,2,3,4,5,6].map(games => <option key={games} value={games}>{games}</option>)}
           </select>
         </label>}
+      {sport.id === "baseball" && mode !== "training" &&
+        <label className="check"><span>{t("Entradas", "Innings")}</span>
+          <select value={baseballInnings} onChange={(e)=>setBaseballInnings(Number(e.target.value) as typeof baseballInnings)}>
+            {[1,3,5,9].map(innings=><option key={innings} value={innings}>{innings}</option>)}
+          </select>
+        </label>}
       {sport.id === "volleyball" && <>
         <label className="check"><span>{t("Puntos para ganar", "Points to win")}</span>
           <select value={volleyballPoints} onChange={(e)=>setVolleyballPoints(Number(e.target.value) as typeof volleyballPoints)}>
@@ -182,6 +189,7 @@ export function Setup({
             doubles: isDoubles && (doubles || players.length > 2),
             bowlingCpu: sport.id==="bowling" && mode!=="training" ? Math.min(bowlingCpu,4-players.length) : undefined,
             tennisGames: sport.id === "tennis" ? tennisGames : undefined,
+            baseballInnings: sport.id === "baseball" ? baseballInnings : undefined,
             volleyballPoints: sport.id === "volleyball" ? volleyballPoints : undefined,
             volleyballTogether: sport.id === "volleyball" && players.length===2 && volleyballTogether,
             players,

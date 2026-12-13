@@ -75,7 +75,8 @@ export const sports: Sport[] = [
       "pitch",
       "fastball",
       "curve",
-      "changeup",
+      "screwball",
+      "splitter",
     ],
   },
   {
@@ -139,6 +140,8 @@ export const names: Record<string, [string, string]> = {
   power: ["Bateo fuerte", "Power hit"],
   pitch: ["Lanzar", "Pitch"],
   curve: ["Curva", "Curve"],
+  screwball: ["Curva inversa", "Screwball"],
+  splitter: ["Splitter", "Splitter"],
   changeup: ["Cambio", "Changeup"],
   clear: ["Al fondo", "Clear"],
   drop: ["Dejada", "Drop"],

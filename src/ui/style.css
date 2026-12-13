@@ -776,6 +776,137 @@ legend,
   width: 100%;
   accent-color: #497856;
 }
+.baseball-loft {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.baseball-loft input {
+  width: 100%;
+  accent-color: #497856;
+}
+.baseball-callout {
+  position: absolute;
+  z-index: 3;
+  top: 20%;
+  left: 50%;
+  padding: 8px 18px;
+  color: #fff9e8;
+  background: #193b36e8;
+  border: 2px solid #e1efc0;
+  border-radius: 999px;
+  box-shadow: 0 8px 26px #162c2a55;
+  font-size: clamp(18px, 3.2vw, 34px);
+  font-weight: 900;
+  letter-spacing: .08em;
+  transform: translateX(-50%);
+  animation: baseball-callout-in .24s cubic-bezier(.2,.8,.2,1.2) both;
+}
+.baseball-callout.grand-slam {
+  color: #fff4bb;
+  border-color: #f3c75e;
+  font-size: clamp(24px, 4.2vw, 44px);
+}
+.baseball-callout[data-result="strike"],
+.baseball-callout[data-result="out"],
+.baseball-callout[data-result="doublePlay"] {
+  color: #fff3e3;
+  background: #9c463d;
+  border-color: #edac83;
+}
+.baseball-callout[data-result="single"],
+.baseball-callout[data-result="double"],
+.baseball-callout[data-result="triple"],
+.baseball-callout[data-result="sacrifice"] {
+  color: #253b2d;
+  background: #d7ed9f;
+  border-color: #f4ffd2;
+}
+.baseball-callout[data-result="homeRun"],
+.baseball-callout[data-result="grandSlam"] {
+  animation: baseball-callout-in .32s cubic-bezier(.15,.9,.15,1.35) both,
+    baseball-callout-pulse .9s .32s ease-in-out 2;
+}
+.baseball-scoreboard {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  left: 50%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 24px);
+  padding: 8px 12px;
+  color: #fff9e8;
+  background: #193b36e8;
+  border: 1px solid #d5e0bb;
+  border-radius: 12px;
+  box-shadow: 0 5px 16px #162c2a44;
+  transform: translateX(-50%);
+  font-size: 12px;
+}
+.baseball-scoreline,
+.baseball-scoreline span,
+.baseball-count,
+.baseball-bases {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.baseball-scoreline span {
+  min-width: 0;
+}
+.baseball-scoreline img {
+  width: 22px;
+  height: 22px;
+}
+.baseball-scoreline b {
+  overflow: hidden;
+  max-width: 90px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.baseball-scoreline strong {
+  font-size: 17px;
+}
+.baseball-count {
+  white-space: nowrap;
+}
+.baseball-bases span {
+  display: grid;
+  width: 21px;
+  height: 21px;
+  place-items: center;
+  color: #233d33;
+  background: #87958a;
+  border-radius: 4px;
+  font-weight: 800;
+  transform: rotate(45deg);
+}
+.baseball-bases span[data-occupied="true"] {
+  color: #243523;
+  background: #f0d26c;
+}
+@keyframes baseball-callout-in {
+  from { opacity: 0; scale: .72; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes baseball-callout-pulse {
+  50% { filter: brightness(1.24); scale: 1.07; }
+}
+@media (max-width: 700px) {
+  .baseball-scoreboard {
+    left: 8px;
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+    transform: none;
+  }
+  .baseball-scoreline {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+}
 .touch-actions {
   flex-wrap: wrap;
 }
