@@ -28,7 +28,7 @@ export class HostRoom {
   private poses = new Set<(id: string, pose: MotionPose | null) => void>()
   private participants = new Set<string>()
   private nextRun = 0
-  private volleySequence = 0
+  private contactSequence = 0
   private snapshot: PeerInfo[] = []
   private bowlingPlayer?: string
   private baseballRoles = new Map<string, 'batter' | 'pitcher'>()
@@ -43,14 +43,14 @@ export class HostRoom {
     const seat=this.seats.get(id)
     if (this.game.sport==='volleyball' && this.game.status==='playing' && this.participants.has(id) &&
       seat?.info.connected && seat.supportsVolleyFeedback)
-      seat.wire?.send({t:'volley-contact',seq:++this.volleySequence,pulse})
+      seat.wire?.send({t:'volley-contact',seq:++this.contactSequence,pulse})
   }
 
   sendBaseballContact(id: string, pulse: number) {
     const seat=this.seats.get(id)
     if (this.game.sport==='baseball' && this.game.status==='playing' && this.participants.has(id) &&
       seat?.info.connected && seat.supportsVolleyFeedback)
-      seat.wire?.send({t:'volley-contact',seq:++this.volleySequence,pulse})
+      seat.wire?.send({t:'volley-contact',seq:++this.contactSequence,pulse})
   }
 
   private clearTracking(seat: Seat) {
@@ -65,7 +65,7 @@ export class HostRoom {
     if (canTrack) seat.tracking ??= { run: ++this.nextRun, inbox: new PoseInbox() }
     else this.clearTracking(seat)
     seat.wire?.send({ ...this.game, bowlingReady: this.game.sport==='bowling' ? this.bowlingPlayer===seat.info.id : undefined,
-      baseballRole: this.baseballRoles.get(seat.info.id), poseVersion: canTrack ? 1 : undefined, poseRun: canTrack ? seat.tracking?.run : undefined })
+      baseballRole: this.baseballRoles.get(seat.info.id), poseVersion: seat.supportsPose ? 1 : undefined, poseRun: seat.tracking?.run })
   }
 
   private publish() {
@@ -227,8 +227,13 @@ export class HostRoom {
     if (batterId && this.participants.has(batterId)) roles.set(batterId, 'batter')
     if (pitcherId && this.participants.has(pitcherId) && pitcherId !== batterId) roles.set(pitcherId, 'pitcher')
     if (roles.size === this.baseballRoles.size && [...roles].every(([id, role]) => this.baseballRoles.get(id) === role)) return
+    const previous = this.baseballRoles
     this.baseballRoles = roles
-    if (this.game.sport === 'baseball') this.seats.forEach(seat => this.syncGame(seat))
+    if (this.game.sport === 'baseball') this.seats.forEach(seat => {
+      if (previous.get(seat.info.id) === roles.get(seat.info.id)) return
+      this.clearTracking(seat)
+      this.syncGame(seat)
+    })
   }
   setGame(sport: string | null, status = '', playerIds?: readonly string[]) {
     if (sport !== 'baseball' || status !== 'playing') this.baseballRoles.clear()

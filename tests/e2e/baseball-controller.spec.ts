@@ -1,0 +1,61 @@
+import { expect, test } from '@playwright/test'
+import { Vector3 } from 'three'
+import { flatPhone } from '../../src/motion/grip'
+import { pairPhone } from './pairPhone'
+
+declare global {
+  interface Window { baseballImu: { drive: number } }
+}
+
+test('two baseball phones calibrate in the match and a pitch gesture reaches the shared scoreboard', async ({ browser, page }) => {
+  test.setTimeout(90_000)
+  const contexts = await Promise.all([0, 1].map(() => browser.newContext({ viewport: { width: 390, height: 844 } })))
+  try {
+    const [batter, pitcher] = await Promise.all(contexts.map(context => context.newPage()))
+    const axis = new Vector3(0, 0, 1).applyQuaternion(flatPhone.clone().invert()).toArray()
+    for (const phone of [batter, pitcher]) await phone.addInitScript(([x, y, z]) => {
+      class Permission { static requestPermission() { return Promise.resolve('granted') } }
+      for (const sensor of ['DeviceMotionEvent', 'DeviceOrientationEvent'])
+        Object.defineProperty(window, sensor, { configurable: true, value: Permission })
+      const imu = window.baseballImu = { drive: 0 }
+      setInterval(() => {
+        window.dispatchEvent(Object.assign(new Event('deviceorientation'), { alpha: 0, beta: 0, gamma: 0, absolute: false }))
+        window.dispatchEvent(Object.assign(new Event('devicemotion'), {
+          acceleration: { x: x * imu.drive, y: y * imu.drive, z: z * imu.drive },
+          rotationRate: { alpha: 0, beta: 0, gamma: 0 },
+        }))
+      }, 16)
+    }, axis)
+    await page.goto('./')
+    await pairPhone(page, batter)
+    await pairPhone(page, pitcher, true)
+    await page.getByRole('button', { name: 'Béisbol', exact: true }).click()
+    await page.getByLabel('Entradas').selectOption('1')
+    await page.getByRole('button', { name: 'Comenzar partida' }).click()
+
+    await expect(page.getByTestId('match-arena')).toHaveAttribute('data-court-layout', 'single')
+    const board = page.getByLabel('Marcador de béisbol')
+    await expect(board).toContainText('Entrada 1')
+    await expect(batter.getByText('Bateador · sigue el lanzamiento.', { exact: true })).toBeVisible()
+    await expect(pitcher.getByText('Lanzador · prepara y suelta el lanzamiento.', { exact: true })).toBeVisible()
+
+    for (const phone of [batter, pitcher]) {
+      await phone.getByRole('button', { name: 'Activar sensores' }).click()
+      await expect(phone.getByText('Calibrado', { exact: true })).toBeVisible()
+    }
+    await expect(batter.getByRole('button', { name: 'Curva', exact: true })).toHaveCount(0)
+    await expect(pitcher.getByRole('button', { name: 'Golpear', exact: true })).toHaveCount(0)
+    await expect(pitcher.getByRole('button', { name: 'Lanzar', exact: true })).toHaveCount(0)
+    await pitcher.getByRole('button', { name: 'Recta', exact: true }).click()
+    await pitcher.evaluate(async () => {
+      window.baseballImu.drive = -7
+      await new Promise(resolve => setTimeout(resolve, 125))
+      window.baseballImu.drive = 10
+      await new Promise(resolve => setTimeout(resolve, 100))
+      window.baseballImu.drive = 0
+    })
+    await expect(board.getByText('S 1', { exact: true })).toBeVisible()
+  } finally {
+    await Promise.all(contexts.map(context => context.close()))
+  }
+})

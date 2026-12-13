@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Gauge, Pause, Play, RotateCcw, Trophy } from "lucide-react";
 import { getSport, names, tr } from "../core/catalog";
 import { loadGame } from "../core/loadGame";
-import { playBaseballCue, playBaseballHit, playTone, speakBaseball } from "../core/audio";
+import { playBaseballCue, playBaseballHit, playTone } from "../core/audio";
 import type { Action, BaseballFrame, GameConfig, GameFrame, Lang } from "../core/types";
 import type { HostRoom } from "../net/host";
 import { Modal } from "./Modal";
@@ -112,10 +112,11 @@ export function Match({
         return;
       }
       cleanup = () => engine.dispose?.();
-      const [{Renderer}, tennisSound, bowlingSound] = await Promise.all([
+      const [{Renderer}, tennisSound, bowlingSound, baseballVoice] = await Promise.all([
         import("../render/Renderer"),
         advanced ? import("../audio/tennisAudio") : undefined,
-        bowling ? import("../audio/bowlingAudio") : undefined
+        bowling ? import("../audio/bowlingAudio") : undefined,
+        config.sport === "baseball" ? import("../audio/baseballAnnouncer") : undefined,
       ]);
       if (cancelled) return;
       const renderer = new Renderer(
@@ -128,6 +129,7 @@ export function Match({
       );
       const audio = tennisSound && new tennisSound.TennisAudio(beach ? "volleyball" : "tennis");
       const bowlingAudio = bowlingSound && new bowlingSound.BowlingAudio();
+      const baseballAnnouncer = baseballVoice && new baseballVoice.BaseballAnnouncer();
       let previous = performance.now(),
         elapsed = 0,
         shown = -1,
@@ -202,14 +204,12 @@ export function Match({
         lastBaseballContact = baseballContact;
         if (state.baseball?.phase === "pitch" && lastBaseballPhase !== "pitch")
           playBaseballCue("pitch");
-        if (state.baseball?.result && state.baseball.result !== lastBaseballResult) {
+        if (!state.finished && state.baseball?.result && state.baseball.result !== lastBaseballResult) {
+          baseballAnnouncer?.announce(state.baseball.result);
           if (state.baseball.result === "homeRun" || state.baseball.result === "grandSlam") {
             playBaseballCue("homeRun");
-            speakBaseball(state.baseball.result === "grandSlam" ? "GRAND SLAM!" : "HOME RUN!");
           } else if (state.baseball.result === "strike" || state.baseball.result === "out" || state.baseball.result === "doublePlay") {
             playBaseballCue(state.baseball.result === "strike" ? "strike" : "out");
-            speakBaseball(state.baseball.result === "strike" ? "STRIKE!" :
-              state.baseball.result === "doublePlay" ? "DOUBLE PLAY!" : "OUT!");
           } else if (state.baseball.result === "ball") playBaseballCue("ball");
           else if (["single", "double", "triple", "sacrifice"].includes(state.baseball.result))
             playBaseballCue("score");
@@ -279,11 +279,11 @@ export function Match({
         if (state.finished && !done) {
           done = true;
           setFrame(state);
-          if (config.sport === "baseball")
-            speakBaseball(state.winner === focus ? "YOU WIN." : "YOU LOSE.");
+          baseballAnnouncer?.announce(state.winner === focus ? "win" : "lose");
           finishRef.current(state, elapsed);
           room.setGame(null, "result");
         }
+        baseballAnnouncer?.update(mix.current.announcer, pause.current || replaying.current);
         frames++;
         fpsElapsed += wallDt;
         if (fpsElapsed >= 1) {
@@ -301,6 +301,7 @@ export function Match({
         handler.current = () => {};
         audio?.dispose();
         bowlingAudio?.dispose();
+        baseballAnnouncer?.dispose();
         renderer.dispose();
         engine.dispose?.();
       };

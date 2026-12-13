@@ -16,9 +16,8 @@ export type Packet =
   | { t: 'ping' | 'pong'; seq: number }
   | { t: 'bye'; reason: 'left' | 'kicked' | 'rejected' }
 export function baseballRoleAllowsAction(role: BaseballRole | undefined, kind: string) {
-  if (!role) return false
-  const pitching = ['pitch', 'fastball', 'curve', 'screwball', 'splitter'].includes(kind)
-  return (role === 'pitcher') === pitching
+  if (role === 'pitcher') return ['pitch', 'fastball', 'curve', 'screwball', 'splitter'].includes(kind)
+  return role === 'batter' && ['swing', 'bunt', 'power'].includes(kind)
 }
 export function validAction(a: unknown): a is Action {
   if (!a || typeof a !== 'object') return false

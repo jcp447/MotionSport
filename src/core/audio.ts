@@ -128,15 +128,3 @@ export function playBaseballCue(kind: "pitch" | "strike" | "out" | "ball" | "sco
     oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
   });
 }
-
-export function speakBaseball(text: "STRIKE!" | "OUT!" | "DOUBLE PLAY!" | "HOME RUN!" | "GRAND SLAM!" | "YOU WIN." | "YOU LOSE.") {
-  if (!enabled || typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "en-US";
-  utterance.rate = 1.04;
-  utterance.pitch = 1;
-  const voice = window.speechSynthesis.getVoices().find(candidate => candidate.lang.toLowerCase().startsWith("en"));
-  if (voice) utterance.voice = voice;
-  window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(utterance);
-}

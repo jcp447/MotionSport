@@ -10,5 +10,7 @@ const actions = [];
 host.onAction((id, action) => actions.push({id, action}));
 const poses = [];
 host.onPose((id, pose) => poses.push({id, pose}));
-window.peerFixture = {host, client, actions, poses};
+const contacts = [];
+client.onContact(pulse => contacts.push(pulse));
+window.peerFixture = {host, client, actions, poses, contacts};
 </script>

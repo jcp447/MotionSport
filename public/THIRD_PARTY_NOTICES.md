@@ -1006,9 +1006,9 @@ OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
 WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
 ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-## Locuciones de tenis, voleibol y bolos
+## Locuciones de tenis, voleibol, bolos y béisbol
 
-Las locuciones inglesas de MotionSport se sintetizaron localmente con Piper y el modelo `en_US-joe-medium`. La ficha del modelo documenta un conjunto de voz CC0 y el repositorio de Piper Voices se publica con licencia MIT. La aplicación distribuye las locuciones generadas. Para regenerarlas se usa `scripts/generate-tennis-voice.py` con el modelo y su configuración. Las opciones `--volleyball` y `--bowling` generan las pistas adicionales de cada deporte.
+Las locuciones inglesas de MotionSport se sintetizaron localmente con Piper y el modelo `en_US-joe-medium`. La ficha del modelo documenta un conjunto de voz CC0 y el repositorio de Piper Voices se publica con licencia MIT. La aplicación distribuye las locuciones generadas. Para regenerarlas se usa `scripts/generate-tennis-voice.py` con el modelo y su configuración. Las opciones `--volleyball`, `--bowling` y `--baseball` generan las pistas de cada deporte.
 
 - [Ficha de joe](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/joe/medium/MODEL_CARD)
 - [Conjuntos de voz de Open Home Foundation](https://github.com/OHF-Voice/voice-datasets)
