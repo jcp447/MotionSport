@@ -91,7 +91,7 @@ export class ControllerLink {
             this.poseRun = packet.poseVersion === 1 ? packet.poseRun : undefined
             this.patch({ state: 'connected', sport: packet.sport, status: packet.status, bowlingReady:packet.bowlingReady,
               baseballRole: packet.baseballRole, reason: '', fault: undefined,
-              answer: undefined, poseTracking: packet.poseVersion === 1 })
+              answer: undefined, poseTracking: packet.poseVersion === 1 && packet.poseRun !== undefined })
           } else if (packet.t === 'volley-contact') {
             const {state,sport,status}=this.snapshot
             if (!this.authorized || state!=='connected' || sport!=='volleyball' || status!=='playing' ||

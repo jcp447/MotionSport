@@ -65,7 +65,7 @@ export class HostRoom {
     if (canTrack) seat.tracking ??= { run: ++this.nextRun, inbox: new PoseInbox() }
     else this.clearTracking(seat)
     seat.wire?.send({ ...this.game, bowlingReady: this.game.sport==='bowling' ? this.bowlingPlayer===seat.info.id : undefined,
-      baseballRole: this.baseballRoles.get(seat.info.id), poseVersion: seat.supportsPose ? 1 : undefined, poseRun: seat.tracking?.run })
+      baseballRole: this.baseballRoles.get(seat.info.id), poseVersion: canTrack ? 1 : undefined, poseRun: canTrack ? seat.tracking?.run : undefined })
   }
 
   private publish() {
