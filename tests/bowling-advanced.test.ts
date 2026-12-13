@@ -7,7 +7,7 @@ import { flatPhone } from '../src/motion/grip'
 import { BowlingSwing } from '../src/motion/bowlingSwing'
 import { bowlingArm } from '../src/motion/bowlingArm'
 import { createGame } from '../src/games/bowling'
-import { createLane, deadBallCollisionGroups, launchBall, pinColliders } from '../src/games/bowlingPhysics'
+import { bowlingPinMass, createLane, deadBallCollisionGroups, launchBall, pinColliders } from '../src/games/bowlingPhysics'
 import { BowlingCard, bowlingSymbols } from '../src/games/bowlingScore'
 import { validAction } from '../src/net/wire'
 import { bowlingLane } from '../src/core/bowling'
@@ -226,10 +226,11 @@ describe('advanced bowling match',()=>{
     try {
       createLane(world)
       const pin=world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0,.002,bowlingLane.headPin)
-        .setLinearDamping(.50).setAngularDamping(.79).setCcdEnabled(true))
+        .setLinearDamping(.57).setAngularDamping(.88).setCcdEnabled(true))
       for(const shape of pinColliders()) world.createCollider(shape,pin)
       for(let i=0;i<60;i++) world.step()
-      pin.applyImpulseAtPoint({x:.26,y:0,z:.02},{x:0,y:.24,z:bowlingLane.headPin+.018},true)
+      expect(pin.mass()).toBeCloseTo(bowlingPinMass)
+      pin.applyImpulseAtPoint({x:.465,y:0,z:.02},{x:0,y:.266,z:bowlingLane.headPin+.018},true)
       const tilt=()=>{const q=pin.rotation();return Math.acos(Math.max(-1,1-2*(q.x*q.x+q.z*q.z)))}
       let peak=0
       for(let i=0;i<660;i++){world.step();peak=Math.max(peak,tilt())}

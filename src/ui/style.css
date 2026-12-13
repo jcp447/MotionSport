@@ -1164,6 +1164,7 @@ legend,
   border-radius:.72rem; cursor:pointer; touch-action:none; user-select:none; }
 .bowl-aim-button:active { background:#c5ed62; }
 .bowl-aim-button:disabled { opacity:.45; cursor:default; }
+.bowling-reset-fade { position:absolute; inset:0; z-index:1; background:#0b1c21; opacity:0; pointer-events:none; }
 .bowl-scoreboard { position:absolute; inset:.55rem .65rem auto; overflow-x:auto; z-index:2; color:#fff9e8;
   border-radius:.75rem; background:#143231ea; box-shadow:0 3px 14px #071a194f; }
 .bowl-scoreboard[hidden] { display:none; }

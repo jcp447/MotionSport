@@ -39,10 +39,21 @@ test('plays bowling with independent aim, a ten-frame card and a physical gutter
   await page.getByRole('button',{name:'Girar a la derecha',exact:true}).click()
   await expect(reading).toHaveText(/m · 0.26°/)
   await page.getByRole('slider',{name:'Dirección',exact:true}).press('End')
+  const curtain=page.getByTestId('bowling-reset-fade')
+  await curtain.evaluate(element=>{
+    new MutationObserver(()=>{
+      const fade=Number(element.style.opacity)
+      if(fade===1) element.dataset.covered='true'
+      else if(fade===0 && element.dataset.covered) element.dataset.revealed='true'
+    }).observe(element,{attributes:true,attributeFilter:['style']})
+  })
   await page.getByRole('button',{name:'Lanzar',exact:true}).click()
   await expect(card).toHaveAttribute('data-hidden','true')
   await expect(card).toHaveAttribute('data-hidden','false')
   await expect(card.locator('tbody tr').first().locator('.bowl-balls').first()).toHaveText('–')
+  await expect(curtain).toHaveAttribute('data-covered','true')
+  await expect(curtain).toHaveAttribute('data-revealed','true')
+  await expect(curtain).toHaveCSS('opacity','0')
   expect(faults).toEqual([])
 })
 

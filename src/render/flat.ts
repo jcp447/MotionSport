@@ -1,4 +1,5 @@
-import { bowlingLane } from '../core/bowling'
+import { bowlingLane,bowlingPinBands,bowlingPinProfile } from '../core/bowling'
+import { bowlingFingerHoles } from './bowlingEquipment'
 import { bowlingDashes } from './bowlingLaneView'
 import { beachCourt,beachStands,isPoseSport,volleyballTuning } from '../core/volleyball'
 import { drawVolleyballContactOverlay, volleyballContactColors } from './volleyballContactOverlay'
@@ -43,6 +44,7 @@ export class FlatView {
   private eyeDirection = new Vector3()
   private viewForward = new Vector3()
   private cameraTime?: number
+  private bowlingTurn?: number
   private second?: FlatView
 
   constructor(private canvas: HTMLCanvasElement, private sport: SportId, private focus = 'p0',
@@ -114,12 +116,17 @@ export class FlatView {
         this.line([sign*w,h,-d],[sign*w,h,d],white)
       }
     } else if (this.sport === 'bowling') {
-      const {deckEnd,pitEnd,foulLine,apronEnd,spacing,gutterWidth}=bowlingLane
+      const {deckEnd,pitEnd,foulLine,apronEnd,spacing,gutterWidth,gutterDepth,pitDepth}=bowlingLane
       this.quad(-3.5*spacing,foulLine,3.5*spacing,apronEnd,'#d7ad78')
       for(let lane=-3;lane<=3;lane++) {
         const x=lane*spacing
-        this.quad(x-w-gutterWidth,pitEnd,x+w+gutterWidth,foulLine,'#263b3d',-.15)
+        this.quad(x-w-gutterWidth,pitEnd,x+w+gutterWidth,foulLine,'#263b3d',-gutterDepth)
+        this.quad(x-w-gutterWidth,pitEnd,x+w+gutterWidth,deckEnd,'#17272a',-pitDepth)
         this.quad(x-w,deckEnd,x+w,foulLine,color)
+        for(const side of [-1,1]) {
+          const rail=x+side*(w+gutterWidth)
+          this.line([rail,.13,deckEnd],[rail,.13,foulLine],'#63897b',3)
+        }
         for(let i=1;i<12;i++) this.line([x-w+2*w*i/12,.003,deckEnd],[x-w+2*w*i/12,.003,foulLine],'#ba895c',.85)
         this.polygon([[x-w,.78,pitEnd],[x+w,.78,pitEnd],[x+w,1.53,pitEnd],[x-w,1.53,pitEnd]],'#476f66')
         this.line([x-w,.005,foulLine],[x+w,.005,foulLine],ink,2)
@@ -443,10 +450,25 @@ export class FlatView {
       case 'pin': {
         const axis=new Vector3(0,1,0)
         if(e.rotation) axis.applyQuaternion(new Quaternion().copy(e.rotation))
-        const at=(d:number):V=>[e.x+axis.x*d,e.y+axis.y*d,e.z+axis.z*d]
-        this.line(at(.025),at(.345),white,scale*.081)
-        this.line(at(.252),at(.291),'#bb2637',scale*.055)
-        this.line(at(.025),at(.143),'#fff9ec',scale*.112)
+        const at=(d:number)=>this.project(e.x+axis.x*d,e.y+axis.y*d,e.z+axis.z*d)
+        const base=at(0), tip=at(.423)
+        const length=Math.max(.001,Math.hypot(tip.x-base.x,tip.y-base.y))
+        const nx=(base.y-tip.y)/length, ny=(tip.x-base.x)/length
+        const contour=(rows:readonly (readonly [number,number])[],color:string)=>{
+          const c=this.ctx
+          c.beginPath()
+          for(const [side,profile] of [[1,rows],[-1,[...rows].reverse()]] as const) {
+            for(const [y,r] of profile) {
+              const p=at(y)
+              c.lineTo(p.x+side*nx*r*p.scale,p.y+side*ny*r*p.scale)
+            }
+          }
+          c.closePath()
+          c.fillStyle=color
+          c.fill()
+        }
+        contour(bowlingPinProfile,'#fbf8ef')
+        for(const [a,b] of bowlingPinBands) contour([[a,.0229],[b,.0220]],'#c92539')
         break
       }
       case 'flag': {
@@ -469,8 +491,28 @@ export class FlatView {
           this.drawTennisBall(e,p.x,p.y,Math.max(3,scale*tennisBallRadius))
           break
         }
-        const ball = this.sport==='bowling'?bowlingLane.ballRadius:this.sport==='volleyball'?.22:.14
-        const color = this.sport === 'tennis' ? '#e2ff67' : this.sport === 'bowling' ? e.color??'#345c69' : this.sport === 'pingpong' ? '#ffad64' : white
+        if(this.sport==='bowling') {
+          const r=p.scale*bowlingLane.ballRadius
+          const c=this.ctx, gradient=c.createRadialGradient(p.x-r*.33,p.y-r*.42,r*.04,p.x,p.y,r)
+          gradient.addColorStop(0,'#fff5d9')
+          gradient.addColorStop(.31,e.color??'#326c86')
+          gradient.addColorStop(1,'#122832')
+          c.beginPath();c.arc(p.x,p.y,r,0,Math.PI*2);c.fillStyle=gradient;c.fill()
+          const q=e.rotation?new Quaternion().copy(e.rotation):new Quaternion()
+          const camera=this.tennisCamera!.position
+          for(const hole of bowlingFingerHoles) {
+            const normal=new Vector3(hole.x,Math.sqrt(bowlingLane.ballRadius**2-hole.x**2-hole.z**2),hole.z).applyQuaternion(q)
+            const visible=normal.clone().normalize().dot(this.sample.set(camera.x-e.x,camera.y-e.y,camera.z-e.z).normalize())
+            if(visible<.16) continue
+            const mark=this.project(e.x+normal.x,e.y+normal.y,e.z+normal.z)
+            const size=mark.scale*hole.r
+            c.beginPath();c.ellipse(mark.x,mark.y,size,size*visible,Math.atan2(mark.y-p.y,mark.x-p.x)+Math.PI/2,0,Math.PI*2)
+            c.fillStyle='#18232a';c.fill()
+          }
+          break
+        }
+        const ball = this.sport==='volleyball'?.22:.14
+        const color = this.sport === 'tennis' ? '#e2ff67' : this.sport === 'pingpong' ? '#ffad64' : white
         this.oval(p.x,p.y,Math.max(3,scale*ball),Math.max(3,scale*ball),color)
       }
     }
@@ -517,7 +559,9 @@ export class FlatView {
     if (this.tennisCamera) {
       const cam = this.tennisCamera
       const shot = cameraShot(this.sport,frame,w/h,this.depth,this.focus,time)
-      const blend = this.cameraTime === undefined ? 1 : 1-Math.exp(-4.7*dt)
+      const bowlingCut=frame.bowling?.phase==='reset'&&frame.bowling.turn!==this.bowlingTurn
+      this.bowlingTurn=frame.bowling?.turn
+      const blend = this.cameraTime === undefined || bowlingCut ? 1 : 1-Math.exp(-4.7*dt)
       cam.position.lerp(this.sample.set(...shot.eye),blend)
       this.target.lerp(this.sample.set(...shot.target),blend)
       cam.lookAt(this.target)
@@ -544,7 +588,7 @@ export class FlatView {
         this.drawEntity(entity,time)
         c.restore()
       }
-      if(frame.bowling.setter>0) this.line([-.65,.785-frame.bowling.setter*.71,bowlingLane.headPin+.34],[.65,.785-frame.bowling.setter*.71,bowlingLane.headPin+.34],'#aabebb',5)
+      if(frame.bowling.setter>0) this.line([-bowlingLane.halfWidth,.785-frame.bowling.setter*.71,bowlingLane.headPin+.34],[bowlingLane.halfWidth,.785-frame.bowling.setter*.71,bowlingLane.headPin+.34],'#aabebb',5)
       const trail=frame.bowling.debug?.trail??[]
       for(let i=1;i<trail.length;i++) this.line(vec(trail[i-1]),vec(trail[i]),'#ffb85f',1.5)
     } else if (this.tennisCamera) {

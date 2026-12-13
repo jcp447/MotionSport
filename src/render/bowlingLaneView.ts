@@ -83,9 +83,10 @@ export class BowlingLaneView extends THREE.Group {
     this.trail=new THREE.Line(path,new THREE.LineBasicMaterial({color:'#ffba64',depthTest:false}))
     this.trail.frustumCulled=false
     const setter=new Shapes(true)
-    setter.box([0,0,0],[1.29,.108,.13],'#b2bbb5')
-    setter.box([0,-.013,.071],[1.26,.025,.019],'#63708a')
-    for(let i=0;i<7;i++) setter.box([.17*(i-3),0,.072],[.088,.054,.013],i%2===0?'#dca95e':'#33444d')
+    const sweepWidth=2*(halfWidth+bowlingLane.gutterWidth*.52)
+    setter.box([0,0,0],[sweepWidth,.108,.13],'#b2bbb5')
+    setter.box([0,-.013,.071],[sweepWidth-.03,.025,.019],'#63708a')
+    for(let i=0;i<7;i++) setter.box([sweepWidth/8*(i-3),0,.072],[.088,.054,.013],i%2===0?'#dca95e':'#33444d')
     this.setter=setter.mesh(material)
     this.add(this.reflection,this.guide,this.trail,this.setter)
   }

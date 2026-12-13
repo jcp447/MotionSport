@@ -58,7 +58,7 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
     }
     case 'bowling': {
       const bowler=frame.entities.find(e=>e.kind==='player')
-      const px=bowler?.x??0, pz=bowler?.z??11
+      const px=bowler?.x??0, pz=bowler?.z??bowlingLane.approachStart
       const lane=frame.bowling
       if(lane?.phase==='finished') return {
         eye:[px-1.6,2.5,pz-4.9-portrait],target:[px,.99,pz],fov:43+portrait*6,
@@ -66,13 +66,13 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
       if(frame.view==='approach') {
         const heading=lane?.aim.yaw??0, center=lane?.aim.x??0
         const rise=1-(lane?.aim.ghost??1)
-        const behind=2.65+portrait*1.11+rise*.33, eyeZ=pz+behind
+        const behind=2.76+portrait*1.24+rise*.29, eyeZ=pz+behind
         const onAim=(z:number)=>center+Math.tan(heading)*(bowlingLane.release-z)
         const targetZ=pz-10.4
-        return {eye:[onAim(eyeZ),1.43+portrait*.14+rise*.21,eyeZ],
-          target:[onAim(targetZ),.28-rise*.08,targetZ],fov:49+portrait*11}
+        return {eye:[onAim(eyeZ),1.47+portrait*.14+rise*.18,eyeZ],
+          target:[onAim(targetZ),.28-rise*.08,targetZ],fov:49+portrait*13}
       }
-      if(frame.view==='deck') return {eye:[.79,1.20,-6.46],target:[0,.16,bowlingLane.deckEnd+.44],fov:39+portrait*12}
+      if(frame.view==='deck') return {eye:[1.05,1.24,-6.32],target:[0,.23,bowlingLane.deckEnd+.46],fov:39+portrait*15}
       const progress=clamp((bowlingLane.release-z)/18.19,0,1)
       return {eye:[x*.89,1.41-progress*.35,z+3.68+portrait*.84],
         target:[x*.54,.36,Math.max(bowlingLane.deckEnd+.43,z-4.12)],fov:49+portrait*10-progress*8}

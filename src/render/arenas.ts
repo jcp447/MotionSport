@@ -1,4 +1,5 @@
 import { bowlingLane } from '../core/bowling'
+import { bowlingPinGeometry } from './bowlingEquipment'
 import { beachCourt, beachStands } from '../core/volleyball'
 import type { Vec3 } from '../motion/types'
 import type { SportId } from '../core/types'
@@ -315,7 +316,7 @@ function boxing(s: Shapes) {
 }
 
 function bowling(s: Shapes) {
-  const {halfWidth:w,spacing,deckEnd,pitEnd,pitDepth,gutterDepth,gutterWidth,dividerWidth,foulLine,apronEnd,headPin}=bowlingLane
+  const {halfWidth:w,spacing,deckEnd,pitEnd,pitDepth,gutterDepth,gutterWidth,dividerWidth,foulLine,apronEnd,headPin,pinSpacing,pinRowDepth}=bowlingLane
   const bodyWidth=7*spacing
   const length=foulLine-deckEnd, center=(foulLine+deckEnd)*.5
   const dark='#142d33', trim='#44746e'
@@ -332,12 +333,13 @@ function bowling(s: Shapes) {
   s.box([0,2.80,pitEnd-.30],[bodyWidth+1,3.8,.26],'#61847b')
   s.box([0,3.54,pitEnd+.02],[bodyWidth,.11,.13],'#b4d2a7')
   const random=seeded(451)
+  const distantPin=bowlingPinGeometry(9)
   const plankColors=['#cf9b66','#dfb580','#d6a771','#e5b982','#d0a06f']
   s.finish='wood'
   s.box([0,-.06,(foulLine+apronEnd)*.5],[bodyWidth,.12,apronEnd-foulLine],'#c19874')
   for(let lane=-3;lane<=3;lane++) {
     const x=lane*spacing
-    const planks=18
+    const planks=24
     s.finish='wood'
     for(let i=0;i<planks;i++) {
       const px=x-w+(i+.5)*(2*w/planks)
@@ -351,36 +353,37 @@ function bowling(s: Shapes) {
       const between=(deckEnd+foulLine)*.5, run=foulLine-deckEnd
       s.box([x+sign*(w+gutterWidth*.5),-gutterDepth-.027,between],[gutterWidth,.054,run],dark)
       s.box([x+sign*(w-.016),-gutterDepth*.5,between],[.024,gutterDepth,run],'#947350')
-      s.box([x+sign*(w+gutterWidth+dividerWidth*.5),.038,between],[dividerWidth,.17,run],trim)
-      s.box([x+sign*(w+gutterWidth+dividerWidth*.5),.126,between],[.043,.010,run],'#b6b387')
-      s.box([x+sign*(w+gutterWidth+dividerWidth*.5),.32,(pitEnd+headPin+.72)*.5],
-        [dividerWidth,1.78,headPin+.72-pitEnd],dark)
-      s.box([x+sign*(w+gutterWidth+dividerWidth*.5),.15,12.58],[.25,.30,.8],trim)
+      if(sign===1||lane===-3) {
+        const rail=x+sign*(w+gutterWidth+dividerWidth*.5)
+        s.box([rail,.055,between],[dividerWidth,.19,run],trim)
+        s.box([rail,.153,between],[dividerWidth*.58,.010,run],'#b6b387')
+        s.box([rail,.29,(pitEnd+headPin+.72)*.5],[dividerWidth,1.90,headPin+.72-pitEnd],dark)
+        s.box([rail,.15,12.58],[.25,.30,.8],trim)
+      }
     }
     s.box([x,-.275,deckEnd+.016],[2*w,.55,.033],'#514136')
     s.box([x,-pitDepth-.036,(deckEnd+pitEnd)*.5],[2*(w+gutterWidth),.072,deckEnd-pitEnd],'#101f25')
     s.box([x,.32,pitEnd-.09],[2*(w+gutterWidth),1.25,.18],'#18252b')
     s.box([x,.985,(deckEnd+pitEnd)*.5],[spacing-.05,.36,deckEnd-pitEnd+.16],dark)
     s.box([x,1.32,deckEnd+.18],[spacing-.04,.64,.48],trim)
-    s.box([x,1.43,deckEnd+.43],[1.11,.107,.04],lane===0?'#d6ef9e':'#8abab0')
-    s.box([x,1.04,deckEnd+.42],[1.28,.055,.039],'#c4c6a1')
+    s.box([x,1.43,deckEnd+.43],[1.42,.107,.04],lane===0?'#d6ef9e':'#8abab0')
+    s.box([x,1.04,deckEnd+.42],[1.69,.055,.039],'#c4c6a1')
     s.box([x,.004,foulLine],[2*w,.004,.041],ink)
     for(let marker=-3;marker<=3;marker++) {
-      const px=x+marker*.118, z=5.03+Math.abs(marker)*.19
+      const px=x+marker*w*.24, z=5.03+Math.abs(marker)*.19
       stripe(s,px-.020,z+.045,px,z-.035,pine,.005,.009)
       stripe(s,px+.020,z+.045,px,z-.035,pine,.005,.009)
       s.cylinder([px,.003,foulLine+1.64],.012,.012,.003,'#355e55',8)
     }
     if(lane!==0) {
       for(let row=0;row<4;row++) for(let col=0;col<=row;col++) {
-        const px=x+(col-row/2)*.3048,pz=headPin-row*.264
-        s.orb([px,.108,pz],[.059,.110,.059],white,8)
-        s.cylinder([px,.213,pz],.024,.027,.093,white,8)
-        s.cylinder([px,.275,pz],.024,.020,.020,'#b73349',8)
-        s.orb([px,.324,pz],[.033,.058,.033],white,8)
+        const px=x+(col-row/2)*pinSpacing,pz=headPin-row*pinRowDepth
+        s.geometry(distantPin.clone().translate(px,0,pz),white)
+        for(const y of [.2785,.3005]) s.cylinder([px,y,pz],.0228,.0232,.012,'#b73349',9)
       }
     }
   }
+  distantPin.dispose()
 }
 
 function golf(s: Shapes) {
