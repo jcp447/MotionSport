@@ -1,8 +1,9 @@
+import { normalizeAppearance, type Appearance } from '../characters/profile'
 import type { Action, AvatarStyle } from '../core/types'
 import type { MotionPose, Vec3 } from '../motion/types'
 import type { TraceSink } from './diagnostics'
 import { recoveryMs, type NetError } from './signal'
-export type Profile = { name: string; color: string; calibrated: boolean; avatar?: AvatarStyle }
+export type Profile = { name: string; color: string; calibrated: boolean; avatar?: AvatarStyle; character?: Appearance }
 export type Packet =
   | { t: 'hello'; key: string; profile: Profile; poseVersion?: 1; volleyFeedback?: 1 }
   | { t: 'profile'; profile: Profile }
@@ -25,9 +26,10 @@ function validProfile(p: Profile) {
     && typeof p.color === 'string' && /^#[0-9a-f]{6}$/i.test(p.color) && typeof p.calibrated === 'boolean'
     && (p.avatar === undefined || p.avatar === 'man' || p.avatar === 'woman')
 }
-export function normalizeProfile(name: string, color: string, calibrated: boolean, avatar?: AvatarStyle): Profile {
+export function normalizeProfile(name: string, color: string, calibrated: boolean, avatar?: AvatarStyle, appearance?: Appearance): Profile {
+  const character=normalizeAppearance(appearance)
   return { name: name.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu, '').trim().slice(0, 24) || 'Player',
-    color: /^#[0-9a-f]{6}$/i.test(color) ? color : '#a6d559', calibrated, ...(avatar === 'man' || avatar === 'woman' ? { avatar } : {}) }
+    color: /^#[0-9a-f]{6}$/i.test(color) ? color : '#a6d559', calibrated, ...(avatar === 'man' || avatar === 'woman' ? { avatar } : {}), ...(character ? {character} : {}) }
 }
 function counter(n: unknown): n is number {
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
@@ -86,10 +88,10 @@ export function readPacket(raw: unknown): Packet | null {
     const p = JSON.parse(raw) as Packet
     switch (p?.t) {
       case 'hello': return validProfile(p.profile) && typeof p.key === 'string' && /^[a-f0-9]{32}$/.test(p.key)
-        ? { t: 'hello', key: p.key, profile: normalizeProfile(p.profile.name, p.profile.color, p.profile.calibrated, p.profile.avatar),
+        ? { t: 'hello', key: p.key, profile: normalizeProfile(p.profile.name, p.profile.color, p.profile.calibrated, p.profile.avatar, p.profile.character),
           poseVersion: p.poseVersion === 1 ? 1 : undefined, volleyFeedback: p.volleyFeedback === 1 ? 1 : undefined } : null
       case 'profile': return validProfile(p.profile)
-        ? { t: 'profile', profile: normalizeProfile(p.profile.name, p.profile.color, p.profile.calibrated, p.profile.avatar) } : null
+        ? { t: 'profile', profile: normalizeProfile(p.profile.name, p.profile.color, p.profile.calibrated, p.profile.avatar, p.profile.character) } : null
       case 'game': return (p.bowlingReady===undefined || p.sport==='bowling' && typeof p.bowlingReady==='boolean') && (p.sport === null || ['tennis','bowling','golf','boxing','baseball','pingpong','badminton','volleyball'].includes(p.sport))
         && typeof p.status === 'string' && p.status.length <= 120 && (p.poseRun === undefined || counter(p.poseRun)) ? p : null
       case 'pose': return counter(p.run) && counter(p.seq) && validPose(p.pose) ? p : null

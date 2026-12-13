@@ -1,6 +1,8 @@
+import { makeOpponentPicker } from './courtRoster'
 import type { Action, Entity, GameConfig, GameEngine, GameFrame } from '../core/types'
 import { avatar, clamp, Events, skill, words } from './sportTools'
 
+const pickGolfers=makeOpponentPicker()
 const holes = [
   { x: -2, z: -6, par: 3, wind: 0.26 },
   { x: 3, z: -9, par: 3, wind: -0.5 },
@@ -20,7 +22,7 @@ const surfaceNames = {
 
 export function createGame(config: GameConfig): GameEngine {
   const players = config.players.slice(0, 4)
-  if (players.length === 1 && config.mode !== 'training') players.push({ id: 'cpu', name: 'CPU', color: '#ed8e66' })
+  if (players.length === 1 && config.mode !== 'training') players.push({...pickGolfers(config,2)[0],id:'cpu'})
   const scores = players.map(() => 0)
   const positions = players.map(tee)
   const holed = players.map(() => false)
@@ -133,7 +135,7 @@ export function createGame(config: GameConfig): GameEngine {
     entities[2].yaw = facing + 0.82
     if (!moving) { entities[2].x = p.x - 0.55; entities[2].z = p.z + 0.2 }
     return {
-      entities, view: moving && club !== 2 ? 'flight' : club === 2 ? 'putt' : 'address', scores: players.map((player, i) => ({ label: player.name, value: String(scores[i]) })),
+      entities, view: moving && club !== 2 ? 'flight' : club === 2 ? 'putt' : 'address', scores: players.map((player, i) => ({ label: player.name, character: player.character, value: String(scores[i]) })),
       activePlayer: active(), finished, winner, event: events.current,
       status: words('Hoyo ' + (hole + 1) + ' · Par ' + target.par + ' · ' + players[turn].name, 'Hole ' + (hole + 1) + ' · Par ' + target.par + ' · ' + players[turn].name),
       hint: moving || wait > 0 || finished ? notice : words(

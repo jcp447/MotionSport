@@ -1,5 +1,5 @@
 import { isPoseSport } from '../core/volleyball'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode } from 'react'
 import { Activity, ArrowLeft, ArrowUpRight, BatteryLow, Check, ChevronDown, CircleHelp, Crosshair, Gamepad2, Hand, Link2, Radio, RefreshCcw, ScanLine, SlidersHorizontal, Smartphone, UserRound, Wifi, Zap } from 'lucide-react'
 import type { Action, Lang, SportId } from '../core/types'
 import { ControllerLink } from '../net/client'
@@ -8,19 +8,24 @@ import { actionName, isSport, sportActions, sportNames } from './actions'
 import type { Hand as PlayingHand } from './sensors'
 import { useGestures } from './useGestures'
 import { BowlingAim } from '../ui/BowlingAim'
+import { AvatarPortrait } from '../ui/AvatarPortrait'
+import { bodyType, shirtColor, updateTrait } from '../characters/profile'
+import { readLibrary, sessionCharacter, writeLibrary, type CharacterLibrary } from '../characters/library'
 import './controller.css'
+
+const CharacterStudio=lazy(()=>import('../ui/CharacterStudio'))
 
 const palette = [
   ['#c5ed62', 'Lima', 'Lime'], ['#ff875a', 'Mandarina', 'Tangerine'], ['#7bd8e3', 'Aqua', 'Aqua'],
   ['#af9beb', 'Lavanda', 'Lavender'], ['#f4b4c7', 'Rosa', 'Pink'], ['#9ec3ff', 'Azul', 'Blue']
 ]
-type Preferences = { avatar: 'man' | 'woman'; name: string; color: string; hand: PlayingHand; sensitivity: number; vibration: boolean }
+type Preferences = { avatar?: 'man' | 'woman'; name: string; color: string; hand: PlayingHand; sensitivity: number; vibration: boolean }
 function loadPreferences(): Preferences {
-  const defaults: Preferences = { avatar: 'man', name: '', color: palette[0][0], hand: 'right', sensitivity: 1, vibration: true }
+  const defaults: Preferences = { name: '', color: '', hand: 'right', sensitivity: 1, vibration: true }
   try {
     const p = JSON.parse(localStorage.getItem('motionsport:controller') || '{}') as Partial<Preferences>
     return {
-      avatar: p.avatar === 'woman' ? 'woman' : 'man',
+      avatar: p.avatar==='woman'||p.avatar==='man'?p.avatar:undefined,
       name: typeof p.name === 'string' ? p.name.slice(0, 24) : '',
       color: palette.some(c => c[0] === p.color) ? p.color! : defaults.color,
       hand: p.hand === 'left' ? 'left' : 'right',
@@ -73,6 +78,9 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   const state = useSyncExternalStore(link.subscribe, link.getSnapshot)
   const [pairing, setPairing] = useState(() => window.location.hash.startsWith('#join='))
   const [prefs, setPrefs] = useState(loadPreferences)
+  const [library,setLibrary]=useState(readLibrary)
+  const [assigned,setAssigned]=useState(()=>sessionCharacter())
+  const [studio,setStudio]=useState(false)
   const [practiceSport, setPracticeSport] = useState<SportId>('tennis')
   const [override, setOverride] = useState<string>('')
   const [power, setPower] = useState(.72)
@@ -92,15 +100,45 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   const inGame = connected && isSport(state.sport)
   const sport = isSport(state.sport) ? state.sport : practiceSport
   const effectiveOverride = sportActions[sport].includes(override) ? override : null
-  const playerName = prefs.name.trim() || t('Jugador', 'Player')
+  const saved=library.profiles.find(p=>p.key===library.selected)
+  const baseCharacter=saved?.character??assigned.character
+  const avatar=prefs.avatar??bodyType(baseCharacter)
+  const character=useMemo(()=>avatar===bodyType(baseCharacter)?baseCharacter:
+    updateTrait(baseCharacter,'body',avatar==='woman'?1:0),[baseCharacter,avatar])
+  const playerName=prefs.name.trim()||saved?.name||assigned.name
+  const playerColor=prefs.color||shirtColor(character)
+  function commitCharacter(next:CharacterLibrary) {
+    const chosen=next.profiles.find(p=>p.key===next.selected)
+    if(chosen||next.selected!==library.selected)
+      setPrefs(previous=>({...previous,avatar:undefined,name:chosen?.name??'',color:'',hand:chosen?.hand??previous.hand}))
+    setLibrary(next)
+    return writeLibrary(next)
+  }
+  function playAssigned() {
+    setAssigned(sessionCharacter(true,assigned.id))
+    setPrefs(previous=>({...previous,name:'',color:'',avatar:undefined}))
+    commitCharacter({...library,selected:null})
+    setStudio(false)
+  }
   const update = <K extends keyof Preferences>(key: K, value: Preferences[K]) => setPrefs(p => ({ ...p, [key]: value }))
 
   useEffect(() => () => link.close(), [link])
   useEffect(() => {
     try { localStorage.setItem('motionsport:controller', JSON.stringify(prefs)) } catch { /* Private browsing can disable storage. */ }
-    link.setProfile(playerName, prefs.color, prefs.avatar)
-  }, [link, playerName, prefs])
+  }, [prefs])
+  useEffect(()=>link.setProfile(playerName,playerColor,avatar,character),[link,playerName,playerColor,avatar,character])
   useEffect(() => { if (connected) setPairing(false) }, [connected])
+  useEffect(() => { if (inGame) setStudio(false) }, [inGame])
+  useEffect(()=>{
+    function openInvitation() {
+      if(!location.hash.startsWith('#join=')) return
+      setStudio(false)
+      setPairing(true)
+      setNotice('')
+    }
+    window.addEventListener('hashchange',openInvitation)
+    return ()=>window.removeEventListener('hashchange',openInvitation)
+  },[])
   useEffect(() => { setLast(null); setOverride('') }, [sport])
 
   const perform = (action: Action) => {
@@ -287,10 +325,19 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
       {inGame && sport === 'tennis' && !state.poseTracking && <p className="ctrl-warning" role="status">{t('Esta consola usa una versión anterior. Actualiza MotionSport en la tablet y vuelve a vincular el mando para mover la raqueta.', 'This console uses an older version. Update MotionSport on the tablet and pair again to move the racket.')}</p>}
       {inGame && sport === 'tennis' && state.poseTracking && !motion.active && !touchReady && <p className="ctrl-warning" role="status">{t('Pulsa Activar sensores para mover la raqueta en tiempo real.', 'Enable sensors to move the racket in real time.')}</p>}
       {lowBattery && <p className="ctrl-warning"><BatteryLow size={17}/>{batteryLabel}</p>}
+      {!inGame&&<button type="button" className="ctrl-outline ctrl-character-link" onClick={()=>setStudio(true)}>
+        <AvatarPortrait character={character} name={playerName}/>
+        <span className="ctrl-character-label"><strong>{t('Mi personaje','My character')}</strong><small>{playerName}</small></span>
+        <ArrowUpRight size={17} aria-hidden="true"/>
+      </button>}
+      {studio&&!inGame&&<Suspense fallback={<p role="status">{t('Abriendo editor…','Opening editor…')}</p>}>
+        <CharacterStudio lang={lang} library={library} current={{name:playerName,hand:prefs.hand,character}}
+          commit={commitCharacter} automatic={playAssigned} close={()=>setStudio(false)}/>
+      </Suspense>}
       <Panel key={inGame ? 'profile-playing' : 'profile-room'} icon={<UserRound/>} title={t('Perfil de jugador', 'Player profile')} expanded={!inGame}>
         <label className="ctrl-field"><span>{t('Alias', 'Nickname')}</span><input maxLength={24} placeholder={t('Jugador', 'Player')} value={prefs.name} onChange={e => update('name', e.target.value)} autoComplete="off" /></label>
         <label className="ctrl-field"><span>{sport === 'volleyball' ? t('Personaje de voleibol', 'Volleyball character') : sport==='bowling' ? t('Personaje de bolos','Bowling character') : t('Personaje de tenis', 'Tennis character')}</span>
-          <select value={prefs.avatar} onChange={event => update('avatar', event.target.value === 'woman' ? 'woman' : 'man')}>
+          <select value={avatar} onChange={event => update('avatar', event.target.value === 'woman' ? 'woman' : 'man')}>
             <option value="man">{t('Hombre', 'Man')}</option>
             <option value="woman">{t('Mujer', 'Woman')}</option>
           </select>

@@ -1,3 +1,4 @@
+import type { Appearance } from "../characters/profile";
 import type { ArmPose, MotionPose, TennisTelemetry } from "../motion/types";
 import type { TennisEvent, TennisExpression } from "./tennisEvents";
 
@@ -23,6 +24,7 @@ export interface Player {
   name: string;
   color: string;
   avatar?: AvatarStyle;
+  character?: Appearance;
 }
 export interface GameConfig {
   sport: SportId;
@@ -53,6 +55,7 @@ export interface Entity {
   rotation?: { x: number; y: number; z: number; w: number };
   color?: string;
   avatar?: AvatarStyle;
+  character?: Appearance;
   action?: string;
   arm?: ArmPose;
   hands?: [ArmPose, ArmPose];
@@ -66,7 +69,7 @@ export interface Entity {
 }
 export interface GameFrame {
   entities: Entity[];
-  scores: { label: string; value: string }[];
+  scores: { label: string; value: string; character?: Appearance }[];
   status: LocalText;
   hint: LocalText;
   activePlayer: number;

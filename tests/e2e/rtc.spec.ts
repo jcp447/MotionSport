@@ -1,3 +1,5 @@
+import { characterCatalog } from '../../src/characters/catalog';
+import type { Appearance } from '../../src/characters/profile';
 import { expect, test, type Page } from '@playwright/test';
 import type { HostRoom } from '../../src/net/host';
 import type { MotionPose } from '../../src/motion/types';
@@ -19,13 +21,13 @@ async function openPeer(page: Page) {
   await page.goto(fixture);
   await page.waitForFunction(() => !!window.peerFixture);
 }
-async function pair(host: Page, controller: Page, name: string, reconnect?: string) {
+async function pair(host: Page, controller: Page, name: string, reconnect?: string, character?: Appearance) {
   const offer = await host.evaluate(id => window.peerFixture.host.invite(id), reconnect);
-  const answer = await controller.evaluate(async ({name, offer}) => {
+  const answer = await controller.evaluate(async ({name, offer, character}) => {
     const {client} = window.peerFixture;
-    client.setProfile(name, '#339977');
+    client.setProfile(name, '#339977', undefined, character);
     return client.answer(offer);
-  }, {name, offer});
+  }, {name, offer, character});
   await host.evaluate(answer => window.peerFixture.host.accept(answer), answer);
   await expect.poll(() => controller.evaluate(() => window.peerFixture.client.getSnapshot().state)).toBe('connected');
   await expect.poll(() => host.evaluate(name => window.peerFixture.host.getSnapshot().some(peer => peer.connected && peer.name === name), name)).toBe(true);
@@ -37,9 +39,10 @@ test('four real peers, bounded rooms, gameplay, measured RTT, disconnect, re-pai
   try {
     const controllers = await Promise.all(contexts.map(context => context.newPage()));
     await Promise.all([page, ...controllers].map(openPeer));
-    for (const [i, controller] of controllers.entries()) await pair(page, controller, 'Player ' + (i + 1));
+    for (const [i, controller] of controllers.entries()) await pair(page, controller, 'Player ' + (i + 1), undefined, characterCatalog[i].character);
     const peers = await page.evaluate(() => window.peerFixture.host.getSnapshot());
     expect(new Set(peers.map(peer => peer.id)).size).toBe(4);
+    expect(peers.map(peer=>peer.character)).toEqual(characterCatalog.slice(0,4).map(p=>p.character));
     // A fifth invitation cannot displace an active controller.
     const rejected = await page.evaluate(async () => {
       try { await window.peerFixture.host.invite(); return false; } catch { return true; }
@@ -116,7 +119,8 @@ test('four real peers, bounded rooms, gameplay, measured RTT, disconnect, re-pai
     expect(await page.evaluate(id => window.peerFixture.poses.filter(p => p.id === id).at(-1)?.pose, first.id)).toBeNull();
     const replacement = await contexts[0].newPage();
     await openPeer(replacement);
-    await pair(page, replacement, 'Player 1', first.id);
+    await pair(page, replacement, 'Player 1', first.id, characterCatalog[0].character);
+    expect(await page.evaluate(id=>window.peerFixture.host.getSnapshot().find(peer=>peer.id===id)?.character,first.id)).toEqual(characterCatalog[0].character);
     await expect.poll(() => page.evaluate(id => window.peerFixture.host.getSnapshot().find(peer => peer.id === id)?.connected, first.id)).toBe(true);
     await page.evaluate(id => window.peerFixture.host.kick(id), first.id);
     await expect.poll(() => page.evaluate(() => window.peerFixture.host.getSnapshot().length)).toBe(3);

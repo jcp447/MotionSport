@@ -124,3 +124,8 @@
 .ctrl-bowl-grip small { font-size:clamp(.78rem,3.8vw,1.08rem); }
 .ctrl-bowl-grip[aria-pressed="true"] { background:#f7ce79; }
 .ctrl-bowl-grip:disabled { background:#a1bca0; }
+
+.ctrl-character-link { display:flex; width:100%; align-items:center; justify-content:space-between; gap:.7rem; }
+.ctrl-character-link .character-portrait { width:2.4rem; height:2.4rem; }
+.ctrl-character-label { display:grid; flex:1; text-align:left; }
+.ctrl-character-label small { font-weight:450; }

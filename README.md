@@ -118,3 +118,7 @@ Durante la partida la comunicación es directa entre dispositivos y el juego usa
 Consulta [TESTING.md](TESTING.md) para resultados y el alcance de las pruebas. Queda validar cámaras físicas, calidad de gestos, permisos PWA en Safari y Chrome móviles, rendimiento y batería en tablets de gama media, compatibilidad iOS↔Android en Wi-Fi real y latencia de gesto a pantalla. Los deportes usan formatos de partida abreviados. Quedan por desarrollar calendarios de torneo persistentes, reglas federativas adicionales, doble mando por boxeador, música de fondo, sonido ambiental y selección automática de jugadas destacadas.
 
 Los recursos propios y el código se distribuyen bajo [MIT](LICENSE). Las bibliotecas y fuentes conservan sus [avisos de licencia](public/THIRD_PARTY_NOTICES.md).
+
+### Personajes
+
+En el mando, **Mi personaje** abre el editor 3D y el catálogo de 32 personajes. Los perfiles guardados están disponibles en el mismo navegador. El catálogo asigna un personaje temporal cuando el jugador entra directamente. [Editor, almacenamiento y capturas](docs/personajes.md).

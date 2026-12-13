@@ -280,6 +280,11 @@ export class Renderer {
     for (const entity of frame.entities) {
       const objectId=this.sport==="bowling" && entity.kind==="ball" ? "bowling-ball-"+entity.color : entity.id;
       let object = this.objects.get(objectId);
+      if (object instanceof Athlete && !object.matches(entity)) {
+        object.disposeModel();
+        object.removeFromParent();
+        object = undefined;
+      }
       if (!object) {
         object =
           entity.kind === "player"

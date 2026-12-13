@@ -116,7 +116,7 @@ export class HostRoom {
         }
         if (packet.t === 'profile') {
           const calibrationChanged = seat.info.calibrated !== packet.profile.calibrated
-          Object.assign(seat.info, packet.profile)
+          Object.assign(seat.info, packet.profile, { character: packet.profile.character })
           if (calibrationChanged) this.syncGame(seat)
           this.publish()
         }

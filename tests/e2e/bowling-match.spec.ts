@@ -1,3 +1,4 @@
+import { characterCatalog } from '../../src/characters/catalog'
 import { expect,test,type Page } from '@playwright/test'
 import { pairPhone } from './pairPhone'
 
@@ -23,7 +24,10 @@ test('plays bowling with independent aim, a ten-frame card and a physical gutter
   const card=page.getByTestId('bowling-scoreboard')
   await expect(card).toBeVisible()
   expect(await card.getByRole('columnheader').count()).toBe(12)
-  await expect(card.getByText('Mara',{exact:true})).toBeVisible()
+  const opponent=card.getByRole('rowheader').nth(1)
+  await expect(opponent).toBeVisible()
+  const opponentName=await opponent.textContent()
+  expect(characterCatalog.some(character=>character.name===opponentName)).toBe(true)
   const reading=page.getByTestId('bowling-aim-reading')
   await expect(reading).toHaveText('0.00 m · 0.00°')
   const move=page.getByRole('button',{name:'Mover a la derecha',exact:true})

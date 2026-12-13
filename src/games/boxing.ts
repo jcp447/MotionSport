@@ -101,7 +101,7 @@ export function createGame(config: GameConfig): GameEngine {
     return {
       entities: fighters.map((f, i) => avatar('p' + i, slots[i], f.offset + Math.sin(elapsed * 1.4 + i) * 0.12,
         sideSign(i as Side) * ((f.attack ? 0.64 : 0.84) + f.recoil + Math.cos(elapsed * 1.7 + i) * 0.06), f.anim > 0 ? f.pose : '')),
-      scores: fighters.map((f, i) => ({ label: slots[i].name, value: '♥ ' + Math.ceil(f.hp) + ' · ⚡ ' + Math.round(f.stamina) })),
+      scores: fighters.map((f, i) => ({ label: slots[i].name, character:slots[i].character, value: '♥ ' + Math.ceil(f.hp) + ' · ⚡ ' + Math.round(f.stamina) })),
       status: words('Asalto ' + round + ' · 0:' + time, 'Round ' + round + ' · 0:' + time),
       hint: interval > 0 || finished || events.current ? message : words('Jab rápido, gancho potente. Bloquea o esquiva para recuperar tiempo.', 'Jab for speed, hook for power. Block or dodge to buy time.'),
       activePlayer: 0, finished, winner, event: events.current,

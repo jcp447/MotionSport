@@ -39,7 +39,9 @@ export function createGame(config: GameConfig): GameEngine {
   const colors = ['#d3fa5c', '#ff8152', '#4ad5bc', '#efbe69']
   const avatars: Avatar[] = Array.from({ length: count }, (_, n) => ({
     id: 'p' + n, kind: 'player', x: 0, y: 0, z: 0, yaw: sideOf(n) ? 0 : Math.PI,
-    color: config.players[n]?.color || colors[n], avatar: config.players[n]?.avatar ?? opponents[n-config.players.length]?.avatar ?? 'man', flash: 0
+    color: count===4?colors[n%2]:(config.players[n]?.color ?? opponents[n-config.players.length]?.color ?? colors[n]),
+    avatar: config.players[n]?.avatar ?? opponents[n-config.players.length]?.avatar ?? 'man',
+    character: config.players[n]?.character ?? opponents[n-config.players.length]?.character, flash: 0
   }))
   const stride = avatars.map(() => ({x:0, z:0}))
   const grips: Grip[] = avatars.map(() => ({ timeline: new PoseTimeline(), stroke: new StrokeHistory(), enabled: false }))
@@ -750,7 +752,7 @@ export function createGame(config: GameConfig): GameEngine {
             resetFade: bounceCall && score.winner === null
               ? clamp(1-timer/resetFadeSeconds,0,1) : resetFade/resetFadeSeconds,
             sides: ([0,1] as Side[]).map(side => ({
-              players: (count === 4 ? [side, side+2] : [side]).map(slot => ({name:name(slot),color:avatars[slot].color!})),
+              players: (count === 4 ? [side, side+2] : [side]).map(slot => ({name:name(slot),color:avatars[slot].color!,character:avatars[slot].character})),
               points: score.label(side), games: score.games[side],
             })),
           }, ballVelocity:xyz(velocity), ballSpin:xyz(ball.spin), impact, trail:trail.slice(), controllers,

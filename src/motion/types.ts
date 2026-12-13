@@ -1,3 +1,4 @@
+import type { Appearance } from '../characters/profile'
 import type { TennisNetRipple } from '../core/tennisEvents'
 
 /** Metres, seconds and radians. In athlete space +Y is up and +Z faces the net. */
@@ -39,7 +40,7 @@ export interface TennisPresentation {
   targetGames?: number
   winner?: 0 | 1
   resetFade?: number
-  sides: { players: { name: string; color: string }[]; points: string; games: number }[]
+  sides: { players: { name: string; color: string; character?: Appearance }[]; points: string; games: number }[]
   bounceCall?: { kind: 'out' | 'doubleBounce'; at: Vec3 }
 }
 

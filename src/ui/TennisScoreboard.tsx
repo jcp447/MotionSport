@@ -1,3 +1,4 @@
+import { AvatarPortrait } from './AvatarPortrait'
 import type { Lang } from '../core/types'
 import type { TennisPresentation } from '../motion/types'
 
@@ -15,7 +16,7 @@ export function TennisScoreboard({ score, training, hidden, lang }: {
         </div>
         <div className="tennis-score-name">
           {side.players.map((player, slot) => <span key={slot} title={player.name}>
-            <i style={{ backgroundColor: player.color }} />{player.name}
+            <AvatarPortrait character={player.character} name={player.name}/>{player.name}
           </span>)}
         </div>
         <b className="tennis-points" data-testid={'tennis-points-' + index}>{side.points}</b>
