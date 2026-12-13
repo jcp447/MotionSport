@@ -183,7 +183,7 @@ export class Renderer {
         this.scene.add(this.tennisShadows);
       }
       if (sport === "bowling") {
-        this.bowlingView=new BowlingLaneView(this.material);
+        this.bowlingView=new BowlingLaneView(this.material,quality==="low");
         this.tennisShadows=new TennisShadows([.15,1,-.12]);
         this.scene.add(this.bowlingView,this.tennisShadows);
       }
@@ -289,7 +289,8 @@ export class Renderer {
         this.scene.add(object);
       }
       object.visible = true;
-      if (object instanceof Athlete)
+      if (object instanceof Athlete) {
+        if(frame.bowling) object.bowlingOpacity(frame.bowling.aim.ghost);
         object.update(
           entity,
           dt,
@@ -297,9 +298,9 @@ export class Renderer {
           frame.finished &&
             frame.winner !== undefined &&
             (entity.id === "p" + frame.winner || this.sport==="bowling" && entity.id === "bowler"+frame.winner),
-          this.sport === "tennis" ? tennisStrokeStance(frame,entity) : this.sport === "bowling" ? entity.action!=="approach" && entity.action!=="backswing" : this.sport === "volleyball" && (entity.airborne || entity.crouch!>.09 || !frame.volleyball?.inPlay),
+          this.sport === "tennis" ? tennisStrokeStance(frame,entity) : this.sport === "bowling" ? !['approach','backswing','forward'].includes(entity.action??'') : this.sport === "volleyball" && (entity.airborne || entity.crouch!>.09 || !frame.volleyball?.inPlay),
         );
-      else {
+      } else {
         object.position.set(entity.x, entity.y, entity.z);
         if (entity.rotation) {
           const {x, y, z, w} = entity.rotation;
@@ -313,12 +314,13 @@ export class Renderer {
     if (shadows) {
       for (const e of frame.entities) {
         if (e.kind === "ball") {
+          if(this.sport==='bowling'&&e.y<.0) continue;
           const height = Math.min(7,e.y);
-          const base=this.sport === "volleyball" ? beachCourt.radius : .19;
+          const base=this.sport === "volleyball" ? beachCourt.radius : this.sport==='bowling'?.105:.19;
           const depth=this.sport === "volleyball" ? beachCourt.radius*.84 : .16;
           shadows.addShadow(e,base+height*.026,depth+height*.021,.61-height*.032);
         }
-        if (this.sport==="bowling" && e.kind==="pin") shadows.addShadow(this.shadowPoint.set(e.x,.12+e.y,e.z),.14,.12,.33);
+        if (this.sport==="bowling" && e.kind==="pin" && e.y>=-.025) shadows.addShadow(this.shadowPoint.set(e.x,.065+e.y,e.z),.105,.075,.33);
         if (e.kind !== "player") continue;
         shadows.addShadow(this.shadowPoint.set(e.x,.62+(this.sport === "volleyball" ? e.y : 0),e.z),.59,.48,.39);
         if (this.sport !== "tennis") continue;
@@ -393,6 +395,8 @@ export class Renderer {
     }
     view.setScissorTest(false);
   }
+  bowlingListener():Vec3 { return this.flat?.bowlingListener()??this.cameras[0].camera.position; }
+
   tennisPoint(p: Vec3, pane = 0) {
     if (this.flat) return this.flat.tennisPoint(p,pane);
     const rig = this.cameras[pane];

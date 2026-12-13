@@ -1,3 +1,4 @@
+import { bowlingLane } from '../core/bowling'
 import type { GameFrame, SportId } from '../core/types'
 
 type Position = [number, number, number]
@@ -58,17 +59,23 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
     case 'bowling': {
       const bowler=frame.entities.find(e=>e.kind==='player')
       const px=bowler?.x??0, pz=bowler?.z??11
-      if(frame.bowling?.phase==='finished') return {
-        eye:[px-1.6,2.8,pz-4.9-portrait],target:[px,.99,pz],fov:43+portrait*6,
+      const lane=frame.bowling
+      if(lane?.phase==='finished') return {
+        eye:[px-1.6,2.5,pz-4.9-portrait],target:[px,.99,pz],fov:43+portrait*6,
       }
-      if (frame.view === 'approach') return {
-        eye:[px*.70+.84,3.0+portrait*.36,pz+5.23+portrait],
-        target:[px*.31,.45,2.60],fov:41+portrait*11,
+      if(frame.view==='approach') {
+        const heading=lane?.aim.yaw??0, center=lane?.aim.x??0
+        const rise=1-(lane?.aim.ghost??1)
+        const behind=2.65+portrait*1.11+rise*.33, eyeZ=pz+behind
+        const onAim=(z:number)=>center+Math.tan(heading)*(bowlingLane.release-z)
+        const targetZ=pz-10.4
+        return {eye:[onAim(eyeZ),1.43+portrait*.14+rise*.21,eyeZ],
+          target:[onAim(targetZ),.28-rise*.08,targetZ],fov:49+portrait*11}
       }
-      if (frame.view === 'deck') return { eye: [1.50, 2.03, -5.06], target: [0, .34, -9.93], fov: 40 + portrait * 13 }
-      const progress=clamp((8.90-z)/18.19,0,1)
-      return {eye:[x*.81+.40*(1-progress),2.79-progress*.98,z+5.25+portrait*1.3],
-        target:[x*.61,.35,Math.max(-10.5,z-5.7)],fov:40+portrait*12}
+      if(frame.view==='deck') return {eye:[.79,1.20,-6.46],target:[0,.16,bowlingLane.deckEnd+.44],fov:39+portrait*12}
+      const progress=clamp((bowlingLane.release-z)/18.19,0,1)
+      return {eye:[x*.89,1.41-progress*.35,z+3.68+portrait*.84],
+        target:[x*.54,.36,Math.max(bowlingLane.deckEnd+.43,z-4.12)],fov:49+portrait*10-progress*8}
     }
     case 'golf': {
       const flag = frame.entities.find(e => e.id === 'cup')

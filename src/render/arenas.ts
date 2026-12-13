@@ -1,3 +1,4 @@
+import { bowlingLane } from '../core/bowling'
 import { beachCourt, beachStands } from '../core/volleyball'
 import type { Vec3 } from '../motion/types'
 import type { SportId } from '../core/types'
@@ -10,7 +11,7 @@ export const arenas = {
   badminton: { width: 3.05, depth: 6.7, sky: '#cce4d8', court: '#419381', under: '#75b3a5', net: 1.55 },
   pingpong: { width: 2, depth: 3.5, sky: '#cce5db', court: '#3e8099', under: '#dca978', net: 0.48 },
   volleyball: { width: beachCourt.width, depth: beachCourt.depth, sky: '#a4cdd1', court: '#e2ba81', under: '#e0b67c', net: beachCourt.net },
-  bowling: { width: 1.68, depth: 10, sky: '#3a565a', court: '#d8ab73', under: '#395e60', net: 0 },
+  bowling: { width: bowlingLane.halfWidth, depth: 10, sky: '#3a565a', court: '#d8ab73', under: '#395e60', net: 0 },
   golf: { width: 6, depth: 12, sky: '#c9ebe1', court: '#79af6e', under: '#94bc7c', net: 0 },
   boxing: { width: 3.2, depth: 3.2, sky: '#d8e6d9', court: '#669b9c', under: '#ccab82', net: 0 },
   baseball: { width: 7, depth: 9, sky: '#cde9df', court: '#79bb93', under: '#80b791', net: 0 },
@@ -314,63 +315,69 @@ function boxing(s: Shapes) {
 }
 
 function bowling(s: Shapes) {
-  s.box([0, -.4, 0], [43, .6, 65], '#214149')
-  s.box([0, 5.85, 0], [43,.28,65], '#19383d')
+  const {halfWidth:w,spacing,deckEnd,pitEnd,pitDepth,gutterDepth,gutterWidth,dividerWidth,foulLine,apronEnd,headPin}=bowlingLane
+  const bodyWidth=7*spacing
+  const length=foulLine-deckEnd, center=(foulLine+deckEnd)*.5
+  const dark='#142d33', trim='#44746e'
+  s.box([0,-.69,0],[bodyWidth+1.6,.25,32],'#214149')
+  s.box([0,5.1,0],[bodyWidth+1,.22,31],'#1b3c41')
   for(let z=-10;z<15;z+=4.5) {
-    s.box([0,5.63,z],[41,.21,.31],'#46615c')
-    for(const x of [-9,-4.08,0,4.08,9]) s.box([x,5.49,z],[2.12,.07,.29],'#ffe7b0')
+    s.box([0,4.92,z],[bodyWidth,.15,.25],'#52706c')
+    for(let i=-3;i<=3;i++) s.box([i*spacing,4.81,z],[1.08,.04,.22],'#fff4d5')
   }
-  for(const x of [-10.2,10.2]) {
-    s.box([x,2.7,1],[.22,5.4,28],'#2d4d52')
-    s.box([x,2.22,1],[.28,.19,28],'#6b9b8a')
+  for(const x of [-bodyWidth*.5-.40,bodyWidth*.5+.40]) {
+    s.box([x,2.4,.4],[.18,4.9,29],'#37606a')
+    s.box([x,1.66,.4],[.194,.14,29],'#639a91')
   }
-  s.box([0, 2.3, -13.1], [45, 4.8, .6], '#537f82')
-  s.box([0, .5, -12.56], [44, 1.1, .55], '#254c53')
-  for (let i = 0; i < 13; i++) {
-    s.box([-18 + i * 3, 2.72, -12.74], [1.32, 3.1, .06], i % 3 === 0 ? '#e5aa71' : '#92bca9', -.46)
-  }
-  const rand = seeded(451)
-  for (let lane = -2; lane <= 2; lane++) {
-    const x = lane * 4.08
-    s.box([x, -.082, 1.3], [3.36, .16, 25.8], '#b98155')
-    s.finish = 'wood'
-    for (let plank = 0; plank < 13; plank++) {
-      const px = x - 1.68 + (plank + .5) * (3.36 / 13)
-      const plankColors = ['#cf9b66', '#dfb580', '#d6a771', '#e8be85', '#ddb177']
-      const cut = -8 + rand() * 14
-      s.box([px, -.004, (cut - 11.5) / 2], [.253, .012, cut + 11.5], plankColors[Math.floor(rand() * 5)])
-      s.box([px, -.004, (cut + 14) / 2], [.253, .012, 14 - cut - .014], plankColors[Math.floor(rand() * 5)])
+  s.box([0,2.80,pitEnd-.30],[bodyWidth+1,3.8,.26],'#61847b')
+  s.box([0,3.54,pitEnd+.02],[bodyWidth,.11,.13],'#b4d2a7')
+  const random=seeded(451)
+  const plankColors=['#cf9b66','#dfb580','#d6a771','#e5b982','#d0a06f']
+  s.finish='wood'
+  s.box([0,-.06,(foulLine+apronEnd)*.5],[bodyWidth,.12,apronEnd-foulLine],'#c19874')
+  for(let lane=-3;lane<=3;lane++) {
+    const x=lane*spacing
+    const planks=18
+    s.finish='wood'
+    for(let i=0;i<planks;i++) {
+      const px=x-w+(i+.5)*(2*w/planks)
+      const cut=deckEnd+length*(.23+.72*random())
+      const color=plankColors[Math.floor(random()*plankColors.length)]
+      s.box([px,-.014,(cut+deckEnd)*.5],[2*w/planks,.028,cut-deckEnd],color)
+      s.box([px,-.014,(cut+foulLine)*.5],[2*w/planks,.028,foulLine-cut],plankColors[Math.floor(random()*plankColors.length)])
     }
-    s.finish = 'smooth'
-    for (const side of [-1, 1]) {
-      s.box([x + side * 1.81, -.045, 1.25], [.25, .075, 25.7], '#294d53')
-      s.box([x + side * 1.98, .055, 1.2], [.095, .11, 25.8], '#6a887d')
+    s.finish='smooth'
+    for(const sign of [-1,1]) {
+      const between=(deckEnd+foulLine)*.5, run=foulLine-deckEnd
+      s.box([x+sign*(w+gutterWidth*.5),-gutterDepth-.027,between],[gutterWidth,.054,run],dark)
+      s.box([x+sign*(w-.016),-gutterDepth*.5,between],[.024,gutterDepth,run],'#947350')
+      s.box([x+sign*(w+gutterWidth+dividerWidth*.5),.038,between],[dividerWidth,.17,run],trim)
+      s.box([x+sign*(w+gutterWidth+dividerWidth*.5),.126,between],[.043,.010,run],'#b6b387')
+      s.box([x+sign*(w+gutterWidth+dividerWidth*.5),.32,(pitEnd+headPin+.72)*.5],
+        [dividerWidth,1.78,headPin+.72-pitEnd],dark)
+      s.box([x+sign*(w+gutterWidth+dividerWidth*.5),.15,12.58],[.25,.30,.8],trim)
     }
-    s.box([x,.008,9.02], [3.36, .016, .085], ink)
-    for (let marker = -3; marker <= 3; marker++) {
-      const px = x + marker * .37
-      const z = 5.5 + Math.abs(marker) * .22
-      stripe(s, px - .045, z + .13, px, z -.05, pine, .014, .032)
-      stripe(s, px + .045, z + .13, px, z -.05, pine, .014, .032)
+    s.box([x,-.275,deckEnd+.016],[2*w,.55,.033],'#514136')
+    s.box([x,-pitDepth-.036,(deckEnd+pitEnd)*.5],[2*(w+gutterWidth),.072,deckEnd-pitEnd],'#101f25')
+    s.box([x,.32,pitEnd-.09],[2*(w+gutterWidth),1.25,.18],'#18252b')
+    s.box([x,.985,(deckEnd+pitEnd)*.5],[spacing-.05,.36,deckEnd-pitEnd+.16],dark)
+    s.box([x,1.32,deckEnd+.18],[spacing-.04,.64,.48],trim)
+    s.box([x,1.43,deckEnd+.43],[1.11,.107,.04],lane===0?'#d6ef9e':'#8abab0')
+    s.box([x,1.04,deckEnd+.42],[1.28,.055,.039],'#c4c6a1')
+    s.box([x,.004,foulLine],[2*w,.004,.041],ink)
+    for(let marker=-3;marker<=3;marker++) {
+      const px=x+marker*.118, z=5.03+Math.abs(marker)*.19
+      stripe(s,px-.020,z+.045,px,z-.035,pine,.005,.009)
+      stripe(s,px+.020,z+.045,px,z-.035,pine,.005,.009)
+      s.cylinder([px,.003,foulLine+1.64],.012,.012,.003,'#355e55',8)
     }
-    for(const side of [-1,1]) {
-      s.box([x+side*1.78,.74,-11.72],[.27,1.48,.70],'#254452')
-      s.box([x+side*1.85,.30,12.61],[.48,.52,1.33],'#254452')
-      s.orb([x+side*1.85,.64,12.60],[.26,.12,.55],'#e9b86c',10)
-    }
-    s.box([x,2.07,-11.85],[3.96,1.02,.52],'#204b51')
-    s.box([x,2.29,-11.53],[2.90,.055,.05],lane===0?'#b9e57b':'#83b5a8')
-    s.box([x, 1.46, -11.85], [3.9, .42, .65], ink)
-    s.box([x, 1.39, -11.51], [2.95, .075, .035], lane === 0 ? lime : '#9fceae')
-    if (lane !== 0) {
-      for (let row = 0; row < 4; row++) {
-        for (let col = 0; col <= row; col++) {
-          const px = x + (col - row / 2) * .84
-          const pz = -9.29 - row * .265
-          s.orb([px, .28, pz], [.12, .28, .12], white, 8)
-          s.cylinder([px, .51, pz], .063, .058, .2, coral, 8)
-          s.orb([px, .65, pz], [.09, .11, .09], white, 8)
-        }
+    if(lane!==0) {
+      for(let row=0;row<4;row++) for(let col=0;col<=row;col++) {
+        const px=x+(col-row/2)*.3048,pz=headPin-row*.264
+        s.orb([px,.108,pz],[.059,.110,.059],white,8)
+        s.cylinder([px,.213,pz],.024,.027,.093,white,8)
+        s.cylinder([px,.275,pz],.024,.020,.020,'#b73349',8)
+        s.orb([px,.324,pz],[.033,.058,.033],white,8)
       }
     }
   }

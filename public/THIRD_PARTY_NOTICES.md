@@ -1013,3 +1013,11 @@ Las locuciones inglesas de MotionSport se sintetizaron localmente con Piper y el
 - [Ficha de joe](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/joe/medium/MODEL_CARD)
 - [Conjuntos de voz de Open Home Foundation](https://github.com/OHF-Voice/voice-datasets)
 - [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+
+## Grabaciones de bolos
+
+`public/audio/bowling-wood.mp3` contiene cuatro transitorios recortados de dos grabaciones CC0 1.0, convertidos a mono y normalizados. Los impactos combinan esas grabaciones con resonancias sintetizadas en la aplicación. La rodadura, el foso, la maquinaria y el ambiente se sintetizan mediante Web Audio.
+
+- Bruce Burbank, «bowling pins mono.aif», recortes alrededor de 0,232 y 0,674 s. [Grabación y licencia](https://freesound.org/people/Bruce%20Burbank/sounds/151203/)
+- Rvgerxini, «Single bowling pin knock.mp3», recortes alrededor de 0,028 y 1,272 s. [Grabación y licencia](https://freesound.org/people/Rvgerxini/sounds/499788/)
+- [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)

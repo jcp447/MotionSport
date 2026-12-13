@@ -92,7 +92,7 @@ if __name__ == '__main__':
             generate(args.model, Path(scratch), args.keep_existing,
                      ROOT/'public/audio/bowling-en.mp3', ROOT/'src/audio/bowlingVoiceClips.json',
                      {'strike':'Strike!', 'spare':'Spare!', 'turkey':'Turkey!', 'gutter':'Gutter ball.',
-                      'foul':'Foul!', 'win':'You win!', 'lose':'You lose!'})
+                      'win':'You win!', 'lose':'You lose!'})
         elif args.volleyball:
             generate(args.model, Path(scratch), args.keep_existing,
                      ROOT/'public/audio/volleyball-en.mp3', ROOT/'src/audio/volleyballVoiceClips.json',

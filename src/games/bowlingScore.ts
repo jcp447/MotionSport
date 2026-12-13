@@ -55,10 +55,9 @@ export class BowlingCard {
 }
 
 /** Fill-ball symbols depend on the rack before that delivery. */
-export function bowlingSymbols(frame: number[], index: number, foul: ReadonlySet<string> = new Set()) {
+export function bowlingSymbols(frame: number[], index: number) {
   return frame.map((pins,ball)=>{
     const previous = frame[ball-1]
-    if (foul.has(index + ':' + ball)) return 'F'
     const fresh = ball===0 || index===9 && previous===10 || index===9 && ball===2 && frame[0]!==10
     if (fresh && pins===10) return 'X'
     if (!fresh && previous+pins===10) return '/'

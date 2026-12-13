@@ -52,10 +52,12 @@ En **Diagnóstico y sensibilidad** del mando puedes desactivar **Respuesta al co
 
 1. Abre **Bolos** y vincula los mandos de la sala. En partida rápida puedes añadir rivales de IA hasta completar cuatro puestos. Cada participante juega su turno en la pista compartida.
 2. En el móvil elige la mano, activa los sensores y calibra con el teléfono plano, la pantalla hacia arriba y su extremo superior hacia la consola. **Mover** elige el punto de partida y **Girar** corrige el ángulo. Mantén una flecha pulsada para ajustes continuos. La guía discontinua muestra la dirección inicial y termina cerca de media pista.
-3. Mantén pulsado **Mantén para sujetar la bola**, balancea el móvil hacia atrás y luego hacia delante con un movimiento corto. Suelta el botón cerca del punto bajo del balanceo. Conserva el móvil en la mano. Introduce un giro de muñeca para aplicar efecto. También puedes usar **Solo táctil**.
-4. Activa **Diagnóstico** en la consola para ver la fase, pose y recorrido estimado de la mano, momento de suelta, fricción, giro, colisiones y energía de los bolos. La bolera usa una zona inicial lubricada y más fricción hacia el fondo. Rapier simula los contactos y el resultado se contabiliza después de dar tiempo a los bolos a asentarse.
+3. Mantén pulsada la zona grande del mando para sujetar la bola. El personaje inicia la aproximación cuando detecta el balanceo. Mueve el móvil hacia atrás y después hacia delante con un gesto corto. Suelta el botón cerca del punto bajo del balanceo. Conserva el móvil en la mano. Introduce un giro de muñeca para aplicar efecto. También puedes usar **Solo táctil**.
+4. Activa **Diagnóstico** en la consola para ver la fase, pose y recorrido estimado de la mano, momento de suelta, fricción, giro, masas, fuerzas de contacto y penetración de la geometría. La bolera usa una zona inicial lubricada y más fricción hacia el fondo. Rapier simula los contactos y el resultado se contabiliza después de dar tiempo a los bolos a asentarse.
 
-El marcador muestra diez cuadros, X, /, F y los tiros extra del último cuadro. El locutor de bolos habla en inglés. Los avisos y efectos están incluidos en la PWA. La vibración breve al soltar requiere un navegador y un dispositivo con esa capacidad.
+La línea del suelo marca la zona de suelta y el personaje frena automáticamente. Los canales y el foso reciben la bola por gravedad. El marcador muestra diez cuadros, X, / y los tiros extra del último cuadro. El locutor de bolos habla en inglés. Los avisos, las grabaciones CC0 de impactos y los efectos generados están incluidos en la PWA. La vibración breve al soltar requiere un navegador y un dispositivo con esa capacidad.
+
+El [informe de física de bolos](https://jcp447.github.io/MotionSport/downloads/bowling-physics-acceptance.json) incluye tiros máximos y suaves, curvas, canales y segundos tiros sobre bolos que quedaron en pie. Para reproducirlo, ejecuta `MOTIONSPORT_BOWLING_REPORT=release/bowling-physics-acceptance.json npm test -- tests/bowling-physics-acceptance.test.ts`.
 
 ## Qué se puede jugar
 

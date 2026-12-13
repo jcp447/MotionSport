@@ -176,11 +176,13 @@ export function Match({
         }
         const state = read();
         if (state.bowling) {
-          const preparing=['approach','backswing','forward'].includes(state.bowling.phase);
+          const preparing=state.bowling.held;
           if (preparing && pause.current) engine.act(state.activePlayer,{kind:'bowl-cancel',power:0,aim:0,spin:0});
           const canDeliver=(preparing || state.bowling.phase==='aim')&&!pause.current;
           room.setBowlingTurn(canDeliver?config.players[state.activePlayer]?.id:undefined);
-          bowlingAudio?.update(engine.drainBowlingSounds?.()??[],state.bowling.rollSpeed,mix.current,pause.current||replaying.current);
+          bowlingAudio?.update(engine.drainBowlingSounds?.()??[],{speed:state.bowling.rollSpeed,contact:state.bowling.rollingContact,
+            slip:state.bowling.rollingSlip,ball:state.entities.find(e=>e.kind==='ball'),listener:renderer.bowlingListener()},
+            mix.current,pause.current||replaying.current);
         }
         if (audio) audio.update(engine.drainCourtEvents?.() ?? engine.drainTennisEvents?.() ?? [],mix.current,pause.current || replaying.current);
         if (!done && elapsed >= logAt) {
