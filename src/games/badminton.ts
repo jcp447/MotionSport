@@ -99,7 +99,7 @@ export function createGame(config: GameConfig): GameEngine {
     const active = phase === 'serve' ? serviceSlot : receiver
     return {
       entities: [{ id: 'shuttle', kind: 'shuttle', ...ball, tilt: Math.atan2(-vz, -vy) }, ...slots.map((s, i) => avatar('p' + i, s, positions[i].x, positions[i].z, swingTime > 0 && i === hitter ? stroke : ''))],
-      scores: ([0, 1] as Side[]).map(side => ({ label: sideName(slots, side), value: '' + score[side] })),
+      scores: ([0, 1] as Side[]).map(side => ({ label: sideName(slots, side), character:slots[side].character, value: '' + score[side] })),
       status: words((phase === 'serve' ? 'Servicio · ' : 'Volante · ') + slots[active].name, (phase === 'serve' ? 'Service · ' : 'Shuttle · ') + slots[active].name),
       hint: phase === 'point' ? notice : phase === 'serve' ? words('Saca en diagonal al otro cuadro', 'Serve diagonally into the opposite court') : words('Despeja alto o remata por encima del hombro', 'Lift a clear or smash a high shuttle'),
       activePlayer: slots[active].human, finished, winner, event: events.current,

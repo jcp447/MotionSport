@@ -6,7 +6,10 @@ import { Shapes } from './shapes'
 import type { ArmPose } from '../motion/types'
 import { TennisLocomotion, solveTennisLegs, thighLength, calfLength, tennisCourtYaw } from './tennisLocomotion'
 import { tennisFootGeometry } from './tennisFoot'
-import { TennisFace, faceDepth, faceHeight, tennisFaceCanvas, tennisFaceProfile } from './tennisFace'
+import { CharacterHead, characterTorso } from './characterModel'
+import { fallbackAppearance } from '../characters/catalog'
+import { kitColors, readTraits, skinColors, type Appearance } from '../characters/profile'
+import type { TennisExpression } from '../core/tennisEvents'
 import { tennisBall, tennisColors, tennisBallRadius, tennisHandleTail } from './tennisAppearance'
 import { TENNIS_RACKET } from '../motion/arm'
 
@@ -14,8 +17,6 @@ const cream = '#fff4d8'
 const dark = '#28433f'
 const red = '#ee6753'
 const kit = ['#d3f765', '#fd957c', '#78ccc1', '#eaae6b']
-const skin = ['#ac7252', '#e6b692', '#855e47', '#d39a71']
-const hair = ['#3b3d33', '#764e34', '#362f2b', '#64553e']
 
 function identity(id: string) {
   const numeric = /\d+$/.exec(id)
@@ -57,11 +58,10 @@ class TrackedRacket extends THREE.Group {
   private hand: THREE.Mesh
   private racket: THREE.Mesh
 
-  constructor(skinColor: string, material: THREE.Material) {
+  constructor(skinColor: string, material: THREE.Material, skinMaterial: THREE.Material) {
     super()
-    const hand = new Shapes(true)
-    hand.finish = 'skin'
-    hand.orb([0, 0, 0], [.088, .09, .095], skinColor, 8)
+    const hand = new Shapes()
+    hand.orb([0, 0, 0], [.077, .081, .085], skinColor, 14)
     const face = new Shapes(true)
     face.finish = 'hard'
     const grip = -TENNIS_RACKET.gripToCenter
@@ -70,7 +70,7 @@ class TrackedRacket extends THREE.Group {
     face.segment([grip - tennisHandleTail, 0, 0], [grip + .15, 0, 0], .041, cream)
     face.finish = 'hard'
     racketFace(face, 0, 0, 0, TENNIS_RACKET.radiusX / 1.13)
-    this.hand = hand.mesh(material)
+    this.hand = hand.mesh(skinMaterial)
     this.racket = face.mesh(material)
     this.racket.name = 'tracked-racket'
     this.hand.name = 'tracked-hand'
@@ -91,14 +91,17 @@ export class Athlete extends THREE.Group {
   private tracked?: TrackedRacket
   private fallbackRacket?: THREE.Mesh
   private bowlingHand?: THREE.Mesh
-  private bowlingGhost?: THREE.MeshStandardMaterial
+  private matte = new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x15141a})
+  private appearance?: Appearance
+  private teamColor?: string
+  private identityKey?: string
   private volleyballHands: THREE.Mesh[] = []
   private legs: THREE.Object3D[] = []
   private tennisPelvis = new THREE.Vector3()
   private calves: THREE.Mesh[] = []
   private tennisFeet: THREE.Mesh[] = []
   private footwork?: TennisLocomotion
-  private face?: TennisFace
+  private head: CharacterHead
   private action = ''
   private actionTime = 0
   private lastX = NaN
@@ -107,79 +110,28 @@ export class Athlete extends THREE.Group {
   private pace = 0
   private seed: number
 
-  constructor(private sport: SportId, entity: Entity, material: THREE.Material) {
+  constructor(private sport: SportId, entity: Entity, material: THREE.Material, preview = false) {
     super()
     const articulated = sport === 'tennis' || sport === 'volleyball' || sport === 'bowling'
     if (articulated) this.footwork = new TennisLocomotion()
     this.seed = identity(entity.id)
-    const n = this.seed
-    const face = articulated ? tennisFaceProfile(entity) : undefined
-    const jersey = entity.color ?? kit[n]
-    const body = new Shapes(articulated)
-    if (face) {
-      const longHair = entity.avatar === 'woman'
-      body.finish = 'fabric'
-      body.cylinder([0,.825,0],.262,.224,.22,dark,12)
-      body.cylinder([0,1.142,0],longHair ? .282 : .329,longHair ? .302 : .248,.48,jersey,12)
-      body.finish = 'skin'
-      body.cylinder([0,1.405,0],.105,.12,.15,face.skin)
-      body.orb([0,faceHeight,faceDepth],[face.width,face.height,face.depth],face.skin,18)
-      body.orb([0,faceHeight-.012,.245],[.027+face.variant*.002,.033,.027],face.skin,9)
-      body.finish = 'hard'
-      body.orb([0,1.751+face.variant*.014,-.039],[face.width*1.062,.148,.217],face.hair,14)
-      body.orb([0,longHair ? 1.462 : 1.600,-.103],
-        [face.width,longHair ? .307 : .196+face.variant*.009,longHair ? .169 : .146],face.hair,12)
-      const style = face.fringe
-      const side = style%2 ? 1 : -1
-      body.rock([side*.117,1.756+style*.013,.137],[.126,.065+style*.008,.082],face.hair,1)
-      if (style>1) body.orb([-side*.149,1.746,.078],[.09,.098,.099],face.hair,9)
-      if (style===2 && longHair) body.orb([0,1.422,-.234],[.13,.205,.112],face.hair,10)
-    } else {
-      body.cylinder([0, .85, 0], .283, .24, .24, dark)
-      body.cylinder([0, 1.145, 0], .33, .244, .49, jersey, 11)
-      body.box([0, .94, 0], [.45, .05, .29], cream)
-      // An angled team stripe is visible from both ends of the court.
-      for (const z of [-.244, .244]) {
-        body.box([-.05, 1.20, z], [.062, .27, .034], cream, -.40)
-        body.box([.046, 1.22, z], [.035, .20, .036], dark, -.40)
-      }
-      body.cylinder([0, 1.405, 0], .125, .13, .17, skin[n])
-      body.orb([0, 1.60, .017], [.235, .265, .225], skin[n], 12)
-      body.orb([0, 1.74, -.024], [.243, .17, .219], hair[n], 11)
-      body.orb([-.165, 1.69, .102], [.079, .123, .088], hair[n], 9)
-      body.orb([0, 1.65, .219], [.047, .049, .036], skin[n], 7)
-      for (const side of [-1, 1]) {
-        body.orb([side * .087, 1.67, .206], [.019, .025, .013], dark, 6)
-        body.orb([side * .234, 1.60, .003], [.043, .063, .04], skin[n], 7)
-      }
-      if (sport === 'baseball' || sport === 'golf') {
-        body.orb([0, 1.79, 0], [.255, .135, .23], jersey, 12)
-        body.orb([0, 1.76, .178], [.236, .036, .165], jersey, 11)
-      } else {
-        body.cylinder([0, 1.74, -.004], .242, .245, .058, n % 2 ? jersey : cream, 12)
-      }
-    }
-    this.trunk.add(body.mesh(material))
-    if (face) {
-      const decal = tennisFaceCanvas()
-      if (decal) {
-        this.face = new TennisFace(decal,face)
-        this.trunk.add(this.face)
-      }
-    }
+    this.appearance = entity.character
+    this.teamColor = entity.color
+    this.identityKey = entity.faceKey ?? entity.avatar
+    const p = readTraits(entity.character ?? fallbackAppearance(entity.faceKey ?? entity.id,entity.avatar))
+    const jersey = entity.color ?? (entity.character ? kitColors[p.shirt] : kit[this.seed])
+    const skin = skinColors[p.skin], lower = kitColors[p.lower]
+    this.trunk.add(characterTorso(p,jersey,this.matte))
+    this.head = new CharacterHead(p,this.matte)
+    this.trunk.add(this.head)
     this.add(this.trunk)
+    const build = 1+p.build*.032
     for (const side of [-1, 1]) {
-      const arm = new Shapes(articulated)
-      if (!articulated) {
-        arm.orb([side * .02, -.035, 0], [.145, .15, .137], jersey)
-        arm.segment([0, -.048, 0], [side * .14, -.28, .04], .106, skin[n], .088)
-        arm.segment([side * .14, -.28, .04], [side * .19, -.40, .22], .09, skin[n], .074)
-      }
-      if (articulated) arm.finish = 'skin'
-      arm.orb([side * .19, -.41, .231], [.088, .09, .095], face?.skin ?? skin[n], 8)
+      const arm = new Shapes()
+      arm.orb([side * .19, -.41, .231], [.075, .080, .083], skin, 14)
       if (sport === 'boxing') {
-        arm.orb([side * .19, -.41, .25], [.154, .143, .166], jersey, 11)
-        arm.cylinder([side * .165, -.34, .17], .092, .089, .07, cream)
+        arm.orb([side * .19, -.41, .25], [.139, .129, .151], jersey, 11)
+        arm.cylinder([side * .165, -.34, .17], .083, .080, .064, lower)
       }
       if (side > 0) {
         if (sport === 'badminton' || sport === 'pingpong') racket(arm, sport)
@@ -192,12 +144,13 @@ export class Athlete extends THREE.Group {
           arm.box([.55, -1.15, .48], [.19, .115, .165], dark)
         }
       }
-      const node = arm.mesh(material)
+      const node = arm.mesh(this.matte)
+      node.name = side<0?'left-fallback-hand':'right-fallback-hand'
       node.position.set(side * .272, 1.29, .005)
       this.trunk.add(node)
       this.arms.push(node)
-      if (sport === 'tennis' && side > 0) {
-        const prop = new Shapes(sport === 'tennis')
+      if (sport === 'tennis' && side > 0 && !preview) {
+        const prop = new Shapes(true)
         prop.finish = 'hard'
         racket(prop, sport)
         this.fallbackRacket = prop.mesh(material)
@@ -205,72 +158,68 @@ export class Athlete extends THREE.Group {
         this.fallbackRacket.position.set(.74,-.49,.27)
         this.fallbackRacket.name = 'action-racket'
         node.add(this.fallbackRacket)
-        this.tracked = new TrackedRacket(face!.skin, material)
+        this.tracked = new TrackedRacket(skin, material, this.matte)
         this.tracked.visible = false
         this.add(this.tracked)
       }
-
       if (sport === 'volleyball') {
-        const hand = new Shapes(true)
-        hand.finish = 'skin'
-        hand.orb([0,.049,0],[.100,.128,.057],face!.skin,10)
-        hand.orb([side*.075,.018,.024],[.041,.059,.044],face!.skin,8)
-        const palm = hand.mesh(material)
+        const hand = new Shapes()
+        hand.orb([0,.045,0],[.102,.124,.054],skin,14)
+        const palm = hand.mesh(this.matte)
+        palm.name = side<0?'volleyball-left-hand':'volleyball-right-hand'
         palm.scale.setScalar(volleyballTuning.handScale)
         this.add(palm)
         this.volleyballHands.push(palm)
         node.visible = false
       }
-      const leg = new Shapes(articulated)
-      const shoe = articulated ? new Shapes(true) : leg
+      const leg = new Shapes()
       if (articulated) {
-        leg.finish = shoe.finish = 'fabric'
-        leg.segment([0,.014,0],[0,-thighLength,0],.115,dark,.096,9)
-        const calf = new Shapes(true)
-        calf.finish = 'fabric'
-        calf.orb([0,0,0],[.096,.096,.096],dark,8)
-        calf.segment([0,0,0],[0,-calfLength,0],.094,dark,.062,9)
-        const shin = calf.mesh(material)
+        leg.segment([0,.014,0],[0,-thighLength,0],.085*build,lower,.071*build,10)
+        const calf = new Shapes()
+        calf.orb([0,0,0],[.072*build,.077,.072*build],lower,10)
+        calf.segment([0,0,0],[0,-calfLength,0],.071*build,lower,.055*build,10)
+        const shin = calf.mesh(this.matte)
         this.calves.push(shin)
         this.add(shin)
-        shoe.geometry(tennisFootGeometry(),dark)
+        const shoe = new Shapes()
+        shoe.geometry(tennisFootGeometry(),lower)
+        const foot = shoe.mesh(this.matte)
+        foot.name = 'tennis-foot'
+        this.add(foot)
+        this.tennisFeet.push(foot)
       } else {
-        leg.segment([0, 0, 0], [side * .05, -.29, .052], .136, dark, .115)
-        leg.segment([side * .05, -.25, .051], [side * .08, -.57, -.06], .103, skin[n], .075)
-        shoe.cylinder([side * .08, -.57, -.05], .084, .083, .17, cream)
-        shoe.orb([side * .08, -.69, .008], [.115, .101, .183], jersey, 10)
-        shoe.orb([side * .08, -.732, .015], [.117, .057, .184], cream, 10)
+        leg.segment([0, 0, 0], [side*.033,-.31,.04], .089*build,lower,.076*build,9)
+        leg.orb([side*.033,-.31,.04],[.076*build,.08,.076*build],lower,9)
+        leg.segment([side*.033,-.28,.04],[side*.053,-.62,-.01],.074*build,lower,.054*build,9)
+        leg.orb([side*.054,-.704,.065],[.094*build,.069,.151],lower,12)
       }
-      if (shoe !== leg) {
-        const node = shoe.mesh(material)
-        node.name = 'tennis-foot'
-        this.add(node)
-        this.tennisFeet.push(node)
-      }
-      const foot = leg.mesh(material)
-      foot.position.set(side * .147, .79, 0)
-      this.add(foot)
-      this.legs.push(foot)
+      const upper = leg.mesh(this.matte)
+      upper.position.set(side * .147, .79, 0)
+      this.add(upper)
+      this.legs.push(upper)
     }
     if (sport === 'boxing') this.scale.setScalar(1.11)
     if (sport === 'bowling') {
-      const palm = new Shapes(true)
-      palm.finish = 'skin'
-      palm.orb([0,0,0],[.095,.079,.107],face!.skin,11)
-      palm.orb([-.066,.036,.044],[.040,.038,.045],face!.skin,8)
-      this.bowlingHand = palm.mesh(material)
+      const palm = new Shapes()
+      palm.orb([0,0,0],[.090,.078,.099],skin,14)
+      this.bowlingHand = palm.mesh(this.matte)
+      this.bowlingHand.name='bowling-grip-hand'
       this.add(this.bowlingHand)
-      const base=material as THREE.MeshStandardMaterial
-      const ghost=this.bowlingGhost=base.clone()
-      ghost.onBeforeCompile=base.onBeforeCompile
-      ghost.customProgramCacheKey=base.customProgramCacheKey
-      this.traverse(node=>{if(node instanceof THREE.Mesh&&node.material===base) node.material=ghost})
-
     }
   }
 
+  matches(e:Entity) {
+    return this.appearance===e.character && this.teamColor===e.color &&
+      this.identityKey===(e.faceKey??e.avatar)
+  }
+
   update(e: Entity, dt: number, time: number, won: boolean, braced = !!e.action) {
-    this.face?.show(e.expression ?? 'ready')
+    const action = e.action ?? ''
+    const mood: TennisExpression = won || action==='bowl-celebrate' ? 'celebrate' :
+      action.includes('defeat') ? 'defeat' : e.expression??(action==='recoil'?'surprised':action?'focus':'ready')
+    this.head.show(mood,(time+this.seed*.72)%3.6>3.47)
+    this.head.rotation.x = mood==='defeat' ? .16 : mood==='surprised' ? -.11 : Math.sin(time*1.9+this.seed)*.023
+    this.head.rotation.z = Math.sin(time*1.38+this.seed)*(won?.079:.028)
     const speed = Number.isFinite(this.lastX) ? Math.hypot(e.x - this.lastX, e.z - this.lastZ) / Math.max(dt, .002) : 0
     this.pace = THREE.MathUtils.damp(this.pace, Math.min(1, speed / 3), 9, dt)
     this.gait += dt * (5 + 9 * this.pace)
@@ -283,7 +232,6 @@ export class Athlete extends THREE.Group {
     this.position.set(e.x, e.y + bodyBounce, e.z)
     const courtYaw = tennisCourtYaw(e)
     this.rotation.y = courtYaw
-    const action = e.action ?? ''
     if (action !== this.action) { this.action = action; this.actionTime = 0 }
     this.actionTime += dt
     const swing = action ? Math.sin(Math.min(1, this.actionTime / .35) * Math.PI) : 0
@@ -436,19 +384,21 @@ export class Athlete extends THREE.Group {
   }
 
   bowlingOpacity(ghost:number) {
-    const material=this.bowlingGhost
-    if(!material) return
     const translucent=ghost>.01
-    if(translucent!==material.transparent) {
-      material.transparent=translucent
-      material.depthWrite=!translucent
-      material.needsUpdate=true
+    if(translucent!==this.matte.transparent) {
+      this.matte.transparent=translucent
+      this.matte.depthWrite=!translucent
+      this.matte.needsUpdate=true
     }
-    material.opacity=1-ghost*.73
-    if(this.face) this.face.material.opacity=material.opacity
+    this.matte.opacity=1-ghost*.73
+    this.head.setOpacity(this.matte.opacity)
   }
 
-  releaseFace() { this.face?.release(); this.bowlingGhost?.dispose() }
+  releaseFace() { this.head.release(); this.matte.dispose() }
+  disposeModel() {
+    this.releaseFace()
+    this.traverse(node=>{ if(node instanceof THREE.Mesh) node.geometry.dispose() })
+  }
 }
 
 export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) {

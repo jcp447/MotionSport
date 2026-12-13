@@ -1,3 +1,4 @@
+import { AvatarPortrait } from './AvatarPortrait'
 import { isPoseSport, volleyballSlot } from '../core/volleyball'
 import { bowlingActions } from '../core/bowling'
 import { BowlingAim } from './BowlingAim'
@@ -343,7 +344,7 @@ export function Match({
           <div className="game-scores">
             {frame.scores.map((s, i) => (
               <div key={i}>
-                <span>{s.label}</span>
+                <span><AvatarPortrait character={s.character} name={s.label}/> {s.label}</span>
                 <b>{s.value}</b>
               </div>
             ))}

@@ -98,7 +98,7 @@ export function createGame(config: GameConfig): GameEngine {
   function frame(): GameFrame {
     const active = phase === 'serve' ? server : opposite(hitter)
     return { entities: [{ id: 'ball', kind: 'ball', ...ball }, ...slots.map((s, i) => avatar('p' + i, s, px[i], sideSign(s.side) * 3.92, pose && i === hitter ? stroke : ''))],
-      scores: slots.map((s, i) => ({ label: s.name, value: '' + pts[i] })),
+      scores: slots.map((s, i) => ({ label: s.name, character:s.character, value: '' + pts[i] })),
       status: words((phase === 'serve' ? 'Saque · ' : 'Mesa · ') + slots[active].name, (phase === 'serve' ? 'Serve · ' : 'Table · ') + slots[active].name),
       hint: phase === 'point' ? notice : phase === 'serve' ? words('Saca con un golpe corto', 'Serve with a short swing') : words('Golpea después del primer bote', 'Return after the first bounce'),
       activePlayer: slots[active].human, finished, winner, event: events.current,

@@ -1,3 +1,4 @@
+import { AvatarPortrait } from './AvatarPortrait'
 import type { BowlingFrame } from '../core/bowling'
 import type { Lang } from '../core/types'
 
@@ -10,7 +11,7 @@ export function BowlingScoreboard({data,active,lang}:{data:BowlingFrame;active:n
       <table aria-label={es?'Marcador de bolos':'Bowling scorecard'}>
         <thead><tr><th scope="col">{es?'Jugador':'Bowler'}</th>{Array.from({length:10},(_,i)=><th key={i} scope="col">{i+1}</th>)}<th scope="col">{es?'Total':'Total'}</th></tr></thead>
         <tbody>{data.players.map((p,i)=><tr key={i} data-active={active===i}>
-          <th scope="row"><i style={{background:p.color}}/><span>{p.name}</span></th>
+          <th scope="row"><AvatarPortrait character={p.character} name={p.name}/><span>{p.name}</span></th>
           {Array.from({length:10},(_,round)=><td key={round}>
             <span className="bowl-balls">{Array.from({length:round===9?3:2},(_,n)=><span key={n}>{p.frames[round]?.[n]??' '}</span>)}</span>
             <span className="bowl-points">{p.cumulative[round]??' '}</span>

@@ -145,7 +145,7 @@ export function createGame(config: GameConfig): GameEngine {
     const coordinates = [[4, 2], [0, -2], [-4, 2]]
     bases.forEach((on, i) => { if (on) entities.push(avatar('r' + (i + 1), slots[batter], ...coordinates[i] as [number, number])) })
     return {
-      entities, view: trackHit ? 'field' : 'bat', scores: slots.map((s, i) => ({ label: s.name, value: '' + runs[i] })),
+      entities, view: trackHit ? 'field' : 'bat', scores: slots.map((s, i) => ({ label: s.name, character:s.character, value: '' + runs[i] })),
       status: words('Entrada ' + inning + (batter === 0 ? ' ↑' : ' ↓') + ' · ' + outs + ' out · ' + balls + '–' + strikes,
         'Inning ' + inning + (batter === 0 ? ' ↑' : ' ↓') + ' · ' + outs + ' out · ' + balls + '–' + strikes),
       hint: finished || phase === 'dead' || phase === 'flight' ? message : batting ? words(slots[batter].name + ' · Batea al llegar la bola al plato', slots[batter].name + ' · Swing as the pitch reaches home') :

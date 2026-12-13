@@ -1,3 +1,4 @@
+import type { Appearance } from '../characters/profile'
 import type { MotionPose, Vec3 } from '../motion/types'
 
 export const bowlingLane = {
@@ -26,7 +27,7 @@ export interface BowlingFrame {
   turn: number
   inPlay: boolean
   guide?: { from: Vec3; to: Vec3 }
-  players: { name: string; color: string; frames: string[][]; cumulative: (number | null)[]; total: number }[]
+  players: { name: string; color: string; character?: Appearance; frames: string[][]; cumulative: (number | null)[]; total: number }[]
   call?: BowlingCall
   knocked: number
   setter: number

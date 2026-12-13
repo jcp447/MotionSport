@@ -1,3 +1,4 @@
+import { makeOpponentPicker } from './courtRoster'
 import RAPIER from '@dimforge/rapier3d-compat'
 import type { Action, Entity, GameConfig, GameEngine, GameFrame, LocalText } from '../core/types'
 import { bowlingLane, type BowlingCall, type BowlingFrame, type BowlingPhase, type BowlingSoundEvent, type BowlingImpact } from '../core/bowling'
@@ -13,8 +14,7 @@ const smooth = (n: number) => {const t=clamp(n,0,1); return t*t*(3-2*t)}
 const { release, foulLine, headPin, halfWidth, deckEnd, maxOffset, maxYaw, guideLength, ballRadius } = bowlingLane
 const avatarStart = foulLine+2.10
 const zero = {x:0,y:0,z:0}
-const cpuNames = ['Mara','Nico','Iris']
-const cpuColors = ['#fa8264','#79cfbc','#d4b8ff']
+const pickBowlers=makeOpponentPicker()
 type Pin = { id: string; body: RAPIER.RigidBody }
 let initialized: Promise<void> | undefined
 
@@ -33,8 +33,8 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
   const contactsAt = new Map<string,number>()
   const training = config.mode === 'training'
   const cpuCount = training ? 0 : clamp(Math.trunc(config.bowlingCpu??0),0,Math.min(3,4-config.players.length))
-  const players = [...config.players,...Array.from({length:cpuCount},(_,i)=>({id:'bowling-cpu-'+i,name:cpuNames[i],color:cpuColors[i],
-    avatar:i%2===0 ? 'woman' as const : 'man' as const}))]
+  const players = [...config.players,...pickBowlers(config,config.players.length+cpuCount)
+    .map((character,i)=>({...character,id:'bowling-cpu-'+i}))]
   const cards = players.map(() => new BowlingCard())
   const practiceThrows = players.map(() => 0)
   const practicePins = players.map(():number[]=>[])
@@ -429,7 +429,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
       const crouching = phase==='result' || phase==='finished' ? 0 : crouch
       const reaction = phase==='finished' ? winner===subject?'tennis-victory':winner===undefined?'ready':'tennis-defeat' :
         phase==='result' ? knocked>=8?'pointWon':knocked<3?'pointLost':'surprise':'concentrated'
-      entities.push({id:'bowler'+subject,kind:'player',color:current.color,avatar:current.avatar,faceKey:current.id,
+      entities.push({id:'bowler'+subject,kind:'player',color:current.color,avatar:current.avatar,character:current.character,faceKey:current.name,
         x:(phase==='finished'?aim[subject].offset:position)+(aim[subject].hand==='right'?-.386:.386),
         y:0,z:phase==='finished'?avatarStart:bodyZ,yaw:Math.PI-heading,
         action:phase==='finished'?reaction:phase==='result'?'bowl-'+(knocked>=8?'celebrate':knocked<3?'reset':'watch'):phase,
@@ -443,7 +443,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
       const card = cards[active], count = card.frames.length, roll = card.frames[count-1].length+1
       return {
         entities,view:ready()?'approach':phase==='rolling'?'flight':'deck',activePlayer:active,status,event,finished:phase==='finished',winner:phase==='finished'?winner:undefined,
-        scores:players.map((p,i)=>({label:p.name,value:String(score[i])})),
+        scores:players.map((p,i)=>({label:p.name,value:String(score[i]),character:p.character})),
         hint:training?text('Práctica · '+Math.min(practiceThrows[active]+1,5)+'/5','Practice · '+Math.min(practiceThrows[active]+1,5)+'/5'):
           text('Cuadro '+count+'/10 · '+(ready()?'Lanzamiento '+roll:current.name),'Frame '+count+'/10 · '+(ready()?'Ball '+roll:current.name)),
         bowling:{
@@ -454,7 +454,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
           guide:phase==='aim'||phase==='grip'?{from:{x:aim[active].offset,y:.008,z:release},
             to:{x:aim[active].offset+Math.sin(aim[active].yaw)*guideLength,
               y:.008,z:release-Math.cos(aim[active].yaw)*guideLength}}:undefined,
-          players:players.map((p,i)=>({name:p.name,color:p.color,frames:(training ? practicePins[i].map(pins=>[pins]) : cards[i].frames).map((f,index)=>bowlingSymbols(f,index)),
+          players:players.map((p,i)=>({name:p.name,color:p.color,character:p.character,frames:(training ? practicePins[i].map(pins=>[pins]) : cards[i].frames).map((f,index)=>bowlingSymbols(f,index)),
             cumulative:training ? practicePins[i].map((_,index)=>practicePins[i].slice(0,index+1).reduce((a,b)=>a+b,0)) : cards[i].cumulative(),
             total:score[i]})),
           debug:diagnostics?{phone,offset:aim[active].offset,yaw:aim[active].yaw,hand,trail:[...trail],releaseAt,launch,velocity:ball?.linvel()??zero,

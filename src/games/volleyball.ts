@@ -75,9 +75,9 @@ function roster(config: GameConfig): Slot[] {
   const people = new Map(config.players.slice(0,4).map((player,human)=>[volleyballSlot(human,config.volleyballTogether),{player,human}]))
   return Array.from({length:4},(_,i)=>{
     const human = people.get(i), side = (i%2) as Side
-    if (human) return {...human.player,human:human.human,side}
-    const {name,avatar}=available.shift()!
-    return {id:'ai'+i,name,side,human:-1,color:side?'#f47767':'#439da7',avatar}
+    const color=side?'#c75452':'#3b8292'
+    if (human) return {...human.player,human:human.human,side,color}
+    return {...available.shift()!,id:'ai'+i,side,human:-1,color}
   })
 }
 

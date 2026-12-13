@@ -1,3 +1,4 @@
+import { AvatarPortrait } from './AvatarPortrait'
 import { useState } from "react";
 import {
   ArrowRight,
@@ -39,7 +40,7 @@ export function Setup({
   const remotes = peers.filter((p) => p.connected);
   const players = [
     ...(local ? [profile] : []),
-    ...remotes.map(({ id, name, color, avatar }) => ({ id, name, color, avatar })),
+    ...remotes.map(({ id, name, color, avatar, character }) => ({ id, name, color, avatar, character })),
   ];
   const fit = players.length > 0 && players.length <= sport.max;
   const isDoubles = sport.id === "tennis" || sport.id === "badminton";
@@ -152,7 +153,7 @@ export function Setup({
       <div className="lineup">
         {players.map((p) => (
           <span key={p.id}>
-            <i style={{ background: p.color }} />
+            <AvatarPortrait character={p.character} name={p.name}/>
             {p.name}{(sport.id === "tennis" || sport.id === "volleyball" || sport.id === "bowling") && p.avatar && " · " + (p.avatar === "woman" ? t("Mujer", "Woman") : t("Hombre", "Man"))}
           </span>
         ))}

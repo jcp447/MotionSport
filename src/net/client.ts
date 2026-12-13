@@ -1,3 +1,4 @@
+import type { Appearance } from '../characters/profile'
 import { isPoseSport } from '../core/volleyball'
 import type { MotionPose } from '../motion/types'
 import type { Action, AvatarStyle } from '../core/types'
@@ -35,8 +36,8 @@ export class ControllerLink {
     this.snapshot = { ...this.snapshot, ...data }
     this.listeners.forEach(fn => fn())
   }
-  setProfile(name: string, color: string, avatar?: AvatarStyle) {
-    this.profile = normalizeProfile(name, color, this.profile.calibrated, avatar)
+  setProfile(name: string, color: string, avatar?: AvatarStyle, character?: Appearance) {
+    this.profile = normalizeProfile(name, color, this.profile.calibrated, avatar, character)
     if (this.authorized) this.wire?.send({ t: 'profile', profile: this.profile })
   }
   setCalibrated(value: boolean) {

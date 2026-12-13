@@ -649,7 +649,7 @@ legend,
   aspect-ratio: 1.9;
   background: #91ad89;
 }
-.arena-wrap canvas {
+.arena-wrap > canvas {
   display: block;
   width: 100%;
   height: 100%;
@@ -1038,7 +1038,7 @@ legend,
   align-content: center;
   gap: clamp(2px, .7vw, 5px);
 }
-.tennis-games i, .tennis-score-name i {
+.tennis-games i {
   display: inline-block;
   flex: 0 0 auto;
   width: clamp(4px, 1.1vw, 9px);
@@ -1056,7 +1056,6 @@ legend,
   font-weight: 750;
 }
 .tennis-score-name span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tennis-score-name i { margin-right: 4px; }
 .tennis-points {
   display: grid;
   place-items: center;
@@ -1072,7 +1071,6 @@ legend,
 .volleyball-scoreboard .tennis-score-side:nth-child(2) { grid-template-columns: clamp(36px, 13vw, 78px) minmax(0, 1fr); }
 .volleyball-scoreboard .tennis-score-name { padding-inline: clamp(4px, 2vw, 13px); text-align: left; }
 .volleyball-scoreboard .tennis-score-side:nth-child(2) .tennis-score-name { text-align: right; }
-.volleyball-scoreboard .tennis-score-side:nth-child(2) .tennis-score-name i { float: right; margin: .46em 0 0 4px; }
 .tennis-bounce-call {
   position: absolute;
   top: 0;
@@ -1172,7 +1170,6 @@ legend,
 .bowl-scoreboard table { width:100%; min-width:330px; table-layout:fixed; border-collapse:collapse; text-align:center; font-variant-numeric:tabular-nums; font-size:clamp(.65rem,1.3vw,.90rem); }
 .bowl-scoreboard th:first-child { width:19%; text-align:left; padding-inline:.55rem .15rem; overflow:hidden; }
 .bowl-scoreboard th:first-child span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block; }
-.bowl-scoreboard th:first-child i { width:.5rem; height:.5rem; border-radius:50%; display:block; float:left; margin:.38em .35em 0 0; }
 .bowl-scoreboard td,.bowl-scoreboard th { border:1px solid #ffffff25; }
 .bowl-scoreboard thead { background:#0b2426; }
 .bowl-scoreboard tbody tr[data-active="true"] { background:#39634f; }
@@ -1190,3 +1187,8 @@ legend,
 .bowl-diagnostics > div { display:grid; gap:.14rem; }
 
 .bowl-turn { margin:.35rem 0; color:var(--ink,#143231); }
+
+.character-portrait { display:inline-block; flex:none; width:1.55rem; height:1.55rem; border-radius:50%; background:#deebe3; vertical-align:middle; }
+.tennis-score-name .character-portrait { width:1.28rem; height:1.28rem; margin-inline-end:.28em; }
+.volleyball-scoreboard .tennis-score-side:nth-child(2) .character-portrait { float:right; margin:0 0 0 .28em; }
+.bowl-scoreboard th .character-portrait { float:left; width:clamp(.65rem,2.1vw,1.28rem); height:clamp(.65rem,2.1vw,1.28rem); margin-inline-end:.3em; }

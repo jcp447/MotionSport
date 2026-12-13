@@ -8,7 +8,7 @@ import { ballRadius, fly, launchMeasuredShot, makeBall } from '../src/games/tenn
 import { TennisScore, tennisScoreClips } from '../src/games/tennisScore'
 import { tennisNetOffset } from '../src/render/tennisAppearance'
 import { buildArena } from '../src/render/arenas'
-import { tennisFaceProfile } from '../src/render/tennisFace'
+import { fallbackAppearance } from '../src/characters/catalog'
 import voice from '../src/audio/tennisVoiceClips.json'
 
 const config: GameConfig = {sport:'tennis',mode:'quick',difficulty:'normal',doubles:false,
@@ -161,8 +161,7 @@ it('packs a single English announcer with non-overlapping score and result clips
   for (const key of ['es','doubleBounce','match','victory','defeat']) expect(voice).not.toHaveProperty(key)
 })
 
-it('keeps stable and distinct faces by identity',()=>{
-  const player = {id:'p0',kind:'player',x:0,y:0,z:0,faceKey:'Lucía'} as const
-  expect(tennisFaceProfile({...player,id:'p1'})).toEqual(tennisFaceProfile(player))
-  expect(tennisFaceProfile({...player,faceKey:'Bruno'})).not.toEqual(tennisFaceProfile(player))
+it('gives legacy entries a stable appearance based on identity',()=>{
+  expect(fallbackAppearance('Lucía','woman')).toEqual(fallbackAppearance('Lucía','woman'))
+  expect(fallbackAppearance('Lucía','woman')).not.toEqual(fallbackAppearance('Bruno','man'))
 })

@@ -11,7 +11,10 @@ import { stadiumRing } from '../games/tennisCourt'
 import { netEnd, netTop, tennisHandleTail, tennisSeatPitch, projectTennisShadow, tennisBallRadius, tennisColors, tennisBallPanel, tennisFrame, tennisNetShadow, tennisNetOffset, tennisCallPosition, tennisSun, type SunDirection } from './tennisAppearance'
 import type { TennisNetRipple } from '../core/tennisEvents'
 import type { TennisExpression } from '../core/tennisEvents'
-import { faceHeight, paintTennisFace, tennisFaceCanvas, tennisFaceProfile } from './tennisFace'
+import { paintFace } from '../characters/face'
+import { fallbackAppearance } from '../characters/catalog'
+import { hairColors, kitColors, readTraits, skinColors, type Appearance, type Traits } from '../characters/profile'
+import { avatarHeadHeight } from './characterModel'
 import { TennisLocomotion, solveTennisLegs, tennisCourtYaw, tennisStrokeStance } from './tennisLocomotion'
 import { ankleHeight, footSections } from './tennisFoot'
 import type { CourtViewport } from './courtViewports'
@@ -25,7 +28,7 @@ const white = '#fff9df'
 const vec = (p: Vec3): V => [p.x, p.y, p.z]
 const ballRGB = {lime:parseInt(tennisColors.lime.slice(1),16),red:parseInt(tennisColors.red.slice(1),16),
   seam:parseInt(tennisColors.seam.slice(1),16)}
-type Portrait = { profile: ReturnType<typeof tennisFaceProfile>; canvas: ReturnType<typeof tennisFaceCanvas>; mood?: TennisExpression }
+type Portrait = { identity: string; appearance?:Appearance; profile:Traits; canvas?:HTMLCanvasElement; mood?:TennisExpression }
 
 /** Perspective canvas renderer used on devices without WebGL2 and during context loss. */
 export class FlatView {
@@ -152,7 +155,7 @@ export class FlatView {
     }
   }
 
-  private drawTrackedArm(e: Entity, arm: ArmPose, scale: number) {
+  private drawTrackedArm(e: Entity, arm: ArmPose, scale: number, skin:string) {
     const yaw = tennisCourtYaw(e)
     const sin = Math.sin(yaw), cos = Math.cos(yaw)
     const world = (p: Vec3): V => [e.x + cos*p.x + sin*p.z, e.y + p.y, e.z - sin*p.x + cos*p.z]
@@ -162,7 +165,7 @@ export class FlatView {
     const faceEdge = facePoint(-TENNIS_RACKET.radiusX, 0)
     this.line(facePoint(-TENNIS_RACKET.gripToCenter-tennisHandleTail,0),faceEdge,ink,Math.max(1.5,scale*.06))
     const hand = this.project(...wrist)
-    this.oval(hand.x,hand.y,hand.scale*.105,hand.scale*.093,'#c38d68')
+    this.oval(hand.x,hand.y,hand.scale*.082,hand.scale*.078,skin)
     const rim: V[] = []
     for (let i = 0; i < 20; i++) {
       const angle = i * Math.PI / 10
@@ -288,13 +291,52 @@ export class FlatView {
     this.ctx.drawImage(canvas,x-radius,y-radius,radius*2,radius*2)
   }
 
+  private characterPortrait(e:Entity) {
+    const identity=(e.faceKey??e.id)+(e.avatar??'')
+    let portrait=this.portraits.get(e.id)
+    if(!portrait||portrait.identity!==identity||portrait.appearance!==e.character) {
+      portrait={identity,appearance:e.character,profile:readTraits(e.character??fallbackAppearance(identity,e.avatar))}
+      if(typeof document!=='undefined') {
+        portrait.canvas=document.createElement('canvas')
+        portrait.canvas.width=portrait.canvas.height=128
+      }
+      this.portraits.set(e.id,portrait)
+    }
+    return portrait
+  }
+
+  private drawHead(face:{x:number;y:number}, scale:number, portrait:Portrait, facing:number, side:number, mood:TennisExpression) {
+    const p=portrait.profile,w=[.249,.275,.224,.250,.269,.252,.249,.252,.265][p.head],
+      h=[.308,.285,.331,.317,.288,.314,.303,.316,.292][p.head]
+    const skin=skinColors[p.skin], hair=hairColors[p.hairColor]
+    const long=[6,7,8,12].includes(p.hair)
+    if(long) this.oval(face.x,face.y+.07*scale,(w+.024)*scale,(h+.05)*scale,hair)
+    if(p.ears) for(const side of [-1,1]) this.oval(face.x+side*w*scale,face.y,.039*scale,.06*scale,skin)
+    this.oval(face.x,face.y,w*scale,h*scale,skin)
+    if(p.hair) {
+      const back=facing<-.1
+      this.oval(face.x,face.y-(back?.066:.166)*scale,(w+.018)*scale,(back?h*.84:.147)*scale,hair)
+      if(p.hair===9&&facing<.34) this.oval(face.x+side*.11*scale,face.y+.094*scale,.112*scale,.17*scale,hair)
+    }
+    if(facing<=.15||!portrait.canvas) return
+    const c=portrait.canvas.getContext('2d')
+    if(!c) return
+    if(portrait.mood!==mood) {c.clearRect(0,0,128,128);paintFace(c,p,mood);portrait.mood=mood}
+    const width=.46*scale*facing
+    this.ctx.drawImage(portrait.canvas,face.x+.08*side*scale-width/2,face.y-.18*scale,width,.43*scale)
+  }
+
   private drawEntity(e: Entity, time: number) {
     const p = this.project(e.x,e.y,e.z), floor = this.project(e.x,0,e.z), scale = p.scale
     const shadow = e.kind === 'player' ? .37 : e.kind === 'ball' ? .17 : .14
     if (!this.tennisCamera) this.oval(floor.x, floor.y + 1, scale*shadow, scale*shadow*.32, 'rgba(24,56,47,.23)')
     switch (e.kind) {
       case 'player': {
-        const color = e.color || '#c5f25a'
+        const portrait=this.characterPortrait(e)
+        const profile=portrait.profile
+        const color=e.color??kitColors[profile.shirt], skin=skinColors[profile.skin], lower=kitColors[profile.lower]
+        const width=1+profile.build*.043, height=profile.height*.019
+        const faceMood=e.expression??(e.action==='bowl-celebrate'?'celebrate':'ready')
         const arm = this.sport === 'tennis' ? e.arm : undefined
         if (this.tennisCamera) {
           const gait = this.footsteps.get(e.id)!
@@ -302,8 +344,8 @@ export class FlatView {
           const local = (v: Vec3): V => [e.x+cos*v.x+sin*v.z,e.y+v.y,e.z-sin*v.x+cos*v.z]
           const {offset,legs} = solveTennisLegs(e,gait)
           for (const {hip,knee,ankle,pitch,yaw:footYaw} of legs) {
-            this.line(local(hip),local(knee),ink,scale*.19)
-            this.line(local(knee),local(ankle),ink,scale*.16)
+            this.line(local(hip),local(knee),lower,scale*.16)
+            this.line(local(knee),local(ankle),lower,scale*.132)
             const c = Math.cos(pitch), s = Math.sin(pitch)
             const fc = Math.cos(footYaw), fs = Math.sin(footYaw)
             const footPoint = (x: number,y: number,z: number) => {
@@ -313,9 +355,9 @@ export class FlatView {
             const edges = (side: number,sole: boolean) => footSections.map(([z,width,top])=>
               footPoint(side*width,sole ? -ankleHeight : top,z))
             const left = edges(-1,false), right = edges(1,false)
-            this.polygon([...edges(-1,true),...left.slice().reverse()],ink)
-            this.polygon([...edges(1,true),...right.slice().reverse()],ink)
-            this.polygon([...left,...right.reverse()],ink)
+            this.polygon([...edges(-1,true),...left.slice().reverse()],lower)
+            this.polygon([...edges(1,true),...right.slice().reverse()],lower)
+            this.polygon([...left,...right.reverse()],lower)
           }
           const lean = e.bowlingLean??e.volleyballDive?.lean??e.volleyballFollowThrough
           const trunkPoint = (height:number) => {
@@ -326,81 +368,56 @@ export class FlatView {
             }
             return local(point)
           }
-          const torso = this.project(...trunkPoint(1.11))
-          const face = this.project(...trunkPoint(faceHeight))
-          let portrait = this.portraits.get(e.id)
-          if (!portrait) {
-            portrait = {profile:tennisFaceProfile(e),canvas:tennisFaceCanvas()}
-            this.portraits.set(e.id,portrait)
-          }
-          const {profile,canvas} = portrait
-          const shift = e.avatar === 'woman'
-          const top = .30*scale, bottom = .36*scale
+          const torso = this.project(...trunkPoint(1.05+height*.5))
+          const face = this.project(...trunkPoint(avatarHeadHeight+height))
+          const top = .193*scale*width, bottom = .245*scale*width
           this.ctx.beginPath()
-          this.ctx.moveTo(torso.x-(shift ? .89 : 1.08)*top,torso.y-top)
-          this.ctx.lineTo(torso.x+(shift ? .89 : 1.08)*top,torso.y-top)
-          this.ctx.lineTo(torso.x+(shift ? 1.08 : .83)*top,torso.y+bottom)
-          this.ctx.lineTo(torso.x-(shift ? 1.08 : .83)*top,torso.y+bottom)
+          this.ctx.moveTo(torso.x-top,torso.y-(.304+height*.5)*scale)
+          this.ctx.lineTo(torso.x+top,torso.y-(.304+height*.5)*scale)
+          this.ctx.lineTo(torso.x+bottom,torso.y+.30*scale)
+          this.ctx.lineTo(torso.x-bottom,torso.y+.30*scale)
           this.ctx.closePath()
-          this.ctx.fillStyle = color
+          this.ctx.fillStyle=color
           this.ctx.fill()
-          this.oval(face.x,face.y,profile.width*scale,profile.height*scale,profile.skin)
-          const dx = this.tennisCamera.position.x-e.x, dz = this.tennisCamera.position.z-e.z
-          const facing = (cos*dz + sin*dx)/Math.max(1,Math.hypot(dx,dz))
-          if (facing<0) this.oval(face.x,face.y+(shift ? .084 : -.027)*scale,profile.width*scale,
-            (shift ? .32 : .234)*scale,profile.hair)
-          this.oval(face.x+(profile.fringe%2 ? .028 : -.028)*scale,face.y-(.144+profile.variant*.012)*scale,
-            profile.width*scale,.109*scale,profile.hair)
-          if (facing>.15 && canvas) {
-            const mood = e.expression ?? 'ready'
-            if (mood !== portrait.mood) {
-              paintTennisFace(canvas.ctx,profile,mood)
-              portrait.mood = mood
-            }
-            const width = .403*scale*facing
-            const side = (sin*dz-cos*dx)/Math.max(1,Math.hypot(dx,dz))
-            this.ctx.drawImage(canvas.surface,face.x+.08*side*scale-width/2,face.y-.164*scale,width,.37*scale)
-          }
+          const dx=this.tennisCamera.position.x-e.x, dz=this.tennisCamera.position.z-e.z
+          const length=Math.max(1,Math.hypot(dx,dz))
+          this.drawHead(face,face.scale,portrait,(cos*dz+sin*dx)/length,(sin*dz-cos*dx)/length,faceMood)
         } else {
-          const bob = Math.sin(time*3+e.x)*scale*.023
+          const bob=Math.sin(time*3+e.x)*scale*.023
           for (const sign of [-1,1]) {
-            this.line([e.x+sign*.16,e.y+.72,e.z],[e.x+sign*.22,e.y+.13,e.z],ink,scale*.19)
-            this.oval(p.x+sign*.22*scale,p.y-.12*scale,scale*.15,scale*.08,white)
+            this.line([e.x+sign*.14,e.y+.77,e.z],[e.x+sign*.19,e.y+.122,e.z],lower,scale*.142)
+            this.oval(p.x+sign*.19*scale,p.y-.10*scale,scale*.10,scale*.052,lower)
           }
-          this.oval(p.x,p.y-1.10*scale+bob,.33*scale,.38*scale,color)
-          this.oval(p.x,p.y-1.61*scale+bob,.235*scale,.26*scale,'#c38d68')
-          this.oval(p.x,p.y-1.77*scale+bob,.235*scale,.128*scale,ink)
+          this.oval(p.x,p.y-(1.062+height*.5)*scale+bob,.24*width*scale,.335*scale,color)
+          const face={x:p.x,y:p.y-(avatarHeadHeight+height)*scale+bob}
+          this.drawHead(face,scale,portrait,Math.cos(e.yaw??0),0,faceMood)
         }
         if(this.sport==='bowling' && e.arm) {
           const yaw=tennisCourtYaw(e), c=Math.cos(yaw), s=Math.sin(yaw)
           const p=e.arm.wrist
           const hand=this.project(e.x+c*p.x+s*p.z,e.y+p.y,e.z-s*p.x+c*p.z)
           const other=this.project(e.x+(p.x<=0?-.41:.41),e.y+.89,e.z+.12)
-          const skin=tennisFaceProfile(e).skin
           this.oval(hand.x,hand.y,hand.scale*.092,hand.scale*.078,skin)
           this.oval(other.x,other.y,other.scale*.085,other.scale*.075,skin)
         }
         if (e.hands) {
           const yaw=e.volleyballDive?.yaw??tennisCourtYaw(e), c=Math.cos(yaw), s=Math.sin(yaw)
-          for(const {center,rotation} of e.hands) {
-            const place=(p:Vec3)=>this.project(e.x+c*p.x+s*p.z,e.y+p.y,e.z-s*p.x+c*p.z)
-            const palm=new Quaternion().copy(rotation)
-            const hand=place(center)
-            const finger=place(new Vector3(0,.098,0).multiplyScalar(volleyballTuning.handScale).applyQuaternion(palm).add(new Vector3().copy(center)))
-            const highlight=place(new Vector3(0,.019,.052).multiplyScalar(volleyballTuning.handScale).applyQuaternion(palm).add(new Vector3().copy(center)))
-            const skin=tennisFaceProfile(e).skin
-            const scale=hand.scale*volleyballTuning.handScale
-            this.oval(hand.x,hand.y,scale*.10,scale*.095,skin)
-            this.oval(finger.x,finger.y,scale*.078,scale*.069,skin)
-            this.oval(highlight.x,highlight.y,scale*.048,scale*.043,'#ffecbe48')
+          for(const {wrist,rotation} of e.hands) {
+            const palm=new Vector3(0,.045,0).applyQuaternion(new Quaternion().copy(rotation)).add(wrist)
+            const hand=this.project(e.x+c*palm.x+s*palm.z,e.y+palm.y,e.z-s*palm.x+c*palm.z)
+            const size=hand.scale*volleyballTuning.handScale
+            this.oval(hand.x,hand.y,size*.102,size*.124,skin)
           }
           break
         }
         if (arm) {
-          this.drawTrackedArm(e, arm, scale)
+          this.drawTrackedArm(e, arm, scale, skin)
           break
         }
-        if (!this.tennisCamera) this.line([e.x+.24,e.y+1.28,e.z],[e.x+.53,e.y+(e.action?1.5:.90),e.z], '#c38d68',scale*.14)
+        if (!this.tennisCamera) for(const side of [-1,1]) {
+          const hand=this.project(e.x+side*.45,e.y+(e.action?1.41:.90),e.z)
+          this.oval(hand.x,hand.y,scale*.081,scale*.080,this.sport==='boxing'?color:skin)
+        }
         if (['tennis','badminton','pingpong'].includes(this.sport)) {
           if (this.tennisCamera) {
             const yaw = this.footsteps.get(e.id)!.yaw
@@ -410,7 +427,7 @@ export class FlatView {
             const grip = place(.50,handY,.18), tip = place(.91,handY+.14,.20)
             const hand = this.project(...grip), head = this.project(...tip)
             this.line(place(.50-tennisHandleTail,handY,.18),tip,ink,2)
-            this.oval(hand.x,hand.y,.10*scale,.09*scale,'#c38d68')
+            this.oval(hand.x,hand.y,.082*scale,.079*scale,skin)
             this.oval(head.x,head.y,.22*scale,.17*scale,ink)
             this.oval(head.x,head.y,.17*scale,.12*scale,'#e7ebae')
             break

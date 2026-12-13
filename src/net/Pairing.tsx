@@ -1,3 +1,4 @@
+import { AvatarPortrait } from '../ui/AvatarPortrait'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Gamepad2, Link2, LoaderCircle, Plus, ScanLine, Smartphone, Trash2, Wifi, WifiOff, X } from 'lucide-react'
 import type { Lang } from '../core/types'
@@ -94,7 +95,7 @@ export function HostPairing({ room, lang, onClose }: { room: HostRoom; lang: Lan
     {stage === 'list' ? <>
       {joined && <p className="ms-success" role="status"><CircleCheck size={18}/>{es ? 'Mando vinculado' : 'Controller connected'}</p>}
       <div className="ms-net-roster">{peers.map(p => <div key={p.id} className="ms-net-player">
-        <span className="ms-player-dot" style={{ backgroundColor: p.color }}><Gamepad2 size={19}/></span>
+        <span className="ms-player-dot" style={{ backgroundColor: p.color }}><AvatarPortrait character={p.character} name={p.name}/></span>
         <div><strong>{p.name}</strong><small>{p.connected ? <Wifi size={13}/> : <WifiOff size={13}/>}
           {p.recovering ? (es ? 'Recuperando conexión' : 'Recovering connection')
             : p.connected ? (p.calibrated ? (es ? 'Calibrado' : 'Calibrated') : (es ? 'Conectado' : 'Connected')) : (es ? 'Desconectado' : 'Disconnected')}
