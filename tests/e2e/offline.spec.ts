@@ -46,7 +46,7 @@ test("installer caches every build asset and launches with Internet disabled", a
           .split("\\")
           .join("/"),
       )
-      .filter((name) => name !== "sw.js" && !name.startsWith("downloads/"))
+      .filter((name) => name !== "sw.js" && !name.startsWith("recovery-sw-") && !name.startsWith("downloads/"))
       .sort();
     const cached = await page.evaluate(async () => {
       const version = (await caches.keys()).find((key) =>
@@ -86,6 +86,25 @@ test("installer caches every build asset and launches with Internet disabled", a
         foreignRequests: [...foreign],
       }),
     });
+  } finally {
+    await origin.close();
+  }
+});
+
+test("repairs a blank online launch from a verified same-origin package", async ({ page }) => {
+  const origin = await offlineOrigin(name =>
+    name === "sw.js" || /^assets\/index-[^/]+\.js$/.test(name) ||
+    name.startsWith("downloads/MotionSport-recovery-"),
+  );
+  try {
+    await page.goto(origin.url);
+    await expect(page.getByRole("button", { name: "Béisbol", exact: true })).toBeVisible();
+    expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toMatch(/\/recovery-sw-[a-f0-9]+\.js$/);
+    origin.cut();
+    await page.goto(origin.url + "?offline=1");
+    await page.getByRole("button", { name: "Béisbol", exact: true }).click();
+    await page.getByRole("button", { name: "Comenzar partida" }).click();
+    await expect(page.getByLabel("Marcador de béisbol")).toBeVisible();
   } finally {
     await origin.close();
   }

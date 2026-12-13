@@ -14,7 +14,7 @@ const mime: Record<string, string> = {
   ".woff2": "font/woff2",
   ".woff": "font/woff",
 };
-export async function offlineOrigin() {
+export async function offlineOrigin(empty: (name: string) => boolean = () => false) {
   let disconnected = false;
   const server = createServer(async (req, res) => {
     if (disconnected) {
@@ -38,7 +38,7 @@ export async function offlineOrigin() {
         "Content-Type": mime[extname(name)] || "application/octet-stream",
         "Cache-Control": "no-store",
       });
-      res.end(file);
+      res.end(empty(name) ? undefined : file);
     } catch {
       res.writeHead(404).end();
     }

@@ -140,7 +140,17 @@ export default function App() {
     const container = navigator.serviceWorker;
     async function check() {
       if (!active || document.hidden) return;
-      const registration = await container.getRegistration();
+      let registration = await container.getRegistration();
+      const recovery = container.controller?.scriptURL.match(/\/recovery-sw-([a-f0-9]+)\.js$/);
+      if (recovery) {
+        // A recovery worker has an immutable URL. Check the regular update channel for newer builds.
+        const canonical = new URL('sw.js', document.baseURI);
+        const next = await fetch(canonical, { cache: 'reload' })
+          .then(response => response.ok ? response.text() : '')
+          .then(script => script.match(/const revision = '([a-f0-9]+)'/)?.[1])
+          .catch(() => undefined);
+        if (next && next !== recovery[1]) registration = await container.register(canonical).catch(() => registration);
+      }
       await registration?.update().catch(() => {});
       if (active) setPendingUpdate(container.controller ? registration?.waiting ?? null : null);
     }
