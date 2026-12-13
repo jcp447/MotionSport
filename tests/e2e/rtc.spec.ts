@@ -12,6 +12,7 @@ declare global {
     peerFixture: {
       host: HostRoom;
       client: ControllerLink;
+      contacts: number[];
       poses: {id: string; pose: MotionPose | null}[];
       actions: {id: string; action: {kind: string; power: number; aim: number; spin: number}}[];
     };
@@ -142,10 +143,8 @@ test('assigns the baseball pitcher and batter roles exclusively to their paired 
     await pair(page, batter, 'Batter');
     await pair(page, pitcher, 'Pitcher');
     const [batterPeer, pitcherPeer] = await page.evaluate(() => window.peerFixture.host.getSnapshot());
-    await Promise.all([batter, pitcher].map(controller =>
-      controller.evaluate(() => window.peerFixture.client.setCalibrated(true))));
-    await expect.poll(() => page.evaluate(() =>
-      window.peerFixture.host.getSnapshot().filter(peer => peer.calibrated).length)).toBe(2);
+    const pose = {q:{x:0,y:0,z:0,w:1}, acceleration:{x:0,y:0,z:0},
+      omega:{x:0,y:0,z:0}, hand:'right' as const, epoch:0, time:performance.now()};
     await page.evaluate(({batterId, pitcherId}) => {
       const {host} = window.peerFixture;
       host.setGame('baseball', 'playing', [batterId, pitcherId]);
@@ -155,6 +154,13 @@ test('assigns the baseball pitcher and batter roles exclusively to their paired 
       window.peerFixture.client.getSnapshot().baseballRole)).toBe('batter');
     await expect.poll(() => pitcher.evaluate(() =>
       window.peerFixture.client.getSnapshot().baseballRole)).toBe('pitcher');
+    for (const controller of [batter, pitcher]) {
+      expect(await controller.evaluate(() => window.peerFixture.client.getSnapshot()))
+        .toMatchObject({poseSupported: true, poseTracking: false});
+      expect(await controller.evaluate(p => window.peerFixture.client.sendPose(p), pose)).toBe(false);
+      await controller.evaluate(() => window.peerFixture.client.setCalibrated(true));
+      await expect.poll(() => controller.evaluate(() => window.peerFixture.client.getSnapshot().poseTracking)).toBe(true);
+    }
     expect(await batter.evaluate(() => window.peerFixture.client.sendAction({
       kind: 'swing', power: .6, aim: 0, spin: 0,
     }))).toBe(true);
@@ -172,10 +178,12 @@ test('assigns the baseball pitcher and batter roles exclusively to their paired 
     expect(await sendRawAction(pitcher, {kind: 'swing', power: .6, aim: 0, spin: 0})).toBe(true);
     await new Promise(resolve => setTimeout(resolve, 120));
     expect(await page.evaluate(() => window.peerFixture.actions.length)).toBe(2);
-    const pose = {q:{x:0,y:0,z:0,w:1}, acceleration:{x:0,y:0,z:0},
-      omega:{x:0,y:0,z:0}, hand:'right' as const, epoch:0, time:performance.now()};
     expect(await batter.evaluate(p => window.peerFixture.client.sendPose(p), pose)).toBe(true);
     expect(await pitcher.evaluate(p => window.peerFixture.client.sendPose(p), pose)).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.peerFixture.poses.filter(sample => sample.pose).length)).toBe(2);
+    await page.evaluate(id => window.peerFixture.host.sendBaseballContact(id, 24), batterPeer.id);
+    await expect.poll(() => batter.evaluate(() => window.peerFixture.contacts)).toEqual([24]);
+    expect(await pitcher.evaluate(() => window.peerFixture.contacts)).toEqual([]);
     await page.evaluate(({batterId, pitcherId}) =>
       window.peerFixture.host.setBaseballRoles(pitcherId, batterId),
     {batterId: batterPeer.id, pitcherId: pitcherPeer.id});
@@ -183,6 +191,9 @@ test('assigns the baseball pitcher and batter roles exclusively to their paired 
       window.peerFixture.client.getSnapshot().baseballRole)).toBe('pitcher');
     await expect.poll(() => pitcher.evaluate(() =>
       window.peerFixture.client.getSnapshot().baseballRole)).toBe('batter');
+    expect(await page.evaluate(() => window.peerFixture.poses.filter(sample => sample.pose === null).length)).toBe(2);
+    expect(await batter.evaluate(p => window.peerFixture.client.sendPose(p), pose)).toBe(true);
+    expect(await pitcher.evaluate(p => window.peerFixture.client.sendPose(p), pose)).toBe(true);
     expect(await pitcher.evaluate(() => window.peerFixture.client.sendAction({
       kind: 'swing', power: .6, aim: 0, spin: 0,
     }))).toBe(true);
@@ -199,6 +210,7 @@ test('assigns the baseball pitcher and batter roles exclusively to their paired 
       window.peerFixture.client.getSnapshot().poseTracking)).toBe(false);
     await expect.poll(() => pitcher.evaluate(() =>
       window.peerFixture.client.getSnapshot().poseTracking)).toBe(false);
+    expect(await batter.evaluate(() => window.peerFixture.client.getSnapshot().poseSupported)).toBe(true);
     expect(await batter.evaluate(p => window.peerFixture.client.sendPose(p), pose)).toBe(false);
     expect(await pitcher.evaluate(p => window.peerFixture.client.sendPose(p), pose)).toBe(false);
   } finally { await Promise.all(contexts.map(context => context.close())); }

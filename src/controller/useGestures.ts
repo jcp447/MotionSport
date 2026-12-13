@@ -43,7 +43,7 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
   const live = useRef(true)
   const pendingRequest = useRef(0)
   const motorUntil = useRef(-Infinity)
-  const protectVolleyballImpact = useCallback((pulse:number) => {
+  const protectImpact = useCallback((pulse:number) => {
     motorUntil.current=performance.now()+pulse+24
   }, [])
   useEffect(() => {
@@ -224,5 +224,5 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
     engine.resetWindow()
   }, [bowlingSwing, engine])
   return { access, active, start, stop, calibrate, telemetry, points, pose, source, armBowling, releaseBowling, cancelBowling,
-    protectVolleyballImpact }
+    protectImpact }
 }

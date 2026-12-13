@@ -8,8 +8,8 @@ import { PairingTrace, type TraceSink } from './diagnostics'
 import { baseballRoleAllowsAction, normalizeProfile, validAction, validPose, Wire } from './wire'
 
 type State = 'idle' | 'negotiating' | 'connecting' | 'connected' | 'recovering' | 'disconnected' | 'closed'
-interface ClientInfo { state: State; poseTracking: boolean; sport: string | null; status: string; bowlingReady?: boolean; baseballRole?: 'batter' | 'pitcher'; rtt: number | null; loss: number; reason: string; fault?: NetError; answer?: string }
-const initial: ClientInfo = { state: 'idle', poseTracking: false, sport: null, status: '', rtt: null, loss: 0, reason: '' }
+interface ClientInfo { state: State; poseSupported: boolean; poseTracking: boolean; sport: string | null; status: string; bowlingReady?: boolean; baseballRole?: 'batter' | 'pitcher'; rtt: number | null; loss: number; reason: string; fault?: NetError; answer?: string }
+const initial: ClientInfo = { state: 'idle', poseSupported: false, poseTracking: false, sport: null, status: '', rtt: null, loss: 0, reason: '' }
 export class ControllerLink {
   readonly diagnostics = new PairingTrace()
   private snapshot: ClientInfo = initial
@@ -24,13 +24,13 @@ export class ControllerLink {
   private poseRun?: number
   private sentPose = false
   private nextPoseAt = -Infinity
-  private lastVolleyContact = -1
-  private volleyContacts = new Set<(pulse: number) => void>()
+  private lastContact = -1
+  private contacts = new Set<(pulse: number) => void>()
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }
   getSnapshot = () => this.snapshot
-  onVolleyballContact = (fn: (pulse:number)=>void) => {
-    this.volleyContacts.add(fn)
-    return () => { this.volleyContacts.delete(fn) }
+  onContact = (fn: (pulse:number)=>void) => {
+    this.contacts.add(fn)
+    return () => { this.contacts.delete(fn) }
   }
   private patch(data: Partial<ClientInfo>) {
     this.snapshot = { ...this.snapshot, ...data }
@@ -91,13 +91,14 @@ export class ControllerLink {
             this.poseRun = packet.poseVersion === 1 ? packet.poseRun : undefined
             this.patch({ state: 'connected', sport: packet.sport, status: packet.status, bowlingReady:packet.bowlingReady,
               baseballRole: packet.baseballRole, reason: '', fault: undefined,
-              answer: undefined, poseTracking: packet.poseVersion === 1 && packet.poseRun !== undefined })
+              answer: undefined, poseSupported: packet.poseVersion === 1, poseTracking: this.poseRun !== undefined })
           } else if (packet.t === 'volley-contact') {
             const {state,sport,status}=this.snapshot
-            if (!this.authorized || state!=='connected' || sport!=='volleyball' || status!=='playing' ||
-                packet.seq<=this.lastVolleyContact) return
-            this.lastVolleyContact=packet.seq
-            this.volleyContacts.forEach(fn=>fn(packet.pulse))
+            // Both sports use the existing contact packet on the ordered control channel.
+            if (!this.authorized || state!=='connected' || (sport!=='volleyball' && sport!=='baseball') ||
+                status!=='playing' || packet.seq<=this.lastContact) return
+            this.lastContact=packet.seq
+            this.contacts.forEach(fn=>fn(packet.pulse))
           } else if (packet.t === 'bye') {
             const fault = packet.reason === 'rejected' || packet.reason === 'kicked' ? 'rejected' : 'interrupted'
             trace.mark('closed', fault)
@@ -169,7 +170,7 @@ export class ControllerLink {
     if (!this.wire?.send({ t: 'pose-end', run: this.poseRun, seq: ++this.sequence })) this.wire?.end()
   }
   private dispose() {
-    this.lastVolleyContact = -1
+    this.lastContact = -1
     this.poseRun = undefined
     this.sentPose = false
     this.nextPoseAt = -Infinity
