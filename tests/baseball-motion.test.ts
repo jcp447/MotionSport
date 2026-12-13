@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { BaseballFrame, GameConfig, GameEngine } from '../src/core/types'
 import type { MotionPose } from '../src/motion/types'
 import { flatPhone, stringsToPhone } from '../src/motion/grip'
+import { baseballFenceHalfWidth, baseballFenceZ, baseballPlateZ, isFairBaseballPosition } from '../src/core/baseballField'
 import { baseballCatchable, baseballCatchOnSegment, baseballMagnusAcceleration, baseballReachedBase, baseballRunnerPosition, baseballRunnerTagged, baseballTagUpDestination, createGame } from '../src/games/baseball'
 
 const config: GameConfig = {
@@ -116,6 +117,36 @@ function runImperfectSwing(variant: number) {
 }
 
 describe('continuous baseball bat tracking', () => {
+  it('keeps the ends of the outfield wall on both foul lines', () => {
+    for (const x of [-baseballFenceHalfWidth, baseballFenceHalfWidth]) {
+      const z=baseballFenceZ(x)
+      expect(z).toBeCloseTo(baseballPlateZ-Math.abs(x))
+      expect(isFairBaseballPosition(x,z)).toBe(true)
+      expect(isFairBaseballPosition(x,z+.1)).toBe(false)
+    }
+    expect(baseballFenceZ(0)).toBeLessThan(baseballFenceZ(baseballFenceHalfWidth))
+  })
+
+  it('requires a new measured segment after controller reconnection before it can hit', () => {
+    const engine = createGame(config)
+    let now = 0
+    engine.track!(0,sample(now,'left',-.7),now)
+    engine.step(dt,now)
+    engine.act(1,{kind:'fastball',power:.55,aim:0,spin:0})
+    engine.act(1,{kind:'pitch',power:.55,aim:0,spin:0})
+    for (let frame=0; frame<52; frame++) {
+      now += dt*1000
+      engine.step(dt,now)
+    }
+    engine.track!(0,null,now)
+    now += dt*1000
+    engine.track!(0,{...sample(now,'left',.4,28),epoch:2},now)
+    engine.step(dt,now)
+    expect(engine.frame().baseball?.phase).toBe('pitch')
+    expect(engine.frame().baseball?.contact).toBeUndefined()
+    expect(engine.frame(true).baseball?.diagnostics?.bat?.speed).toBe(0)
+    expect(engine.drainBaseballContacts?.()).toHaveLength(0)
+  })
   it('keeps Magnus force perpendicular to velocity and reverses it with spin', () => {
     const velocity = { x: 0, y: 0, z: 12 }
     const spin = { x: 0, y: 24, z: 0 }
@@ -302,8 +333,15 @@ describe('continuous baseball bat tracking', () => {
     for (let variant = 0; variant < 40 && !sawThrow; variant++) {
       runTimedSwing(variant, .885, engine => {
         for (let frame = 0; frame < 900 && engine.frame().baseball?.phase !== 'dead'; frame++) {
+          const before=engine.frame()
           engine.step(dt)
-          const phase = engine.frame().baseball?.phase
+          const after=engine.frame()
+          const phase = after.baseball?.phase
+          if (before.baseball?.phase === 'field' && phase === 'throw') {
+            const from=before.entities.find(entity=>entity.id==='ball')!
+            const to=after.entities.find(entity=>entity.id==='ball')!
+            expect(Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z)).toBeLessThan(.25)
+          }
           sawField ||= phase === 'field'
           sawThrow ||= phase === 'throw'
         }

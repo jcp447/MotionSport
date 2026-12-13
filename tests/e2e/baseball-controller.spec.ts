@@ -55,21 +55,24 @@ test('two baseball phones calibrate in the match and a pitch gesture reaches the
     await expect(pitcher.getByRole('button', { name: 'Golpear', exact: true })).toHaveCount(0)
     await expect(pitcher.getByRole('button', { name: 'Lanzar', exact: true })).toHaveCount(0)
     await pitcher.getByRole('button', { name: 'Recta', exact: true }).click()
-    const release = () => pitcher.evaluate(async () => {
-      window.baseballImu.drive = -7
-      await new Promise(resolve => setTimeout(resolve, 125))
-      window.baseballImu.drive = 10
-      await new Promise(resolve => setTimeout(resolve, 100))
-      window.baseballImu.drive = 0
-    })
     await page.getByRole('button', { name: 'Diagnóstico', exact: true }).click()
+    const diagnostics = page.getByTestId('baseball-pitch-diagnostics')
+    const drive = (value: number) => pitcher.evaluate(value => { window.baseballImu.drive = value }, value)
+    const release = async () => {
+      await drive(-7)
+      try {
+        await expect(diagnostics).toHaveAttribute('data-stage', 'windup')
+        await drive(10)
+        await expect(diagnostics).toHaveAttribute('data-stage', 'released')
+      } finally { await drive(0) }
+    }
     await release()
     await expect(board.getByText('S 1', { exact: true })).toBeVisible()
     await expect(pitcher.getByRole('group', { name: 'Tipo de lanzamiento' })).toBeVisible()
     const target = pitcher.getByRole('button', { name: 'Alto · Derecha' })
     await target.click()
     await expect(target).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByTestId('baseball-pitch-diagnostics')).toContainText('0.48')
+    await expect(diagnostics).toContainText('0.48')
     await release()
     await expect(board.getByText('S 2', { exact: true })).toBeVisible()
   } finally {

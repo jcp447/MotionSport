@@ -807,6 +807,13 @@ legend,
   border-color: #f3c75e;
   font-size: clamp(24px, 4.2vw, 44px);
 }
+.baseball-safe {
+  display: block;
+  margin-top: 2px;
+  text-align: center;
+  font-size: .48em;
+  letter-spacing: .045em;
+}
 .baseball-callout[data-result="strike"],
 .baseball-callout[data-result="out"],
 .baseball-callout[data-result="doublePlay"] {

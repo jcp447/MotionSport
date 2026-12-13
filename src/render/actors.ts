@@ -130,6 +130,8 @@ export class Athlete extends THREE.Group {
     for (const side of [-1, 1]) {
       const arm = new Shapes()
       arm.orb([side * .19, -.41, .231], [.075, .080, .083], skin, 14)
+      if (sport === 'baseball' && side < 0 && entity.id !== 'batter')
+        arm.orb([side * .20, -.39, .252], [.109,.119,.076],'#76533a',12)
       if (sport === 'boxing') {
         arm.orb([side * .19, -.41, .25], [.139, .129, .151], jersey, 11)
         arm.cylinder([side * .165, -.34, .17], .083, .080, .064, lower)
@@ -288,7 +290,7 @@ export class Athlete extends THREE.Group {
       }
       return
     }
-    if (this.sport === 'baseball' && this.volleyballHands.length) {
+    if (this.sport === 'baseball') {
       this.volleyballHands.forEach(hand => { hand.visible = !!e.hands })
       this.arms.forEach(arm => { arm.visible = !e.hands })
       if (this.baseballBat) this.baseballBat.visible = !!e.baseballBat
@@ -316,6 +318,8 @@ export class Athlete extends THREE.Group {
         this.baseballBat.position.set(e.baseballBat.position.x, e.baseballBat.position.y, e.baseballBat.position.z)
         this.baseballBat.quaternion.set(e.baseballBat.rotation.x, e.baseballBat.rotation.y,
           e.baseballBat.rotation.z, e.baseballBat.rotation.w)
+        const shaft = direction.set(0,0,1).applyQuaternion(this.baseballBat.quaternion)
+        this.trunk.rotation.y = THREE.MathUtils.clamp(Math.atan2(shaft.x, Math.max(.22, shaft.z)) * .39, -.52, .52)
       }
       this.arms.forEach(arm => { arm.visible = false })
       if (action === 'pitch-windup') {

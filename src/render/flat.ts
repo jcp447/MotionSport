@@ -1,4 +1,5 @@
 import { bowlingLane,bowlingPinBands,bowlingPinProfile } from '../core/bowling'
+import { baseballBaseRoute, baseballFenceHalfWidth, baseballFenceHeight, baseballFenceZ, baseballMoundZ, baseballPlateZ } from '../core/baseballField'
 import { bowlingFingerHoles } from './bowlingEquipment'
 import { bowlingDashes } from './bowlingLaneView'
 import { beachCourt,beachStands,isPoseSport,volleyballTuning } from '../core/volleyball'
@@ -56,13 +57,16 @@ export class FlatView {
     this.ctx = ctx
     this.depth = arenas[sport].depth
     this.fieldWidth = arenas[sport].width
-    if (isPoseSport(sport) || sport==='bowling') this.tennisCamera = new PerspectiveCamera(47,1,.1,180)
+    if (isPoseSport(sport) || sport==='bowling' || sport==='baseball') this.tennisCamera = new PerspectiveCamera(47,1,.1,180)
+  }
+  private cameraDepth(x: number, y: number, z: number) {
+    const camera = this.tennisCamera
+    return camera ? this.eyeDirection.set(x,y,z).sub(camera.position).dot(this.viewForward) : 1
   }
   private project(x: number, y: number, z: number) {
     if (this.tennisCamera) {
       const cam = this.tennisCamera
-      const axis = this.eyeDirection.set(x,y,z).sub(cam.position)
-      const depth = Math.max(.25,axis.dot(this.viewForward))
+      const depth = Math.max(.25,this.cameraDepth(x,y,z))
       const scale = this.height / (2 * depth * Math.tan(cam.fov*Math.PI/360))
       const p = this.sample.set(x,y,z).project(cam)
       return { x:(p.x+1)*this.width/2, y:(1-p.y)*this.height/2, scale }
@@ -139,9 +143,30 @@ export class FlatView {
       for (let i=0;i<5;i++) this.quad(-4.5,-13+i*5,4.5,-10.7+i*5,i%2 ? '#80b56c' : '#89bc75')
       this.quad(2,-2,5,2,'#e6cb99')
     } else if (this.sport === 'baseball') {
-      const corners: V[] = [[0,0,6],[4,0,2],[0,0,-2],[-4,0,2]]
-      this.polygon([[0,0,6.6],[5,0,2],[0,0,-3.3],[-5,0,2]], '#c99570')
-      corners.forEach((v,i) => { this.line(v,corners[(i+1)%4],white); const p = this.project(...v); c.fillStyle = white; c.fillRect(p.x-3,p.y-2,6,4) })
+      const corners = baseballBaseRoute.slice(0,4)
+      const dirt = Array.from({length:36}, (_,i): V => {
+        const angle = i * Math.PI / 18
+        return [5.32 * Math.cos(angle), .002, 1.65 + 5.15 * Math.sin(angle)]
+      }).filter(([x,y,z]) => this.cameraDepth(x,y,z) > .3)
+      if (dirt.length > 2) this.polygon(dirt,'#c99570')
+      const mound = this.project(0,.01,baseballMoundZ)
+      this.oval(mound.x,mound.y,mound.scale*.86,mound.scale*.32,'#bc895e')
+      for (const sign of [-1,1]) {
+        const x = sign * baseballFenceHalfWidth, z = baseballFenceZ(x)
+        if (this.cameraDepth(x,0,z) > .3) {
+          this.line([0,.01,baseballPlateZ],[x,.01,z],white,2)
+          this.line([x,0,z],[x,4.24,z],'#f4d786',3)
+        }
+      }
+      for (let x = -baseballFenceHalfWidth; x < baseballFenceHalfWidth; x += 1.5) {
+        const next=x+1.5, z=baseballFenceZ(x), end=baseballFenceZ(next), top=baseballFenceHeight
+        if (Math.min(this.cameraDepth(x,0,z),this.cameraDepth(next,0,end)) <= .3) continue
+        this.polygon([[x,0,z],[next,0,end],[next,top,end],[x,top,z]],'#426953')
+        this.line([x,top,z],[next,top,end],'#e9dfad',2)
+      }
+      for (const [x,z] of corners) {
+        this.polygon([[x-.19,.015,z],[x,.015,z+.19],[x+.19,.015,z],[x,.015,z-.19]],white)
+      }
     } else {
       if (this.sport === 'tennis') this.quad(-w-3.1,-d-3.1,w+3.1,d+3.1,tennisFrame)
       this.quad(-w-(y ? .08 : this.tennisCamera ? 0 : 1),-d-(y ? .08 : this.tennisCamera ? 0 : 1),w+(y ? .08 : this.tennisCamera ? 0 : 1),d+(y ? .08 : this.tennisCamera ? 0 : 1),color,y)
@@ -410,10 +435,19 @@ export class FlatView {
         }
         if (e.hands) {
           const yaw=e.volleyballDive?.yaw??tennisCourtYaw(e), c=Math.cos(yaw), s=Math.sin(yaw)
+          if (e.baseballBat) {
+            const rotation = new Quaternion().copy(e.baseballBat.rotation)
+            const at = (distance: number): V => {
+              const v = new Vector3(0,0,distance).applyQuaternion(rotation).add(e.baseballBat!.position)
+              return [e.x+c*v.x+s*v.z,e.y+v.y,e.z-s*v.x+c*v.z]
+            }
+            this.line(at(.04),at(.38),'#76533d',Math.max(1.7,scale*.038))
+            this.line(at(.37),at(.94),'#bd895a',Math.max(2.4,scale*.085))
+          }
           for(const {wrist,rotation} of e.hands) {
             const palm=new Vector3(0,.045,0).applyQuaternion(new Quaternion().copy(rotation)).add(wrist)
             const hand=this.project(e.x+c*palm.x+s*palm.z,e.y+palm.y,e.z-s*palm.x+c*palm.z)
-            const size=hand.scale*volleyballTuning.handScale
+            const size=hand.scale*(this.sport==='baseball' ? .78 : volleyballTuning.handScale)
             this.oval(hand.x,hand.y,size*.102,size*.124,skin)
           }
           break
@@ -422,8 +456,8 @@ export class FlatView {
           this.drawTrackedArm(e, arm, scale, skin)
           break
         }
-        if (!this.tennisCamera) for(const side of [-1,1]) {
-          const hand=this.project(e.x+side*.45,e.y+(e.action?1.41:.90),e.z)
+        if (!this.tennisCamera || this.sport==='baseball') for(const side of [-1,1]) {
+          const hand=this.project(e.x+side*.45,e.y+(e.action?1.41:.90)-(e.crouch??0),e.z)
           this.oval(hand.x,hand.y,scale*.081,scale*.080,this.sport==='boxing'?color:skin)
         }
         if (['tennis','badminton','pingpong'].includes(this.sport)) {
@@ -512,7 +546,7 @@ export class FlatView {
           }
           break
         }
-        const ball = this.sport==='volleyball'?.22:.14
+        const ball = this.sport==='volleyball'?.22:this.sport==='baseball'?.055:.14
         const color = this.sport === 'tennis' ? '#e2ff67' : this.sport === 'pingpong' ? '#ffad64' : white
         this.oval(p.x,p.y,Math.max(3,scale*ball),Math.max(3,scale*ball),color)
       }
@@ -592,6 +626,13 @@ export class FlatView {
       if(frame.bowling.setter>0) this.line([-bowlingLane.halfWidth,.785-frame.bowling.setter*.71,bowlingLane.headPin+.34],[bowlingLane.halfWidth,.785-frame.bowling.setter*.71,bowlingLane.headPin+.34],'#aabebb',5)
       const trail=frame.bowling.debug?.trail??[]
       for(let i=1;i<trail.length;i++) this.line(vec(trail[i-1]),vec(trail[i]),'#ffb85f',1.5)
+    } else if (this.sport === 'baseball') {
+      for (const entity of ordered) {
+        if (this.cameraDepth(entity.x,entity.y+ (entity.kind==='player'?.9:0),entity.z) <= .34) continue
+        if (entity.kind === 'player') this.shadow({x:entity.x,y:.62+entity.y,z:entity.z},.52,.40,.34)
+        else if (entity.kind === 'ball') this.shadow(entity,.105,.08,.51)
+        this.drawEntity(entity,time)
+      }
     } else if (this.tennisCamera) {
       if (this.sport==='tennis') tennisNetShadow((a,b) => this.line(vec(a),vec(b),'rgba(47,36,32,.25)',.75),this.sun)
       for (const e of ordered) {

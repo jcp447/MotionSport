@@ -6,7 +6,7 @@ import { BowlingLaneView } from './bowlingLaneView'
 import { BeachDust } from './beachDust'
 import { drawVolleyballContactOverlay, volleyballContactColors } from './volleyballContactOverlay'
 import { drawBaseballContactOverlay } from './baseballContactOverlay'
-import { baseballFenceHalfWidth, baseballFenceZ } from '../core/baseballField'
+import { baseballBoard, baseballFenceHalfWidth, baseballFenceZ } from '../core/baseballField'
 import * as THREE from "three";
 import type { GameFrame, SportId } from "../core/types";
 import { Athlete, sportsProp } from "./actors";
@@ -113,6 +113,9 @@ export class Renderer {
   private trace?: TennisTrace;
   private volleyTrace?: THREE.LineSegments<THREE.BufferGeometry,THREE.LineBasicMaterial>;
   private baseballTrace?: THREE.LineSegments<THREE.BufferGeometry,THREE.LineBasicMaterial>;
+  private baseballScoreboard?: {
+    ctx: CanvasRenderingContext2D; texture: THREE.CanvasTexture; material: THREE.MeshBasicMaterial; last: string;
+  };
   private bowlingView?: BowlingLaneView;
   private bowlingEquipment?: BowlingEquipment;
   private bowlingTurn?: number;
@@ -200,6 +203,19 @@ export class Renderer {
         for (let x = -baseballFenceHalfWidth; x <= baseballFenceHalfWidth; x += 1.6)
           this.environmentShadows.push({ x, y: 1.4, z: baseballFenceZ(x) });
         this.scene.add(this.tennisShadows);
+        const panel = document.createElement("canvas");
+        panel.width = 512;
+        panel.height = 144;
+        const ctx = panel.getContext("2d");
+        if (ctx) {
+          const texture = new THREE.CanvasTexture(panel);
+          texture.colorSpace = THREE.SRGBColorSpace;
+          const material = new THREE.MeshBasicMaterial({ map: texture });
+          const mesh = new THREE.Mesh(new THREE.PlaneGeometry(6.32, 1.66), material);
+          mesh.position.set(baseballBoard.x,baseballBoard.y,baseballBoard.z);
+          this.baseballScoreboard = { ctx, texture, material, last: "" };
+          this.scene.add(mesh);
+        }
       }
       if (sport === "volleyball" && quality === "auto") {
         this.beachDust = new BeachDust();
@@ -284,6 +300,33 @@ export class Renderer {
       this.netMoving = !!ripple;
     }
     if (frame.bowling) this.bowlingView?.update(frame.bowling);
+    if (frame.baseball?.scoreboard && this.baseballScoreboard) {
+      const { inning, half, balls, strikes, outs } = frame.baseball.scoreboard;
+      const [first, second] = frame.scores;
+      const line = `${half === "top" ? "↑" : "↓"} ${inning}     B ${balls}   S ${strikes}   O ${outs}`;
+      const panel = this.baseballScoreboard;
+      const key = [first.label, first.value, second.label, second.value, line].join("\n");
+      if (panel.last !== key) {
+        panel.last = key;
+        const {ctx} = panel;
+        ctx.fillStyle = "#182f2b";
+        ctx.fillRect(0,0,512,144);
+        ctx.fillStyle = "#3e5b47";
+        ctx.fillRect(0,100,512,44);
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#e9efd6";
+        ctx.font = "700 20px system-ui";
+        ctx.fillText(first.label, 123, 27, 207);
+        ctx.fillText(second.label, 389, 27, 207);
+        ctx.fillStyle = "#e9f793";
+        ctx.font = "700 52px monospace";
+        ctx.fillText(first.value,123,83);
+        ctx.fillText(second.value,389,83);
+        ctx.font = "700 22px monospace";
+        ctx.fillText(line,256,130);
+        panel.texture.needsUpdate = true;
+      }
+    }
     const shadows = this.tennisShadows;
     if (shadows) {
       shadows.count = 0;
@@ -473,6 +516,8 @@ export class Renderer {
     this.volleyTrace?.material.dispose();
     this.baseballTrace?.geometry.dispose();
     this.baseballTrace?.material.dispose();
+    this.baseballScoreboard?.material.dispose();
+    this.baseballScoreboard?.texture.dispose();
     this.scene.traverse((object) => {
       if (object instanceof Athlete) object.releaseFace();
       if (object instanceof THREE.Mesh && object.name!=="bowling-ball" && object.name!=="bowling-pin") {

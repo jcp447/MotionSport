@@ -427,6 +427,11 @@ export function Match({
               double: t("DOUBLE", "DOUBLE"), triple: t("TRIPLE", "TRIPLE"),
               homeRun: t("HOME RUN!", "HOME RUN!"), grandSlam: t("GRAND SLAM!", "GRAND SLAM!"),
             })[frame.baseball.result]}
+            {frame.baseball.safeBase && (
+              <small className="baseball-safe">
+                SAFE · {frame.baseball.safeBase === 4 ? t("Plato", "Home") : "Base " + frame.baseball.safeBase}
+              </small>
+            )}
           </div>
         )}
         {splitCourt && <div className="tennis-split-hud">

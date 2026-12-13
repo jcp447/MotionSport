@@ -1,5 +1,6 @@
+import { CircleGeometry, Shape, ShapeGeometry } from 'three'
 import { bowlingLane } from '../core/bowling'
-import { baseballFenceHalfWidth, baseballFenceHeight, baseballFenceZ, baseballPlateZ } from '../core/baseballField'
+import { baseballBaseRoute, baseballBoard, baseballFenceHalfWidth, baseballFenceHeight, baseballFenceZ, baseballPlateZ } from '../core/baseballField'
 import { bowlingPinGeometry } from './bowlingEquipment'
 import { beachCourt, beachStands } from '../core/volleyball'
 import type { Vec3 } from '../motion/types'
@@ -191,11 +192,11 @@ function landscape(s: Shapes, sport: SportId) {
   }
   for (let i = 0; i < 28; i++) {
     const x = -33 + i * 2.5
-    trees(s, x, -20 - random() * 6, 3 + random() * 5, i % 3 !== 2, i % 4)
+    trees(s, x, (sport === 'baseball' ? -28 : -20) - random() * 6, 3 + random() * 5, i % 3 !== 2, i % 4)
   }
   for (const side of [-1, 1]) {
     for (let i = 0; i < 7; i++) {
-      const x = side * (13 + random() * 7), z = -16 + i*4, height = 3.3 + random()*3
+      const x = side * ((sport === 'baseball' ? 19 : 13) + random() * 7), z = -16 + i*4, height = 3.3 + random()*3
       trees(s,x,z,height,i % 2 === 0,i % 4)
     }
   }
@@ -398,6 +399,12 @@ function golf(s: Shapes) {
 }
 
 function baseball(s: Shapes, crowd: Shapes) {
+  const chalk = (ax: number, az: number, bx: number, bz: number, width: number) => {
+    const length = Math.hypot(bx - ax, bz - az)
+    const strip = new Shapes(true)
+    strip.box([0, .010, 0], [length, .003, width], white)
+    s.append(strip, Math.atan2(az - bz, bx - ax), (ax + bx) / 2, (az + bz) / 2)
+  }
   s.finish = 'turf'
   s.box([0, -.055, -6], [48, .11, 44], '#70a96f')
   for (let i = 0; i < 6; i++)
@@ -405,21 +412,26 @@ function baseball(s: Shapes, crowd: Shapes) {
       s.box([(j - 3.5) * 3.1, .003, -2.6 - i * 3.1], [3.1, .006, 3.1],
         (i + j) % 2 ? '#79af74' : '#71a96b')
   s.finish = 'clay'
-  s.orb([0, -.018, 1.72], [5.47, .04, 5.4], '#d5a071', 40)
-  s.loop([0, .026, 1.85], 5.05, .035, '#c99564', [1, 1, 1], [-Math.PI / 2, 0, 0])
-  const basePoints = [[0, baseballPlateZ], [4, 2], [0, -2], [-4, 2]]
-  for (let i = 0; i < 4; i++) {
-    const [x, z] = basePoints[i]
-    const [nextX, nextZ] = basePoints[(i + 1) % 4]
-    if (i === 0 || i === 3) stripe(s, x, z, nextX, nextZ, white, .023, .065)
-    s.box([x, .036, z], [.31, .035, .31], white, Math.PI / 4)
+  s.geometry(new CircleGeometry(1, 48).rotateX(-Math.PI / 2).scale(5.47, 1, 5.4).translate(0, .007, 1.72), '#d5a071')
+  const plate = new Shape()
+  plate.moveTo(-.17, .13)
+  plate.lineTo(.17, .13)
+  plate.lineTo(.17, -.02)
+  plate.lineTo(0, -.19)
+  plate.lineTo(-.17, -.02)
+  plate.closePath()
+  s.geometry(new ShapeGeometry(plate).rotateX(-Math.PI / 2).translate(0, .014, baseballPlateZ), white)
+  for (const [x, z] of baseballBaseRoute.slice(1, 4)) {
+    const bag = new Shapes(true)
+    bag.box([0, .025, 0], [.31, .036, .31], white)
+    s.append(bag, Math.PI / 4, x, z)
   }
   for (const side of [-1, 1]) {
-    stripe(s, side * 4, 2, side * baseballFenceHalfWidth, baseballPlateZ - baseballFenceHalfWidth, white, .018, .065)
+    chalk(0, baseballPlateZ, side * baseballFenceHalfWidth, baseballFenceZ(baseballFenceHalfWidth), .066)
     const x = side * .67
     for (const edge of [-1, 1]) {
-      stripe(s, x + edge * .35, 5.44, x + edge * .35, 6.56, white, .021, .04)
-      stripe(s, x - .35, 6 + edge * .56, x + .35, 6 + edge * .56, white, .021, .04)
+      chalk(x + edge * .35, 5.44, x + edge * .35, 6.56, .04)
+      chalk(x - .35, 6 + edge * .56, x + .35, 6 + edge * .56, .04)
     }
     const dugoutX = side * 9.1
     s.box([dugoutX, 1.29, 1.1], [3.9, .18, 1.55], '#47665c')
@@ -434,17 +446,16 @@ function baseball(s: Shapes, crowd: Shapes) {
     const next = x + .75
     const z = baseballFenceZ(x), nextZ = baseballFenceZ(next)
     const dx = next - x, dz = nextZ - z
-    const angle = Math.atan2(-dz, dx)
-    const centerX = (x + next) / 2, centerZ = (z + nextZ) / 2
-    s.box([centerX, .88, centerZ], [Math.hypot(dx, dz) + .025, 1.76, .13], '#476e56', angle)
-    s.box([centerX, baseballFenceHeight - .06, centerZ], [Math.hypot(dx, dz) + .06, .12, .20], '#e0dfbb', angle)
+    const panel = new Shapes(true)
+    panel.finish = 'hard'
+    panel.box([0, .88, 0], [Math.hypot(dx, dz) + .025, 1.76, .13], '#476e56')
+    panel.box([0, baseballFenceHeight - .06, 0], [Math.hypot(dx, dz) + .06, .12, .20], '#e0dfbb')
+    s.append(panel, Math.atan2(-dz, dx), (x + next) / 2, (z + nextZ) / 2)
   }
   for (const x of [-baseballFenceHalfWidth, baseballFenceHalfWidth]) {
-    s.cylinder([x, 1.8, baseballPlateZ - Math.abs(x)], .055, .075, 3.6, '#e9ce76', 9)
+    s.cylinder([x, 2.12, baseballFenceZ(x)], .055, .075, 4.24, '#e9ce76', 9)
   }
-  s.box([0, 5.25, -20.6], [6.8, 2.15, .32], '#354b43')
-  s.box([0, 5.4, -20.4], [6, 1.48, .06], '#365c54')
-  for (const x of [-1.9, 0, 1.9]) s.box([x, 5.46, -20.35], [1.45, .76, .025], '#517967')
+  s.box([baseballBoard.x, baseballBoard.y - .13, baseballBoard.z - .21], [6.8, 2.15, .32], '#354b43')
   const random = seeded(22407)
   const shirts = ['#d3f765', '#fd957c', '#78ccc1', '#eaae6b', '#aabbd7']
   const skin = ['#d39b70', '#a16b4e', '#e6b897', '#895c46']

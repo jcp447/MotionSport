@@ -88,6 +88,7 @@ export interface BaseballFrame {
   phase: 'ready' | 'pitch' | 'flight' | 'field' | 'throw' | 'tag' | 'home-run' | 'dead';
   pitchType?: 'fastball' | 'curve' | 'screwball' | 'splitter';
   result?: 'strike' | 'foul' | 'ball' | 'walk' | 'out' | 'doublePlay' | 'single' | 'double' | 'triple' | 'homeRun' | 'grandSlam' | 'sacrifice';
+  safeBase?: number;
   scoreboard?: {
     inning: number;
     half: 'top' | 'bottom';

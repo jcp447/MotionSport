@@ -28,6 +28,27 @@ function trackedPose(time: number, angle: number, omega = 0): MotionPose {
 }
 
 describe('sport mechanics and camera phases', () => {
+  it.each([.80, 1.33, 1.90])('keeps the batter, plate and pitching arm in view for either hand at aspect %s', aspect => {
+    for (const hand of ['left','right'] as const) {
+      const game = baseball({...config,sport:'baseball'})
+      game.track?.(0, {...trackedPose(8,0),hand},8)
+      game.step(dt,8)
+      const frame=game.frame()
+      const shot=cameraShot('baseball',frame,aspect,arenas.baseball.depth)
+      const cam=new PerspectiveCamera(shot.fov,aspect,.1,180)
+      cam.position.set(...shot.eye)
+      cam.lookAt(new Vector3(...shot.target))
+      cam.updateMatrixWorld()
+      const hitter=frame.entities.find(e=>e.id==='batter')!
+      const catcher=frame.entities.find(e=>e.id==='catcher')!
+      expect(Math.abs(new Vector3(catcher.x,1.5,catcher.z).project(cam).x)).toBeGreaterThan(1.3)
+      for (const point of [new Vector3(hitter.x,2.13,hitter.z),new Vector3(0,.01,6),new Vector3(0,1.65,-2.5)]) {
+        point.project(cam)
+        expect(Math.abs(point.x)).toBeLessThan(1)
+        expect(Math.abs(point.y)).toBeLessThan(1)
+      }
+    }
+  })
   it('switches golf between address, ball flight and the putting view', () => {
     const drive = golf({...config,sport:'golf'})
     const putt = golf({...config,sport:'golf'})
