@@ -1,7 +1,7 @@
 import type { ArmPose, MotionPose, TennisTelemetry } from "../motion/types";
 import type { TennisEvent, TennisExpression } from "./tennisEvents";
 
-import type { BowlingFrame, BowlingSound } from "./bowling";
+import type { BowlingFrame, BowlingSoundEvent } from "./bowling";
 import type { VolleyballDivePose, VolleyballFrame } from "./volleyball";
 
 export type SportId =
@@ -84,7 +84,7 @@ export interface GameEngine {
   track?(playerIndex: number, pose: MotionPose | null, receivedMs: number): void;
   drainTennisEvents?(): TennisEvent[];
   drainCourtEvents?(): TennisEvent[];
-  drainBowlingSounds?(): { kind: BowlingSound; strength: number }[];
+  drainBowlingSounds?(): BowlingSoundEvent[];
   drainVolleyballContacts?(): { player: number; pulse: number }[];
   frame(diagnostics?: boolean): GameFrame;
   dispose?(): void;

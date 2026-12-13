@@ -1,4 +1,4 @@
-import { bowlingPinProfile } from '../core/bowling'
+import { bowlingLane, bowlingPinProfile } from '../core/bowling'
 import { beachCourt, volleyballTuning } from '../core/volleyball'
 import * as THREE from 'three'
 import type { Entity, SportId } from '../core/types'
@@ -91,7 +91,7 @@ export class Athlete extends THREE.Group {
   private tracked?: TrackedRacket
   private fallbackRacket?: THREE.Mesh
   private bowlingHand?: THREE.Mesh
-  private bowlingLinks: THREE.Mesh[] = []
+  private bowlingGhost?: THREE.MeshStandardMaterial
   private volleyballHands: THREE.Mesh[] = []
   private legs: THREE.Object3D[] = []
   private tennisPelvis = new THREE.Vector3()
@@ -260,14 +260,12 @@ export class Athlete extends THREE.Group {
       palm.orb([-.066,.036,.044],[.040,.038,.045],face!.skin,8)
       this.bowlingHand = palm.mesh(material)
       this.add(this.bowlingHand)
-      for (const [length,width,tint] of [[.356,.088,jersey],[.324,.068,face!.skin]] as const) {
-        const link=new Shapes(true)
-        link.finish=tint===jersey?'fabric':'skin'
-        link.orb([0,0,0],[width,length*.62,width*.85],tint,10)
-        const mesh=link.mesh(material)
-        this.bowlingLinks.push(mesh)
-        this.add(mesh)
-      }
+      const base=material as THREE.MeshStandardMaterial
+      const ghost=this.bowlingGhost=base.clone()
+      ghost.onBeforeCompile=base.onBeforeCompile
+      ghost.customProgramCacheKey=base.customProgramCacheKey
+      this.traverse(node=>{if(node instanceof THREE.Mesh&&node.material===base) node.material=ghost})
+
     }
   }
 
@@ -356,11 +354,6 @@ export class Athlete extends THREE.Group {
       }
       this.bowlingHand.position.copy(joints[2]).applyAxisAngle(up,yaw)
       this.bowlingHand.quaternion.copy(rotation).premultiply(new THREE.Quaternion().setFromAxisAngle(up,yaw))
-      for(const [i,link] of this.bowlingLinks.entries()) {
-        link.position.copy(joints[i]).lerp(joints[i+1],.5).applyAxisAngle(up,yaw)
-        direction.subVectors(joints[i+1],joints[i]).applyAxisAngle(up,yaw).normalize()
-        link.quaternion.setFromUnitVectors(down,direction)
-      }
       return
     }
     if (this.tracked && this.fallbackRacket) {
@@ -442,7 +435,20 @@ export class Athlete extends THREE.Group {
     }
   }
 
-  releaseFace() { this.face?.release() }
+  bowlingOpacity(ghost:number) {
+    const material=this.bowlingGhost
+    if(!material) return
+    const translucent=ghost>.01
+    if(translucent!==material.transparent) {
+      material.transparent=translucent
+      material.depthWrite=!translucent
+      material.needsUpdate=true
+    }
+    material.opacity=1-ghost*.73
+    if(this.face) this.face.material.opacity=material.opacity
+  }
+
+  releaseFace() { this.face?.release(); this.bowlingGhost?.dispose() }
 }
 
 export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) {
@@ -468,13 +474,13 @@ export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) 
     return mesh
   }
   if (e.kind==='pin') {
-    const points=bowlingPinProfile.map(([y,r])=>new THREE.Vector2(r*2.7,y*2))
-    const geometry=new THREE.LatheGeometry([new THREE.Vector2(0,0),...points,new THREE.Vector2(0,.760)],22)
+    const points=bowlingPinProfile.map(([y,r])=>new THREE.Vector2(r,y))
+    const geometry=new THREE.LatheGeometry([new THREE.Vector2(0,0),...points,new THREE.Vector2(0,.380)],16)
     const coords=geometry.getAttribute('position'), colors=[]
     const bodyColor=new THREE.Color('#fdf4df'), stripeColor=new THREE.Color('#b82837')
     for(let i=0;i<coords.count;i++) {
       const y=coords.getY(i)
-      const redBand=(y>.496&&y<.552) || (y>.560&&y<.602)
+      const redBand=(y>.244&&y<.281) || (y>.286&&y<.301)
       const color=redBand?stripeColor:bodyColor
       colors.push(color.r,color.g,color.b)
     }
@@ -495,11 +501,11 @@ export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) 
     s.cylinder([0, .085, 0], .13, .052, .20, cream, 10)
     s.loop([0, .18, 0], .122, .017, cream, [1, 1, 1], [-Math.PI / 2, 0, 0])
   } else {
-    const radius = ({ bowling: .22, tennis: tennisBallRadius, golf: .108, baseball: .136, pingpong: .108, volleyball: .245, badminton: .1, boxing: .1 })[sport]
+    const radius = ({ bowling: bowlingLane.ballRadius, tennis: tennisBallRadius, golf: .108, baseball: .136, pingpong: .108, volleyball: .245, badminton: .1, boxing: .1 })[sport]
     const color = ({ bowling: '#325e6c', tennis: tennisColors.lime, golf: '#fffce9', baseball: '#fff5db', volleyball: '#ffcb68', pingpong: '#ffb558', badminton: cream, boxing: red })[sport]
     s.orb([0, 0, 0], [radius, radius, radius], e.color ?? color, sport==='bowling'?24:16)
     if (sport === 'bowling') {
-      for (const [x, y] of [[-.052, .085], [.038, .103], [-.022, .004]]) s.orb([x, y, .201], [.031, .031, .019], '#152f35')
+      for (const [x, y] of [[-.024,.037],[.022,.042],[-.006,.002]]) s.orb([x,y,.097],[.014,.014,.010], '#152f35')
       s.loop([0, 0, 0], radius * .987, .006, '#c2ead0', [1, 1, 1], [.4, .8, 0])
     }
     if (sport === 'volleyball' || sport === 'baseball') {

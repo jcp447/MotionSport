@@ -16,8 +16,9 @@ Se usaron las capturas oficiales, el manual del Wii Sports original y los fragme
 
 ### Bolos en la edición avanzada
 
-La p. 9 del manual describe los ajustes separados de colocación y puntería, la suelta en el tramo bajo del balanceo y el giro de muñeca. En la partida archivada, entre 0:42 y 1:07 se distinguen la guía, el avance de la cámara detrás de la bola, el impacto, el aviso de pleno y el breve plano de reacción. MotionSport adopta esa secuencia con su propia bolera, personajes y sonido. El cambio de superficie y la velocidad de deslizamiento de la bola gobiernan la curva. Las reglas de puntuación y la suelta con el pie tras la línea se contrastaron con el reglamento USBC.
+La p. 9 del manual describe los ajustes separados de colocación y puntería, la suelta en el tramo bajo del balanceo y el giro de muñeca. En la partida archivada, entre 0:42 y 1:07 se distinguen la guía, el avance de la cámara detrás de la bola, el impacto, el aviso de pleno y el breve plano de reacción. MotionSport adopta esa secuencia con su propia bolera, personajes y sonido. El cambio de superficie y la velocidad de deslizamiento de la bola gobiernan la curva. La secuencia de control de efecto muestra la misma cámara baja, con cambio de dirección independiente de la posición, reflejos que siguen la bola y fondo abierto junto a los bolos. La captura aportada por el jugador guió la posición del punto de fuga, el encuadre y la transparencia del avatar. Se conservó la puntuación de diez cuadros. La aproximación usa una frenada asistida antes de la línea.
 
+- [Secuencia de control de efecto, desde 0:58](https://archive.org/details/wii-sports-bowling-spin-control-platinum-medal.)
 - [Partida de bolos archivada](https://archive.org/details/wii-sports-bowling-300-perfekt-max-platin)
 - [Manual oficial, p. 9](https://csassets.nintendo.com/noaext/image/private/t_KA_PDF/Wii_Wii_Sports?_a=DATAg1AAZAA0#page=6)
 - [Reglamento USBC](https://bowl.com/rules/usbc-playing-rules)

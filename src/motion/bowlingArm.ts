@@ -14,6 +14,6 @@ export function bowlingArm(hand: MotionPose['hand'], swing: number, crouch: numb
   if (swing > .38 && swing < .72) reach.y += lerp(0,.09,(swing-.38)/.34)
   const {wrist,elbow} = solveArmReach(shoulder,reach,side,[.356,.324])
   const rotation = phone?.q ?? new Quaternion().setFromAxisAngle(new Vector3(1,0,0),angle)
-  const center = wrist.clone().add(new Vector3(side*.014,-.15,.095))
+  const center = wrist.clone().add(new Vector3(side*.014,-.129,.065))
   return {hand,shoulder,elbow,wrist,center,rotation}
 }

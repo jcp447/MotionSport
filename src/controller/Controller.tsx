@@ -1,5 +1,5 @@
 import { isPoseSport } from '../core/volleyball'
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Activity, ArrowLeft, ArrowUpRight, BatteryLow, Check, ChevronDown, CircleHelp, Crosshair, Gamepad2, Hand, Link2, Radio, RefreshCcw, ScanLine, SlidersHorizontal, Smartphone, UserRound, Wifi, Zap } from 'lucide-react'
 import type { Action, Lang, SportId } from '../core/types'
 import { ControllerLink } from '../net/client'
@@ -82,6 +82,8 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   const [touchReady, setTouchReady] = useState(false)
   const [notice, setNotice] = useState('')
   const [holding, setHolding] = useState(false)
+  const [bowlingSettings,setBowlingSettings]=useState(false)
+  const linkedGrip=useRef(false)
   const holdControl = useRef<number | 'keyboard' | null>(null)
   const volleyballButton = useRef<HTMLButtonElement>(null)
   const lastTouch = useRef(0)
@@ -128,36 +130,56 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   }),[link,prefs.vibration,motion.protectVolleyballImpact])
   const canHold = sport === 'bowling' && motion.access === 'listening' && motion.telemetry.ready
     && !pairing && bowlingTurn && state.status !== 'paused'
-  const cancelHold = () => {
-    if (holdControl.current === null) return
-    holdControl.current = null
+  const cancelHold=useCallback(()=>{
+    if(holdControl.current===null) return
+    holdControl.current=null
     motion.cancelBowling()
-    if (inGame) link.sendAction({kind:'bowl-cancel',power:0,aim:0,spin:0})
+    if(linkedGrip.current) link.sendAction({kind:'bowl-cancel',power:0,aim:0,spin:0})
+    linkedGrip.current=false
     setHolding(false)
-  }
-  useEffect(() => {
-    if (!canHold && holdControl.current !== null) {
-      holdControl.current = null
-      motion.cancelBowling()
-      setHolding(false)
+  },[link,motion.cancelBowling])
+  useEffect(()=>{
+    if(!canHold || linkedGrip.current&&!connected) cancelHold()
+  },[canHold,connected,cancelHold])
+  useEffect(()=>{
+    const visibility=()=>{ if(document.hidden) cancelHold() }
+    document.addEventListener('visibilitychange',visibility)
+    window.addEventListener('blur',cancelHold)
+    return ()=>{
+      document.removeEventListener('visibilitychange',visibility)
+      window.removeEventListener('blur',cancelHold)
     }
-  }, [canHold, motion.cancelBowling])
+  },[cancelHold])
   const startHold = (source: number | 'keyboard') => {
     if (!canHold || holdControl.current !== null || !motion.armBowling()) return false
-    holdControl.current = source
-    if (inGame) link.sendAction({kind:'bowl-grip',power:0,aim:prefs.hand==='left'?-1:1,spin:0})
+    if (inGame && !link.sendAction({kind:'bowl-grip',power:0,aim:prefs.hand==='left'?-1:1,spin:0})) {
+      motion.cancelBowling()
+      return false
+    }
+    linkedGrip.current=inGame
+    holdControl.current=source
     setHolding(true)
     setNotice('')
     return true
   }
   const finishHold = (source: number | 'keyboard') => {
-    if (holdControl.current !== source) return
-    holdControl.current = null
-    setHolding(false)
-    const result = motion.releaseBowling()
-    if (result) perform(result)
-    else {
-      if (inGame) link.sendAction({kind:'bowl-cancel',power:0,aim:0,spin:0})
+    if(holdControl.current!==source) return
+    const wasLinked=linkedGrip.current
+    const current=link.getSnapshot()
+    if(document.hidden || wasLinked&&(current.state!=='connected'||current.sport!=='bowling'||
+      current.status!=='playing'||current.bowlingReady===false)) {
+      cancelHold()
+      return
+    }
+    const result=motion.releaseBowling()
+    if(result && (!wasLinked||link.sendAction(result))) {
+      holdControl.current=null
+      linkedGrip.current=false
+      setHolding(false)
+      setLast({action:result,time:performance.now(),sent:wasLinked})
+      if(prefs.vibration) navigator.vibrate?.(wasLinked?22:10)
+    } else {
+      cancelHold()
       setNotice(t('Suelta el botón durante el balanceo para lanzar.', 'Release the button while swinging to roll.'))
     }
   }
@@ -182,10 +204,47 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   const metric = motion.telemetry
   const batteryLabel = t('Batería por debajo del 15 %', 'Battery at 15% or less')
   const gameStatus = state.status === 'playing' ? t('En juego', 'Playing') : state.status === 'paused' ? t('En pausa', 'Paused') : state.status === 'lobby' ? t('En sala', 'In lobby') : state.status === 'result' ? t('Partida terminada', 'Match complete') : state.status
+  const gripButton=(large:boolean)=>(<button type="button" className={large?"ctrl-bowl-grip":"ctrl-solid ctrl-release"} aria-pressed={holding} disabled={!canHold}
+            onPointerDown={event => {
+              if (!event.isPrimary || event.button !== 0 || !startHold(event.pointerId)) return
+              event.preventDefault()
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }}
+            onPointerUp={event => finishHold(event.pointerId)}
+            onPointerCancel={cancelHold}
+            onLostPointerCapture={event => { if (holdControl.current === event.pointerId) cancelHold() }}
+            onContextMenu={event => event.preventDefault()}
+            onBlur={cancelHold}
+            onKeyDown={event => {
+              if (event.key !== ' ' && event.key !== 'Enter') return
+              event.preventDefault()
+              if (!event.repeat) startHold('keyboard')
+            }}
+            onKeyUp={event => {
+              if (event.key !== ' ' && event.key !== 'Enter') return
+              event.preventDefault()
+              finishHold('keyboard')
+            }}>
+            <strong>{holding ? t('Balancea y suelta', 'Swing and release') : t('Mantén para sujetar la bola', 'Hold to grip the ball')}</strong>
+            {large && <small>{!bowlingTurn?t('Espera a tu turno','Wait for your turn'):notice||(!metric.ready?t('Calibrando…','Calibrating…'):t('Suelta el botón al lanzar','Release the button to roll'))}</small>}
+          </button>)
+  if(inGame&&sport==='bowling'&&motion.active&&!bowlingSettings&&state.status==='playing'&&!pairing)
+    return <main className="ctrl-bowl-full" aria-label={t('Mando de bolos','Bowling controller')}>
+      <div className="ctrl-bowl-top">
+        <header><span>{bowlingTurn?t('Tu turno','Your turn'):t('Espera a tu turno','Wait for your turn')}</span>
+          <button type="button" className="ctrl-bowl-settings" aria-label={t('Ajustes del mando','Controller settings')}
+            onClick={()=>{cancelHold();setBowlingSettings(true)}}><SlidersHorizontal size={19}/></button>
+        </header>
+        <BowlingAim lang={lang} disabled={!bowlingTurn||holding} onAdjust={action=>{link.sendAction(action)}}/>
+      </div>
+      {gripButton(true)}
+    </main>
   return <main className={'ctrl-screen' + (inGame ? ' ctrl-playing' : '')}>
     <div className="ctrl-wrap">
       <header className="ctrl-header">
         <button type="button" className="ctrl-back" onClick={onExit}><ArrowLeft size={17}/>{t('Volver', 'Back')}</button>
+        {inGame&&sport==='bowling'&&motion.active&&bowlingSettings&&
+          <button type="button" className="ctrl-outline" onClick={()=>setBowlingSettings(false)}>{t('Volver a la pista','Return to the lane')}</button>}
         <span className="ctrl-wordmark"><Gamepad2 size={19} aria-hidden="true"/>MotionSport</span>
       </header>
       {volleyballPlaying && <div className="ctrl-volleyball-input">
@@ -259,26 +318,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         {sport === 'bowling' && <BowlingAim lang={lang} disabled={!inGame||!bowlingTurn||holding} onAdjust={action=>{ if(inGame) link.sendAction(action) }}/>}
         {sport === 'bowling' && !bowlingTurn && <p role="status">{t('Espera a tu turno en la pista.', 'Wait for your turn on the lane.')}</p>}
         {sport === 'bowling' && motion.active && <div className="ctrl-bowling">
-          <button type="button" className="ctrl-solid ctrl-release" aria-pressed={holding} disabled={!canHold}
-            onPointerDown={event => {
-              if (event.button !== 0 || !startHold(event.pointerId)) return
-              event.currentTarget.setPointerCapture(event.pointerId)
-            }}
-            onPointerUp={event => finishHold(event.pointerId)}
-            onPointerCancel={cancelHold}
-            onLostPointerCapture={event => { if (holdControl.current === event.pointerId) cancelHold() }}
-            onContextMenu={event => event.preventDefault()}
-            onBlur={cancelHold}
-            onKeyDown={event => {
-              if (event.key !== ' ' && event.key !== 'Enter') return
-              event.preventDefault()
-              if (!event.repeat) startHold('keyboard')
-            }}
-            onKeyUp={event => {
-              if (event.key !== ' ' && event.key !== 'Enter') return
-              event.preventDefault()
-              finishHold('keyboard')
-            }}>{holding ? t('Balancea y suelta', 'Swing and release') : t('Mantén para sujetar la bola', 'Hold to grip the ball')}</button>
+          {gripButton(false)}
           <p>{t('Mantén pulsado, balancea el móvil suavemente y suelta solo el botón. El giro de muñeca da efecto a la bola.', 'Hold the button, swing the phone gently and release only the button. A wrist turn adds spin.')}</p>
         </div>}
         {tracked && sport === 'volleyball' && <div className="ctrl-bowling">

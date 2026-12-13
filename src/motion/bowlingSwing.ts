@@ -13,10 +13,16 @@ export function bowlingReading(pose: MotionPose) {
   const top = new Vector3(0, 0, 1).applyQuaternion(relative.clone().multiply(flatPhone.clone().invert()))
   return { forward: pose.acceleration.z, lift: pose.acceleration.y, lateral: -pose.acceleration.x,
     swing: -omega.x, twist: -omega.y * .72 - omega.z * .28,
-    bank: -top.x, pitch: top.y }
+    bank: -top.x, pitch: top.y, angle: Math.atan2(top.y,top.z) }
 }
 
-type Reading = ReturnType<typeof bowlingReading>
+export type BowlingReading = ReturnType<typeof bowlingReading>
+export function bowlingStrokeDirection(r: BowlingReading): -1 | 0 | 1 {
+  if (r.forward < -2.35 || r.swing < -1.05 && r.forward < 1.6) return -1
+  if (r.forward > 2.4 || r.swing > 1.65 && r.forward > -.6) return 1
+  return 0
+}
+
 type Stage = 'approach' | 'backswing' | 'forward'
 export class BowlingSwing {
   stage: Stage = 'approach'
@@ -25,7 +31,7 @@ export class BowlingSwing {
   private strength = 0
   private velocity = 0
   private count = 0
-  private stroke?: Reading
+  private stroke?: BowlingReading
 
   reset() {
     this.stage = 'approach'
@@ -42,8 +48,8 @@ export class BowlingSwing {
     const r = bowlingReading(pose)
     // Signed impulse and pitch rate reject an intentional backswing even at
     // high acceleration. Forward-only strokes still work from a ready hand.
-    const back = r.forward < -2.35 || r.swing < -1.05 && r.forward < 1.6
-    if (back) {
+    const direction = bowlingStrokeDirection(r)
+    if (direction === -1) {
       this.stage = 'backswing'
       this.velocity = 0
       this.count = 0
@@ -51,8 +57,7 @@ export class BowlingSwing {
       this.stroke = undefined
       return
     }
-    const ahead = r.forward > 2.4 || r.swing > 1.65 && r.forward > -.6
-    if (!ahead) return
+    if (direction !== 1) return
     this.stage = 'forward'
     this.count++
     this.velocity = this.velocity * Math.exp(-dt * 3.6) + Math.max(0, r.forward) * dt
@@ -67,13 +72,13 @@ export class BowlingSwing {
   release(now: number, sensitivity: number): Action | null {
     const delay = now - this.peakAt
     const r = this.stroke
-    const action = r && this.stage === 'forward' && this.count >= 2 && this.strength >= 3.2 && delay >= -5 && delay <= 225
+    const action = r && this.stage === 'forward' && this.count >= 2 && this.strength >= 3.2 && delay >= -5 && now-this.time<=230
       ? {
           kind: 'roll',
-          power: clamp((1 - Math.exp(-this.strength * sensitivity / 16)) * (1 - Math.max(0, delay - 58) / 660), .09, 1),
+          power: clamp((1 - Math.exp(-this.strength * sensitivity / 16)) * (1 - .63 * (1 - Math.exp(-Math.max(0,delay-58)/620))), .09, 1),
           aim: clamp(r.lateral / Math.max(7, this.strength) * .75 + r.bank * .22, -1, 1),
           spin: clamp(r.twist * .24 + r.bank * .24, -1, 1),
-          loft: clamp(.38 * r.pitch + .045 * r.lift + (delay - 65) * .002, -1, 1),
+          loft: clamp(.38 * r.pitch + .045 * r.lift + clamp((delay-65)*.002,-.13,.13), -1, 1),
         }
       : null
     this.reset()

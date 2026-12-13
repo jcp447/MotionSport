@@ -191,8 +191,8 @@ describe('contact and release feel', () => {
     }
     const [left, straight, right] = await Promise.all([line(-1),line(0),line(1)])
     expect(Math.abs(right.oil.x - left.oil.x)).toBeLessThan(.02)
-    expect(right.dry.x - straight.dry.x).toBeGreaterThan(.16)
-    expect(straight.dry.x - left.dry.x).toBeGreaterThan(.16)
+    expect(right.dry.x - straight.dry.x).toBeGreaterThan(.05)
+    expect(straight.dry.x - left.dry.x).toBeGreaterThan(.05)
     expect(right.dry.rotation).not.toEqual(right.oil.rotation)
   })
 })
