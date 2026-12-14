@@ -70,7 +70,10 @@ test('catalog availability and immersive fallback',async({page})=>{
   for (const fallback of [false,true]){
     if(fallback) await page.evaluate(()=>Object.defineProperty(document,'fullscreenEnabled',{value:false}))
     await page.getByRole('button',{name:'Pantalla completa',exact:true}).click()
-    await expect.poll(()=>page.getByTestId('match-arena').boundingBox()).toEqual({x:0,y:0,...page.viewportSize()})
+    await expect.poll(()=>page.getByTestId('match-arena').evaluate(element=>{
+      const {x,y,width,height}=element.getBoundingClientRect()
+      return x===0&&y===0&&width===window.innerWidth&&height===window.innerHeight
+    })).toBe(true)
     await page.getByRole('button',{name:'Salir de pantalla completa'}).click()
     await expect(page.locator('.game-shell')).toHaveAttribute('data-immersive','false')
   }
