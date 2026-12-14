@@ -33,6 +33,7 @@ export function Setup({
     [doubles, ss] = useState(false),
     [bowlingCpu, setBowlingCpu] = useState(0),
     [tennisGames, setTennisGames] = useState(6),
+    [regularBaseball, setRegularBaseball] = useState(false),
     [baseballInnings, setBaseballInnings] = useState<1|3|5|9>(3),
     [volleyballPoints, setVolleyballPoints] = useState<5|10|15|21>(15),
     [volleyballTogether, setVolleyballTogether] = useState(false),
@@ -139,11 +140,17 @@ export function Setup({
           </select>
         </label>}
       {sport.id === "baseball" && mode !== "training" &&
-        <label className="check"><span>{t("Entradas", "Innings")}</span>
-          <select value={baseballInnings} onChange={(e)=>setBaseballInnings(Number(e.target.value) as typeof baseballInnings)}>
+        <><label className="check"><span>{t("Modalidad", "Format")}</span>
+          <select aria-label={t("Modalidad", "Format")} value={regularBaseball ? "regular" : "arcade"} onChange={e=>setRegularBaseball(e.target.value==="regular")}>
+            <option value="arcade">Arcade</option>
+            <option value="regular">{t("Temporada regular · 9 entradas", "Regular season · 9 innings")}</option>
+          </select>
+        </label>
+        {!regularBaseball && <label className="check"><span>{t("Entradas", "Innings")}</span>
+          <select aria-label={t("Entradas", "Innings")} value={baseballInnings} onChange={(e)=>setBaseballInnings(Number(e.target.value) as typeof baseballInnings)}>
             {[1,3,5,9].map(innings=><option key={innings} value={innings}>{innings}</option>)}
           </select>
-        </label>}
+        </label>}</>}
       {sport.id === "volleyball" && <>
         <label className="check"><span>{t("Puntos para ganar", "Points to win")}</span>
           <select value={volleyballPoints} onChange={(e)=>setVolleyballPoints(Number(e.target.value) as typeof volleyballPoints)}>
@@ -189,6 +196,7 @@ export function Setup({
             doubles: isDoubles && (doubles || players.length > 2),
             bowlingCpu: sport.id==="bowling" && mode!=="training" ? Math.min(bowlingCpu,4-players.length) : undefined,
             tennisGames: sport.id === "tennis" ? tennisGames : undefined,
+            baseballRules: sport.id === "baseball" && regularBaseball ? "regular" : undefined,
             baseballInnings: sport.id === "baseball" ? baseballInnings : undefined,
             volleyballPoints: sport.id === "volleyball" ? volleyballPoints : undefined,
             volleyballTogether: sport.id === "volleyball" && players.length===2 && volleyballTogether,

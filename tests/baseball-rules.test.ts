@@ -1,0 +1,197 @@
+import { it,expect } from 'vitest'
+import { Quaternion, Vector3 } from 'three'
+import { GripFusion } from '../src/motion/fusion'
+import { flatPhone, stringsToPhone } from '../src/motion/grip'
+import { baseballRadius } from '../src/core/baseballBat'
+import { createGame, pitchDuration } from '../src/games/baseball'
+import { pathRuling, occupy, advanceAward, automaticSteal, countsBeforeThird, forceActive, infieldFly, pitchCall, strikeZone, winningRuns } from '../src/games/baseballRules'
+import type { GameConfig } from '../src/core/types'
+
+const config: GameConfig = {sport:'baseball',mode:'quick',difficulty:'normal',doubles:false,
+  players:['A','B'].map(id=>({id,name:id,color:'#229944'}))}
+const gameOf = (regular=false) => createGame({...config,baseballInnings:1,baseballRules:regular?'regular':'arcade'})
+function send(game: ReturnType<typeof gameOf>, aim=0,loft=-.3) {
+  const pitcher = game.frame().baseball!.scoreboard!.half === 'top' ? 1 : 0
+  game.act(pitcher,{kind:'pitch',aim,loft,power:.5,spin:0})
+  expect(game.frame().baseball!.phase).toBe('pitch')
+  game.step(1.2)
+  const frame = game.frame()
+  if (!frame.finished) game.step(1.8)
+  return frame
+}
+it('plays nine innings, puts the previous batter at second in each extra half and walks off',()=>{
+  const game = gameOf(true)
+  for(let half=0;half<18;half++){
+    const board=game.frame().baseball!
+    expect(board.scoreboard!.inning).toBe(1+Math.floor(half/2))
+    expect(board.battingOrder).toBe(1+(Math.floor(half/2)*3)%9)
+    expect(board.scoreboard!.bases).toEqual([false,false,false])
+    for(let i=0;i<9;i++)send(game)
+  }
+  expect(game.frame().baseball).toMatchObject({automaticRunner:9,battingOrder:1,scoreboard:{inning:10,bases:[false,true,false]}})
+  for(let i=0;i<9;i++)send(game)
+  expect(game.frame().baseball).toMatchObject({automaticRunner:9,scoreboard:{half:'bottom',bases:[false,true,false]}})
+  for(let i=0;i<12;i++)send(game,1)
+  expect(game.frame().winner).toBe(1)
+  expect(game.frame().finished).toBe(true)
+})
+it('uses a plate-sized strike zone including tangency and excludes the rounded corner',()=>{
+  expect(strikeZone(.18+baseballRadius,1,true)).toBe(true)
+  expect(strikeZone(.24,1.34,true)).toBe(false)
+  expect(strikeZone(.4,1,false)).toBe(true)
+})
+it('awards first on body contact outside the zone',()=>{
+  const game=gameOf(true)
+  expect(send(game,-.41).baseball).toMatchObject({call:{en:'Hit by pitch'},scoreboard:{bases:[true,false,false]}})
+})
+it.each([
+  ['foul','foul',true],['foulBunt','out',true],['tip','foul',false],['tip','out',true],
+  ['called','out',true],['swing','liveThird',false],['ball','walk',true]
+] as const)('resolves %s at full count as %s (caught %s)',(event,call,caught)=>{
+  expect(pitchCall(event,3,2,1,false,caught)).toBe(call)
+})
+it('keeps the third strike live with first occupied only with two outs',()=>{
+  expect(pitchCall('swing',1,2,1,true,false)).toBe('out')
+  expect(pitchCall('swing',1,2,2,true,false)).toBe('liveThird')
+})
+it('removes the force after a trailing out',()=>{
+  expect(forceActive(3,[true,true,true],new Set())).toBe(true)
+  expect(forceActive(3,[true,true,true],new Set(['r1']))).toBe(false)
+  expect(forceActive(2,[false,true,false],new Set())).toBe(false)
+})
+it('scores only before a timing out and never on a force or third out before first',()=>{
+  expect(countsBeforeThird(1,2,'force')).toBe(false)
+  expect(countsBeforeThird(1,2,'beforeFirst')).toBe(false)
+  expect(countsBeforeThird(1,2,'missedBase')).toBe(false)
+  expect(countsBeforeThird(1,2,'tag')).toBe(true)
+  expect(countsBeforeThird(2,2,'tag')).toBe(false)
+})
+it('limits the winning run except on an over-the-fence home run',()=>{
+  expect(winningRuns(3,-1,true,false)).toBe(2)
+  expect(winningRuns(4,0,true,true)).toBe(4)
+})
+it('distinguishes an ordinary infield fly from a bunt, line drive, difficult catch or two outs',()=>{
+  const bases=[true,true,false]
+  expect(infieldFly(bases,1,false,6,true)).toBe(true)
+  expect(infieldFly(bases,1,true,6,true)).toBe(false)
+  expect(infieldFly(bases,2,false,6,true)).toBe(false)
+  expect(infieldFly(bases,0,false,2,true)).toBe(false)
+  expect(infieldFly(bases,0,false,6,false)).toBe(false)
+})
+it('awards runners without adding a batter and avoids stealing an occupied base',()=>{
+  const bases=[true,false,true]
+  expect(automaticSteal(bases,1,1,1)).toBe(true)
+  expect(advanceAward(bases,1)).toBe(1)
+  expect(bases).toEqual([false,true,false])
+  expect(automaticSteal(bases,1,1,1)).toBe(false)
+})
+it('samples a short real trail and clears it after the pitch',()=>{
+  const game=gameOf()
+  game.act(1,{kind:'pitch',power:.5,aim:0,spin:0})
+  game.step(.2)
+  const frame=game.frame()
+  expect(frame.baseball!.trail).toHaveLength(10)
+  expect(frame.entities[0]).toMatchObject(frame.baseball!.trail!.at(-1)!)
+  game.step(1)
+  expect(game.frame().baseball!.trail).toHaveLength(0)
+})
+
+// Approximate frontal projections from a two-handed grip. Depth and timing are synthetic.
+for(const hand of ['right','left'] as const) {
+  const mirror=hand==='right'?1:-1
+  const phone=(roll:number,yaw:number)=>new Quaternion().setFromAxisAngle(new Vector3(0,1,0),yaw*mirror)
+    .multiply(new Quaternion().setFromAxisAngle(new Vector3(0,0,1),roll*mirror))
+  const load=phone(-.68,.14), impact=phone(1.27,.06), finish=phone(.42,1.46)
+  it('replays gyro samples from flat calibration through three grip phases '+hand,()=>{
+    const game=gameOf(), fusion=new GripFusion(true)
+    let last=flatPhone.clone(), now=0
+    function post(q:Quaternion) {
+      const diff=last.clone().invert().multiply(q)
+      const rotation=new Vector3(diff.x,diff.y,diff.z).setLength(2*Math.acos(Math.min(1,diff.w))*180/Math.PI*120)
+      last=q.clone()
+      now+=1000/120
+      const pose=fusion.update({rotation,gravity:null,orientation:null,t:now,linear:{x:0,y:0,z:0}},hand)
+      if(pose) game.track!(0,pose,now)
+      game.step(1/120,now)
+    }
+    for(let i=0;i<100;i++)post(flatPhone)
+    for(const to of [load,impact,finish]) {
+      const from=last.clone()
+      for(let i=1;i<=38;i++)post(from.clone().slerp(to,i/38))
+      post(to);post(to)
+      const hitter=game.frame().entities.find(e=>e.id==='batter')!
+      const axis=new Vector3(0,0,1).applyQuaternion(hitter.baseballBat!.rotation)
+      expect(axis.angleTo(new Vector3(0,1,0).applyQuaternion(to))).toBeLessThan(.02)
+      const [a,b]=hitter.hands!
+      expect(new Vector3().copy(a.wrist).distanceTo(b.wrist)).toBeCloseTo(.12,3)
+    }
+  })
+  it('contacts once with a two-handed swing '+hand,()=>{
+    let hits=0
+    for(let i=0;i<20;i++){
+      const game=gameOf()
+      game.act(1,{kind:'pitch',power:.5,aim:(i%5-2)*.07,spin:0})
+      const center=pitchDuration('fastball',.5)-.035+(i%4-1.5)*.009
+      for(let j=0;j<125;j++){
+        const t=j/120, progress=(t-center)/.20
+        const phoneQ=progress<=0 ? load.clone().slerp(impact,Math.max(0,progress+1)) : impact.clone().slerp(finish,Math.min(progress,1))
+        const q=phoneQ.multiply(stringsToPhone(hand))
+        game.track!(0,{time:t*1000,hand,q,omega:{x:0,y:0,z:Math.abs(progress)<1?mirror*9:0},
+          acceleration:{x:0,y:0,z:0},epoch:1},t*1000)
+        game.step(1/120,t*1000)
+      }
+      const pulses=game.drainBaseballContacts!()
+      expect(pulses.length).toBeLessThanOrEqual(1)
+      hits+=pulses.length
+    }
+    console.info('Two-handed sweep',hand,hits)
+    expect(hits).toBeGreaterThanOrEqual(19)
+  })
+}
+
+it('separates interference, delayed protection and an immediate obstruction award',()=>{
+  expect(pathRuling(false,true,false,false,false,false)).toBe('interference')
+  expect(pathRuling(false,true,true,false,false,false)).toBe('live')
+  expect(pathRuling(false,false,false,true,false,false)).toBe('interference')
+  expect(pathRuling(false,false,false,false,true,false)).toBe('delayed')
+  expect(pathRuling(false,false,false,false,true,true)).toBe('obstruction')
+  const bases=[true,true,true]
+  expect(occupy(bases,1)).toBe(1)
+})
+it('advances on a reversed delivery with runners, without adding a ball or changing the batter',()=>{
+  const game=gameOf(true)
+  send(game,-.41)
+  const signal=(t:number,z:number)=>game.track!(1,{time:t,epoch:1,hand:'right',q:flatPhone,
+    omega:{x:0,y:0,z:0},acceleration:{x:0,y:0,z}},t)
+  signal(3000,-7)
+  signal(3030,2.7)
+  signal(3060,-6)
+  expect(game.frame().baseball).toMatchObject({phase:'dead',call:{en:'Balk · advance one base'},
+    battingOrder:2,scoreboard:{balls:0,strikes:0,bases:[false,true,false]}})
+})
+it('does not call a balk on reconnection or a pause in preparation',()=>{
+  const game=gameOf(true)
+  send(game,-.41)
+  const pose={epoch:1,hand:'right' as const,q:flatPhone,omega:{x:0,y:0,z:0}}
+  for(const [t,z] of [[3000,-7],[3030,2.7],[4400,-6]])game.track!(1,{...pose,time:t,acceleration:{x:0,y:0,z}},t)
+  expect(game.frame().baseball).toMatchObject({phase:'ready',scoreboard:{bases:[true,false,false]}})
+})
+it('lets an automatic runner steal second on a slow delivery',()=>{
+  const game=gameOf(true)
+  send(game,-.41)
+  send(game,1)
+  send(game,1)
+  const f=send(game,1)
+  expect(f.baseball).toMatchObject({call:{en:'Stolen base'},scoreboard:{bases:[false,true,false],balls:3}})
+})
+it('times each pitch separately and keeps the original fixed step',()=>{
+  for (const kind of ['fastball','curve','screwball','splitter'] as const) {
+    const game=gameOf()
+    game.act(1,{kind,aim:0,spin:0,power:.55})
+    game.act(1,{kind:'pitch',aim:0,spin:0,power:.55})
+    let tick=0
+    while(game.frame().entities[0].z<6 && tick<180){game.step(1/120);tick++}
+    expect(tick/120).toBeGreaterThan(.79)
+    expect(Math.abs(tick/120-pitchDuration(kind,.55))).toBeLessThan(.03)
+  }
+})

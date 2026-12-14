@@ -208,7 +208,7 @@ export function Match({
         if (state.baseball?.phase === "pitch" && lastBaseballPhase !== "pitch")
           playBaseballCue("pitch", effectsVolume);
         if (!state.finished && state.baseball?.result && state.baseball.result !== lastBaseballResult) {
-          baseballAnnouncer?.announce(state.baseball.result);
+          if (!state.baseball.call || state.baseball.result === 'out') baseballAnnouncer?.announce(state.baseball.result);
           if (state.baseball.result === "homeRun" || state.baseball.result === "grandSlam") {
             playBaseballCue("homeRun", effectsVolume);
           } else if (state.baseball.result === "strike" || state.baseball.result === "out" || state.baseball.result === "doublePlay") {
@@ -402,6 +402,7 @@ export function Match({
             <div className="baseball-count">
               {t("Entrada", "Inning")} {frame.baseball.scoreboard.inning}
               {frame.baseball.scoreboard.half === "top" ? " ↑" : " ↓"}
+              <span title={t("Turno al bate · carreras impulsadas","Batting order · runs batted in")}>#{frame.baseball.battingOrder} · {frame.baseball.rbi} RBI</span>
               <span>B {frame.baseball.scoreboard.balls}</span>
               <span>S {frame.baseball.scoreboard.strikes}</span>
               <span>O {frame.baseball.scoreboard.outs}</span>
@@ -423,7 +424,7 @@ export function Match({
         {frame?.baseball?.result && (frame.baseball.phase === "dead" || frame.baseball.phase === "home-run") && (
           <div className={`baseball-callout ${frame.baseball.result === "grandSlam" ? "grand-slam" : ""}`}
             data-result={frame.baseball.result} role="status" aria-live="polite">
-            {({
+            {frame.baseball.call ? t(frame.baseball.call.es,frame.baseball.call.en) : ({
               strike: t("STRIKE", "STRIKE"), foul: t("FOUL", "FOUL"), ball: t("BALL", "BALL"),
               walk: t("WALK", "WALK"), out: t("OUT", "OUT"), doublePlay: t("DOUBLE PLAY!", "DOUBLE PLAY!"),
               sacrifice: t("SACRIFICE!", "SACRIFICE!"), single: t("SINGLE", "SINGLE"),

@@ -1,3 +1,4 @@
+import { baseballRadius } from '../core/baseballBat'
 import { baseballBat, baseballBatHandle, baseballBatBarrel } from '../core/baseballBat'
 import { bowlingLane,bowlingPinBands,bowlingPinProfile } from '../core/bowling'
 import { baseballBaseRoute, baseballBoard, baseballInfieldDirt, baseballFenceHalfWidth, baseballFenceHeight, baseballFenceZ, baseballMoundZ, baseballPlateZ } from '../core/baseballField'
@@ -585,7 +586,7 @@ export class FlatView {
           }
           break
         }
-        const ball = this.sport==='volleyball'?.22:this.sport==='baseball'?.055:.14
+        const ball = this.sport==='volleyball'?.22:this.sport==='baseball'?baseballRadius:.14
         const color = this.sport === 'tennis' ? '#e2ff67' : this.sport === 'pingpong' ? '#ffad64' : white
         this.oval(p.x,p.y,Math.max(3,scale*ball),Math.max(3,scale*ball),color)
       }
@@ -670,6 +671,9 @@ export class FlatView {
       const trail=frame.bowling.debug?.trail??[]
       for(let i=1;i<trail.length;i++) this.line(vec(trail[i-1]),vec(trail[i]),'#ffb85f',1.5)
     } else if (this.sport === 'baseball') {
+      const tail = frame.baseball?.trail ?? []
+      for (let i=1;i<tail.length;i++)
+        this.line(vec(tail[i-1]),vec(tail[i]),'rgba(255,255,255,'+i*.065+')',i*.36)
       for (const entity of ordered) {
         if (entity.id === 'catcher' && !baseballShowsCatcher(frame)) continue
         if (this.cameraDepth(entity.x,entity.y+ (entity.kind==='player'?.9:0),entity.z) <= .34) continue

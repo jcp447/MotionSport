@@ -1,3 +1,4 @@
+import { baseballRadius } from '../core/baseballBat'
 import type { BaseballFrame } from '../core/types'
 import type { Vec3 } from '../motion/types'
 
@@ -20,8 +21,8 @@ export function drawBaseballContactOverlay(frame: BaseballFrame, line: (a: Vec3,
     ring(bat.sweetSpot, .035 + .18, false, '#dff880')
   }
   if (ball) {
-    ring(ball.position, .055, true, '#f4ffe4')
-    ring(ball.position, .055, false, '#f4ffe4')
+    ring(ball.position, baseballRadius, true, '#f4ffe4')
+    ring(ball.position, baseballRadius, false, '#f4ffe4')
     let previous = ball.position
     for (const point of ball.trajectory ?? []) {
       line(previous, point, '#76dce2')

@@ -1,3 +1,4 @@
+export const baseballRadius = .062
 // Distances run from the bottom of the knob to the crown of the barrel.
 export const baseballBat = {
   lowerHand: .104,

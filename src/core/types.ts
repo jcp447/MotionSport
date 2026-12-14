@@ -33,6 +33,7 @@ export interface GameConfig {
   mode: Mode;
   doubles: boolean;
   tennisGames?: number;
+  baseballRules?: "arcade" | "regular";
   baseballInnings?: 1 | 3 | 5 | 9;
   volleyballPoints?: 5 | 10 | 15 | 21;
   volleyballTogether?: boolean;
@@ -85,6 +86,11 @@ export interface GameFrame {
   baseball?: BaseballFrame;
 }
 export interface BaseballFrame {
+  trail?: Vec3[];
+  call?: {es:string;en:string};
+  battingOrder?: number;
+  rbi?: number;
+  automaticRunner?: number;
   elapsed?: number;
   resetFade?: number;
   pitchSpeed?: number;

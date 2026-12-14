@@ -1,3 +1,4 @@
+import { baseballRadius } from '../core/baseballBat'
 import { baseballBat, baseballBatBarrel, baseballBatHandle } from '../core/baseballBat'
 import { bowlingLane } from "../core/bowling"
 import { beachCourt, volleyballTuning } from '../core/volleyball'
@@ -339,7 +340,7 @@ export class Athlete extends THREE.Group {
         this.trunk.rotation.x = -.14
         this.trunk.rotation.y = e.hands[0].wrist.y > e.hands[1].wrist.y ? .24 : -.24
       } else if (action === 'pitch') {
-        this.trunk.rotation.x = .30 * Math.sin(Math.min(1, this.actionTime / .48) * Math.PI)
+        this.trunk.rotation.x = .30 * Math.sin(Math.min(1, this.actionTime / .66) * Math.PI)
       }
       if (action === 'baseball-celebrate') {
         const rise = Math.sin(Math.min(1, this.actionTime / .24) * Math.PI / 2)
@@ -534,7 +535,7 @@ export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) 
     s.cylinder([0, .085, 0], .13, .052, .20, cream, 10)
     s.loop([0, .18, 0], .122, .017, cream, [1, 1, 1], [-Math.PI / 2, 0, 0])
   } else {
-    const radius = ({ bowling: bowlingLane.ballRadius, tennis: tennisBallRadius, golf: .108, baseball: .055, pingpong: .108, volleyball: .245, badminton: .1, boxing: .1 })[sport]
+    const radius = ({ bowling: bowlingLane.ballRadius, tennis: tennisBallRadius, golf: .108, baseball: baseballRadius, pingpong: .108, volleyball: .245, badminton: .1, boxing: .1 })[sport]
     const color = ({ bowling: '#325e6c', tennis: tennisColors.lime, golf: '#fffce9', baseball: '#fff5db', volleyball: '#ffcb68', pingpong: '#ffb558', badminton: cream, boxing: red })[sport]
     s.orb([0, 0, 0], [radius, radius, radius], e.color ?? color, sport === 'baseball' ? 36 : 16)
     if (sport === 'baseball') {

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { BaseballFrame, GameConfig, GameEngine } from '../src/core/types'
 import type { MotionPose } from '../src/motion/types'
 import { flatPhone, stringsToPhone } from '../src/motion/grip'
-import { baseballCatchable, baseballCatchOnSegment, baseballMagnusAcceleration, baseballReachedBase, baseballRunnerPosition, baseballRunnerTagged, baseballTagUpDestination, createGame } from '../src/games/baseball'
+import { pitchDuration, baseballCatchable, baseballCatchOnSegment, baseballMagnusAcceleration, baseballReachedBase, baseballRunnerPosition, baseballRunnerTagged, baseballTagUpDestination, createGame } from '../src/games/baseball'
 
 const config: GameConfig = {
   sport: 'baseball',
@@ -96,7 +96,7 @@ function runImperfectSwing(variant: number) {
   engine.step(fixedDt, now)
   engine.act(1, { kind: pitchType, power: .55, aim, spin: .2 })
   engine.act(1, { kind: 'pitch', power: .55, aim, spin: .2 })
-  const pitchLength = (pitchType === 'fastball' ? .56 : pitchType === 'splitter' ? .82 : .66) - .55 * .12
+  const pitchLength = pitchDuration(pitchType,.55)
   const center = 1 - (1 - .885) / baseballPitchScale + (variant % 5 - 2) * .004
   const duration = .13 + (variant % 3) * .015
   const arc = .88 + (variant % 5) * .04
@@ -188,17 +188,17 @@ describe('continuous baseball bat tracking', () => {
     const moving = baseballRunnerPosition(1, 2, .5)
     expect(moving.x).toBeLessThan(baseballBaseRoute[1][0])
     expect(moving.z).toBeLessThan(baseballBaseRoute[1][1])
-    expect(baseballRunnerPosition(0, 4, 7.2)).toEqual({ x: 0, y: 0, z: 6 })
+    expect(baseballRunnerPosition(0, 4, 11)).toEqual({ x: 0, y: 0, z: 6 })
     expect(baseballReachedBase(0, 1, .9)).toBe(0)
-    expect(baseballReachedBase(0, 1, 1.8)).toBe(1)
-    expect(baseballReachedBase(2, 4, 3.6)).toBe(4)
+    expect(baseballReachedBase(0, 1, 2.75)).toBe(1)
+    expect(baseballReachedBase(2, 4, 5.5)).toBe(4)
   })
 
   it('holds tag-up runners at their bag until a fly is caught and checks throw contact', () => {
     expect(baseballTagUpDestination(1, .5)).toBe(1)
-    expect(baseballTagUpDestination(1, 1.8)).toBe(2)
+    expect(baseballTagUpDestination(1, 2.75)).toBe(2)
     expect(baseballTagUpDestination(3, .5)).toBe(3)
-    expect(baseballTagUpDestination(3, 1.8)).toBe(4)
+    expect(baseballTagUpDestination(3, 2.75)).toBe(4)
     expect(baseballRunnerTagged({x: 2, z: 1}, {x: 2.6, z: 1})).toBe(true)
     expect(baseballRunnerTagged({x: 2, z: 1}, {x: 3, z: 1})).toBe(false)
   })
@@ -236,17 +236,17 @@ describe('continuous baseball bat tracking', () => {
     Math.random = () => .5
     try {
       const engine = createGame({ ...config, players: [config.players[0]] })
-      for (let tick = 0; tick < 240 && engine.frame().baseball?.scoreboard?.half === 'top'; tick++)
+      for (let tick = 0; tick < 480 && engine.frame().baseball?.scoreboard?.half === 'top'; tick++)
         engine.step(.25)
       expect(engine.frame().status.es).toContain('↓')
-      for (let tick = 0; tick < 8 && engine.frame().baseball?.phase === 'dead'; tick++) engine.step(.25)
+      for (let tick = 0; tick < 10 && engine.frame().baseball?.phase === 'dead'; tick++) engine.step(.25)
       engine.act(0, { kind: 'fastball', power: .6, aim: 0, spin: 0 })
       engine.act(0, { kind: 'pitch', power: .6, aim: 0, spin: 0 })
       for (let frame = 0; frame < 180 && !engine.frame().baseball?.contact; frame++)
         engine.step(dt)
       expect(engine.frame().baseball?.contact?.speed).toBeGreaterThan(1.15)
       const observedPhases = new Set<string>()
-      for (let frame = 0; frame < 900 && engine.frame().baseball?.phase !== 'dead'; frame++) {
+      for (let frame = 0; frame < 1560 && engine.frame().baseball?.phase !== 'dead'; frame++) {
         engine.step(dt)
         observedPhases.add(engine.frame().baseball!.phase)
       }
@@ -267,7 +267,7 @@ describe('continuous baseball bat tracking', () => {
         let advancing = false
         let traveledAfterFence = 0
         let previousZ: number | undefined
-        for (let tick = 0; tick < 960; tick++) {
+        for (let tick = 0; tick < 1560; tick++) {
           const frame = engine.frame()
           if (frame.baseball?.phase === 'dead') break
           if (frame.baseball?.phase === 'home-run') {
@@ -345,7 +345,7 @@ describe('continuous baseball bat tracking', () => {
     let sawField = false, sawThrow = false, finalResult: BaseballFrame['result']
     for (let variant = 0; variant < 40 && !sawThrow; variant++) {
       runTimedSwing(variant, .885, engine => {
-        for (let frame = 0; frame < 900 && engine.frame().baseball?.phase !== 'dead'; frame++) {
+        for (let frame = 0; frame < 1560 && engine.frame().baseball?.phase !== 'dead'; frame++) {
           const before=engine.frame()
           engine.step(dt)
           const after=engine.frame()
@@ -404,7 +404,7 @@ describe('continuous baseball bat tracking', () => {
         engine.step(.05)
       expect(engine.frame().baseball?.phase).toBe('dead')
       if (!engine.frame().finished) {
-        for (let frame = 0; frame < 30 && engine.frame().baseball?.phase === 'dead'; frame++)
+        for (let frame = 0; frame < 45 && engine.frame().baseball?.phase === 'dead'; frame++)
           engine.step(.05)
         expect(engine.frame().baseball?.phase).toBe('ready')
       }

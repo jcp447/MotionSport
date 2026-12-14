@@ -112,6 +112,8 @@ export class Renderer {
   private crowd?: THREE.Mesh;
   private trace?: TennisTrace;
   private volleyTrace?: THREE.LineSegments<THREE.BufferGeometry,THREE.LineBasicMaterial>;
+  private tailMatrix = new THREE.Matrix4();
+  private baseballTail?: THREE.InstancedMesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
   private baseballTrace?: THREE.LineSegments<THREE.BufferGeometry,THREE.LineBasicMaterial>;
   private baseballScoreboard?: {
     ctx: CanvasRenderingContext2D; texture: THREE.CanvasTexture; material: THREE.MeshBasicMaterial; last: string;
@@ -300,6 +302,28 @@ export class Renderer {
       this.netMoving = !!ripple;
     }
     if (frame.bowling) this.bowlingView?.update(frame.bowling);
+    if (frame.baseball?.trail) {
+      const path = frame.baseball.trail
+      if (!this.baseballTail) {
+        this.baseballTail = new THREE.InstancedMesh(new THREE.SphereGeometry(.052, 8, 6),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .14, depthWrite: false }), 45)
+        this.baseballTail.frustumCulled = false
+        this.scene.add(this.baseballTail)
+      }
+      const tail = this.baseballTail
+      tail.count = 0
+      for (let i = 1; i < path.length; i++) {
+        const a = path[i-1], b = path[i]
+        const speed = Math.min(1, Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)*9)
+        for (let j = 0; j < 5; j++) {
+          const t = j/5, size = (i-1+t)/9 * speed
+          if (size < .08) continue
+          tail.setMatrixAt(tail.count++, this.tailMatrix.makeScale(size,size,size)
+            .setPosition(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t))
+        }
+      }
+      tail.instanceMatrix.needsUpdate = true
+    }
     if (frame.baseball?.scoreboard && this.baseballScoreboard) {
       const { inning, half, balls, strikes, outs } = frame.baseball.scoreboard;
       const [first, second] = frame.scores;
@@ -482,7 +506,7 @@ export class Renderer {
       const {camera,target} = rig;
       const aspect = pane.width/pane.height;
       const shot = cameraShot(this.sport,frame,aspect,arenas[this.sport].depth,index === 0 ? this.focus : this.secondary,this.time);
-      const easing = rig.ready && !bowlingCut ? 1-Math.exp(-(isPoseSport(this.sport) || this.sport === "baseball" ? 4.7 : 7)*dt) : 1;
+      const easing = rig.ready && !bowlingCut ? 1-Math.exp(-(this.sport === "baseball" ? 3.65 : isPoseSport(this.sport) ? 4.7 : 7)*dt) : 1;
       rig.ready = true;
       camera.position.lerp(this.cameraVector.set(...shot.eye),easing);
       target.lerp(this.cameraVector.set(...shot.target),easing);
@@ -516,6 +540,9 @@ export class Renderer {
     this.bowlingEquipment?.dispose();
     this.volleyTrace?.geometry.dispose();
     this.volleyTrace?.material.dispose();
+    this.baseballTail?.geometry.dispose();
+    this.baseballTail?.material.dispose();
+    this.baseballTail?.dispose();
     this.baseballTrace?.geometry.dispose();
     this.baseballTrace?.material.dispose();
     this.baseballScoreboard?.material.dispose();
