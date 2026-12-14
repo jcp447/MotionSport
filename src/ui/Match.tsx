@@ -255,7 +255,7 @@ export function Match({
         const inPlay = view?.inPlay ?? state.volleyball?.inPlay ?? state.bowling?.inPlay;
         if (bowlingFade.current) bowlingFade.current.style.opacity=String(displayed.bowling?.resetFade??0);
         if (tennisFade.current)
-          tennisFade.current.style.opacity = String(replaying.current ? 0 : (view?.resetFade ?? state.volleyball?.fade ?? 0)*.62);
+          tennisFade.current.style.opacity = String(replaying.current ? 0 : state.baseball?.resetFade ?? (view?.resetFade ?? state.volleyball?.fade ?? 0)*.62);
         tennisCalls.current.forEach((marker, index) => {
           if (!marker) return;
           const pin = call && !replaying.current ? renderer.tennisPoint(call.at,index) : undefined;
@@ -384,7 +384,7 @@ export function Match({
           aria-label={t("Escenario deportivo", "Sports arena")}
         />
         {bowling && <div ref={bowlingFade} className="bowling-reset-fade" aria-hidden="true" data-testid="bowling-reset-fade"/>}
-        {advanced && <div ref={tennisFade} className="tennis-reset-fade" aria-hidden="true"/>}
+        {(advanced || config.sport === "baseball") && <div ref={tennisFade} className="tennis-reset-fade" aria-hidden="true"/>}
         {frame?.tennis?.presentation && <TennisScoreboard score={frame.tennis.presentation}
           hidden={frame.tennis.presentation.inPlay || replay} lang={lang}
           training={config.mode === "training" ? frame.scores[2]?.value : undefined}/>}
@@ -416,6 +416,9 @@ export function Match({
               ))}
             </div>
           </div>
+        )}
+        {frame?.baseball?.pitchSpeed && frame.baseball.phase === "dead" && (
+          <span className="baseball-speed">{frame.baseball.pitchSpeed} km/h</span>
         )}
         {frame?.baseball?.result && (frame.baseball.phase === "dead" || frame.baseball.phase === "home-run") && (
           <div className={`baseball-callout ${frame.baseball.result === "grandSlam" ? "grand-slam" : ""}`}

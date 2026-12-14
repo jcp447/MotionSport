@@ -53,6 +53,19 @@ export class BaseballEffects {
         envelope.disconnect()
       }
       sample.start(at, Math.random() * (2 - seconds), seconds)
+      if (kind === 'glove' || kind === 'wall' || kind === 'dirt') {
+        const resonance = ctx.createOscillator()
+        const decay = ctx.createGain()
+        const hz = kind === 'wall' ? 106 : kind === 'glove' ? 168 : 230
+        resonance.frequency.setValueAtTime(hz * (1 + strength * .25), at)
+        resonance.frequency.exponentialRampToValueAtTime(hz * .54, at + seconds)
+        decay.gain.setValueAtTime(.0001, at)
+        decay.gain.linearRampToValueAtTime(volume * .32, at + .004)
+        decay.gain.exponentialRampToValueAtTime(.0001, at + seconds)
+        resonance.connect(decay).connect(ctx.destination)
+        resonance.start(at)
+        resonance.stop(at + seconds)
+      }
     }
   }
 

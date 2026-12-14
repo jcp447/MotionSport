@@ -59,7 +59,7 @@ describe('sport mechanics and camera phases', () => {
     const game = baseball({...config,sport:'baseball'})
     const frame = game.frame()
     const camera = new PerspectiveCamera(45,aspect,.1,180)
-    for (const [x,y,z] of [[0,2,2], [-13,4,-21], [20,1,-29], [0,5,-36]]) {
+    for (const [x,y,z] of [[0,2,2], [-13,4,-21], [20,1,-29], [0,5,-54], [-40,3,-35], [40,3,-35]]) {
       const shot = cameraShot('baseball',{...frame, view:'field', entities:[{id:'ball',kind:'ball',x,y,z}]},
         aspect,arenas.baseball.depth)
       camera.fov = shot.fov

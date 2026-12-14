@@ -152,9 +152,9 @@ export class FlatView {
         }).filter(([x,y,z]) => this.cameraDepth(x,y,z) > .3)
         if (points.length > 2) this.polygon(points,color)
       }
-      for (let r = 0; r < 8; r++) {
-        for (let col = 0; col < 14; col++) {
-          const x = (col - 7) * 5, z = 5 - r * 5
+      for (let r = 0; r < 12; r++) {
+        for (let col = 0; col < 18; col++) {
+          const x = (col - 9) * 5, z = 5 - r * 5
           if ((r + col) % 2 && this.cameraDepth(x, 0, z) > .4 && this.cameraDepth(x + 5, 0, z) > .4)
             this.quad(x,z-5,x+5,z,'#79ab6c')
         }
@@ -179,7 +179,7 @@ export class FlatView {
         const x = baseballFenceHalfWidth * (i / 12 - 1), next = baseballFenceHalfWidth * ((i + 1) / 12 - 1)
         const z = baseballFenceZ(x), end=baseballFenceZ(next), top=baseballFenceHeight
         if (Math.min(this.cameraDepth(x,0,z),this.cameraDepth(next,0,end)) <= .3) continue
-        for (const [front, base] of [[11,6.1], [4.1,2.0]]) {
+        for (const [front, base] of [[16.9,11.04], [10.5,6.84], [4.1,2.64]]) {
           this.polygon([[x,base,z-front],[next,base,end-front],[next,base+2.6,end-front-4.9],[x,base+2.6,z-front-4.9]],'#5a7880')
           for(let row=1; row<=5;row++)
             this.line([x,base+row*.43,z-front-row*.82],[next,base+row*.43,end-front-row*.82], row % 2 ? '#a7bbb0' : '#829b96', 2)

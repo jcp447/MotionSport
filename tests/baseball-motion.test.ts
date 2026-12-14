@@ -175,7 +175,7 @@ describe('continuous baseball bat tracking', () => {
     const pitcher = engine.frame().entities.find(entity => entity.id === 'pitcher')!
     const paths = baseballBaseRoute.slice(1).map(([x, z], i) =>
       Math.hypot(x - baseballBaseRoute[i][0], z - baseballBaseRoute[i][1]))
-    paths.forEach(path => expect(path).toBeCloseTo(11.31, 2))
+    paths.forEach(path => expect(path).toBeCloseTo(19.80, 2))
     expect(baseballPlateZ - pitcher.z).toBeCloseTo(14.45)
     expect(baseballPlateZ - baseballFenceZ(0)).toBe(baseballCenterFieldDepth)
     for (const x of [-baseballFenceHalfWidth, baseballFenceHalfWidth])
@@ -188,17 +188,17 @@ describe('continuous baseball bat tracking', () => {
     const moving = baseballRunnerPosition(1, 2, .5)
     expect(moving.x).toBeLessThan(baseballBaseRoute[1][0])
     expect(moving.z).toBeLessThan(baseballBaseRoute[1][1])
-    expect(baseballRunnerPosition(0, 4, 5)).toEqual({ x: 0, y: 0, z: 6 })
+    expect(baseballRunnerPosition(0, 4, 7.2)).toEqual({ x: 0, y: 0, z: 6 })
     expect(baseballReachedBase(0, 1, .9)).toBe(0)
-    expect(baseballReachedBase(0, 1, 1.1)).toBe(1)
-    expect(baseballReachedBase(2, 4, 2.2)).toBe(4)
+    expect(baseballReachedBase(0, 1, 1.8)).toBe(1)
+    expect(baseballReachedBase(2, 4, 3.6)).toBe(4)
   })
 
   it('holds tag-up runners at their bag until a fly is caught and checks throw contact', () => {
     expect(baseballTagUpDestination(1, .5)).toBe(1)
-    expect(baseballTagUpDestination(1, 1.1)).toBe(2)
+    expect(baseballTagUpDestination(1, 1.8)).toBe(2)
     expect(baseballTagUpDestination(3, .5)).toBe(3)
-    expect(baseballTagUpDestination(3, 1.1)).toBe(4)
+    expect(baseballTagUpDestination(3, 1.8)).toBe(4)
     expect(baseballRunnerTagged({x: 2, z: 1}, {x: 2.6, z: 1})).toBe(true)
     expect(baseballRunnerTagged({x: 2, z: 1}, {x: 3, z: 1})).toBe(false)
   })
@@ -364,6 +364,22 @@ describe('continuous baseball bat tracking', () => {
     expect(sawField).toBe(true)
     expect(sawThrow).toBe(true)
     expect(['out', 'single', 'double', 'triple', 'homeRun', 'grandSlam']).toContain(finalResult)
+  })
+
+  it('resolves full plays with varied outcomes on the deep field', () => {
+    const outcomes: Record<string, number> = {}
+    for (let i = 0; i < 40; i++) {
+      runTimedSwing(i, .885, engine => {
+        for (let tick = 0; tick < 1800 && engine.frame().baseball?.phase !== 'dead'; tick++) engine.step(dt)
+        const result = engine.frame().baseball?.result
+        expect(result).toBeDefined()
+        outcomes[result!] = (outcomes[result!] ?? 0) + 1
+      })
+    }
+    console.info('Full baseball plays', outcomes)
+    expect(Object.values(outcomes).reduce((a,b) => a+b, 0)).toBeGreaterThanOrEqual(38)
+    expect(Object.keys(outcomes).length).toBeGreaterThanOrEqual(3)
+    expect(outcomes.out).toBeGreaterThan(0)
   })
 
   it('starts with the pitcher, catcher and seven fielders in assigned positions', () => {

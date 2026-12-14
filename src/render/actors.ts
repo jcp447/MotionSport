@@ -131,8 +131,13 @@ export class Athlete extends THREE.Group {
     for (const side of [-1, 1]) {
       const arm = new Shapes()
       arm.orb([side * .19, -.41, .231], [.075, .080, .083], skin, 14)
-      if (sport === 'baseball' && side < 0 && entity.id !== 'batter')
-        arm.orb([side * .20, -.39, .252], [.109,.119,.076],'#76533a',12)
+      if (sport === 'baseball' && side < 0 && entity.id !== 'batter') {
+        arm.orb([-.20, -.39, .258], [.135,.125,.077],'#804126',14)
+        arm.orb([-.20, -.39, .307], [.096,.087,.039],'#512e25',12)
+        for (let finger = 0; finger < 4; finger++)
+          arm.orb([-.29 + finger * .05, -.30, .30], [.034,.082,.041],'#a1572b',10)
+        arm.orb([-.09, -.38, .32], [.045,.081,.044],'#bd7039',10)
+      }
       if (sport === 'boxing') {
         arm.orb([side * .19, -.41, .25], [.139, .129, .151], jersey, 11)
         arm.cylinder([side * .165, -.34, .17], .083, .080, .064, lower)
@@ -207,7 +212,13 @@ export class Athlete extends THREE.Group {
       bat.finish = 'hard'
       bat.geometry(lathe(baseballBatHandle), '#57404a')
       bat.finish = 'wood'
-      bat.geometry(lathe(baseballBatBarrel), '#d5a576')
+      bat.geometry(lathe(baseballBatBarrel), '#edb76b')
+      for (let band = 0; band < 8; band++) {
+        const at = .063 + band * .03
+        const radius = .021 + band * .00048
+        bat.geometry(lathe([[radius, at], [radius, at + .005]]), '#976858')
+      }
+      bat.geometry(lathe([[.056,.74],[.057,.758]]), '#29535a')
       const model = bat.mesh(material)
       this.baseballBat = new THREE.Group()
       this.baseballBat.name = 'tracked-baseball-bat'
@@ -525,9 +536,23 @@ export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) 
   } else {
     const radius = ({ bowling: bowlingLane.ballRadius, tennis: tennisBallRadius, golf: .108, baseball: .055, pingpong: .108, volleyball: .245, badminton: .1, boxing: .1 })[sport]
     const color = ({ bowling: '#325e6c', tennis: tennisColors.lime, golf: '#fffce9', baseball: '#fff5db', volleyball: '#ffcb68', pingpong: '#ffb558', badminton: cream, boxing: red })[sport]
-    s.orb([0, 0, 0], [radius, radius, radius], e.color ?? color, 16)
-    if (sport === 'volleyball' || sport === 'baseball') {
-      const seam = sport === 'baseball' ? red : cream
+    s.orb([0, 0, 0], [radius, radius, radius], e.color ?? color, sport === 'baseball' ? 36 : 16)
+    if (sport === 'baseball') {
+      const points = Array.from({length: 80}, (_, i) => {
+        const angle = i * Math.PI / 40
+        const rise = .74 * Math.cos(2 * angle)
+        return new THREE.Vector3(Math.cos(angle), rise, Math.sin(angle)).setLength(radius)
+      })
+      const curve = new THREE.CatmullRomCurve3(points, true)
+      s.geometry(new THREE.TubeGeometry(curve, 100, .0011, 5, true), '#b73629')
+      for (let i = 0; i < 64; i++) {
+        const p = curve.getPoint(i / 64)
+        const tangent = curve.getTangent(i / 64)
+        const stitch = p.clone().cross(tangent).setLength(.0036).addScaledVector(tangent,.0014)
+        s.segment(p.clone().sub(stitch).toArray(), p.add(stitch).toArray(), .0008, red, .0008, 4)
+      }
+    } else if (sport === 'volleyball') {
+      const seam = cream
       s.loop([0, 0, 0], radius * .99, radius * .047, seam, [1, 1, 1], [.63, .32, .48])
       s.loop([0, 0, 0], radius * .99, radius * .04, seam, [1, 1, 1], [.43, 1.75, .48])
     }

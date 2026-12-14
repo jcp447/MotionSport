@@ -85,6 +85,9 @@ export interface GameFrame {
   baseball?: BaseballFrame;
 }
 export interface BaseballFrame {
+  elapsed?: number;
+  resetFade?: number;
+  pitchSpeed?: number;
   phase: 'ready' | 'pitch' | 'flight' | 'field' | 'throw' | 'tag' | 'home-run' | 'dead';
   pitchType?: 'fastball' | 'curve' | 'screwball' | 'splitter';
   result?: 'strike' | 'foul' | 'ball' | 'walk' | 'out' | 'doublePlay' | 'single' | 'double' | 'triple' | 'homeRun' | 'grandSlam' | 'sacrifice';

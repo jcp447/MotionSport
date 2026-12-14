@@ -400,7 +400,7 @@ function golf(s: Shapes) {
 
 function baseball(s: Shapes, crowd: Shapes) {
   const dirtColor = '#cf9867'
-  const turfColor = '#78ae69'
+  const turfColor = '#80b85c'
   const fenceWidth = baseballFenceHalfWidth
   const chalk = (ax: number, az: number, bx: number, bz: number, width: number, color = white, y = .023) => {
     const strip = new Shapes(true)
@@ -411,11 +411,11 @@ function baseball(s: Shapes, crowd: Shapes) {
   const oval = (z: number, rx: number, rz: number, y: number, paint: string) =>
     s.geometry(new CircleGeometry(1, 64).rotateX(-Math.PI / 2).scale(rx, 1, rz).translate(0, y, z), paint)
   s.finish = 'turf'
-  s.box([0, -.055, -19], [125, .11, 94], turfColor)
-  for (let row = 0; row < 9; row++) {
-    for (let col = 0; col < 14; col++) {
-      s.box([(col - 6.5) * 5, .002, 2.7 - row * 5], [5, .004, 5],
-        (row + col) % 2 ? '#80b270' : '#71a464')
+  s.box([0, -.055, -19], [150, .11, 110], turfColor)
+  for (let row = 0; row < 12; row++) {
+    for (let col = 0; col < 18; col++) {
+      s.box([(col - 8.5) * 5, .002, 2.7 - row * 5], [5, .004, 5],
+        (row + col) % 2 ? '#8cbe60' : '#7fb557')
     }
   }
   s.finish = 'clay'
@@ -457,17 +457,23 @@ function baseball(s: Shapes, crowd: Shapes) {
     shelter.box([0, 1.34, 0], [5.3, .18, 1.65], '#36545b')
     shelter.box([0, .28, -.41], [4.85, .17, .50], '#9fac9b')
     for (const end of [-1, 1]) shelter.box([end * 2.48, .63, .63], [.12, 1.26, .12], '#47666a')
-    s.append(shelter, -side * Math.PI * .22, side * 13.5, .2)
+    s.append(shelter, -side * Math.PI * .22, side * 15, -3)
   }
 
   const random = seeded(22407)
   const shirts = ['#d3df72', '#e58776', '#76b4bb', '#eec28d', '#a5b7cd', '#738389']
   const skins = ['#d39b70', '#a16b4e', '#e6b897', '#895c46']
-  const bays = 24
-  for (let bay = 0; bay < bays; bay++) {
-    const x = (2 * bay / bays - 1) * fenceWidth
-    const next = (2 * (bay + 1) / bays - 1) * fenceWidth
-    const z1 = baseballFenceZ(x), z2 = baseballFenceZ(next)
+  const bays = 36
+  // Continue both decks along the foul lines, sharing the corner at each pole.
+  const sides = 14
+  const joint = (i: number) => {
+    const x = (2 * i / bays - 1) * fenceWidth
+    if (i >= 0 && i <= bays) return [x, baseballFenceZ(x)]
+    const t = Math.max(-i, i - bays) / sides
+    return [Math.sign(x) * (fenceWidth - t * (fenceWidth - 7)), baseballFenceZ(fenceWidth) + t * 48]
+  }
+  for (let bay = -sides; bay < bays + sides; bay++) {
+    const [x, z1] = joint(bay), [next, z2] = joint(bay + 1)
     const width = Math.hypot(next - x, z2 - z1)
     const rotation = Math.atan2(z1 - z2, next - x)
     const panel = new Shapes(true)
@@ -479,9 +485,18 @@ function baseball(s: Shapes, crowd: Shapes) {
     panel.box([0, baseballFenceHeight - .07, .008], [width + .08, .14, .29], '#c3c981')
     panel.box([0, .56, -2.4], [width + .19, 1.12, 4.65], '#4c6667')
     panel.box([0, 1.16, -2.55], [width + .20, .14, 4.4], '#a4b7a9')
-    for (let tier = 0; tier < 2; tier++) {
-      const deck = 1.94 + tier * 4.55
+    const seats = bay < 0 || bay >= bays ? 3 : 5
+    for (let tier = 0; tier < 3; tier++) {
+      const deck = 2.64 + tier * 4.2
       const front = -4.1 - tier * 6.4
+      panel.box([0, deck - 1.3, front - 4.68], [width + 1.4, 3.3, .32], '#1f3944')
+      panel.box([0, deck - .54, front + .15], [width + .86, .32, .52], '#214553')
+      panel.box([0, deck - .31, front + .42], [width + .88, .11, .13], bay % 4 ? '#57c1ae' : '#e3b46e')
+      if (tier === 2) {
+        panel.box([0, deck + 3.35, front - 2], [width + 1.65, .26, 6.8], '#284f5b')
+        panel.box([0, deck + 3.25, front + 1.4], [width + 1.6, .16, .15], '#e3efdf')
+        panel.box([0, deck + 2.75, front - 4.6], [.19, 1.12, .19], '#406575')
+      }
       panel.box([0, deck - .29, front - 2.30], [width + .65, .57, 5.15], '#405d64')
       panel.box([0, deck + .21, front + .17], [width + .48, .43, .22], '#88a7a5')
       for (let row = 0; row < 6; row++) {
@@ -489,9 +504,9 @@ function baseball(s: Shapes, crowd: Shapes) {
         const seatZ = front - .37 - row * .74
         panel.box([0, (ground + deck) / 2 -.047, seatZ], [width + .44, ground - deck + .14, .79],
           row % 2 ? '#6d888d' : '#5a777e')
-        for (let seat = 0; seat < 5; seat++) {
+        for (let seat = 0; seat < seats; seat++) {
           if (random() < .13) continue
-          const seatX = width * ((seat + .64) / 5.8 - .5) + (random() - .5) * .10
+          const seatX = width * ((seat + .64) / (seats + .8) - .5) + (random() - .5) * .10
           const headY = ground + .59 + random() * .13
           people.card([seatX, headY - .29, seatZ + .12], [.30, .32], shirts[Math.floor(random() * shirts.length)])
           people.spectatorHead([seatX, headY, seatZ + .13], skins[Math.floor(random() * skins.length)], '#463c36', true)
@@ -502,24 +517,41 @@ function baseball(s: Shapes, crowd: Shapes) {
     s.append(panel, rotation, (x + next) / 2, (z1 + z2) / 2)
     crowd.append(people, rotation, (x + next) / 2, (z1 + z2) / 2)
   }
-  // Low side barriers leave an unbroken foul area between the lines and the seats.
+  // Radial stair towers bridge the widening gap behind each foul pole.
   for (const side of [-1, 1]) {
-    const wing = new Shapes(true)
-    wing.box([0, .65, 0], [30.4, 1.30, .30], '#41636a')
-    wing.box([0, 1.29, 0], [30.7, .14, .41], '#a8bdad')
-    wing.box([0, .71, -2.0], [30.65, 1.39, 3.6], '#69858a')
-    s.append(wing, -side * Math.PI * .75, side * 24.4, -13.1)
+    for (let slice = 0; slice < 9; slice++) {
+      const tower = new Shapes(true)
+      for (let tier = 0; tier < 3; tier++) {
+        const radius = 4.1 + tier * 6.4
+        const height = 2.64 + tier * 4.2
+        tower.box([0, height / 2, -radius - 3.2], [(radius + 6.4) * .21, height, 6.5], '#294855')
+        tower.box([0, height - .3, -radius], [radius * .22, .15, .25], '#66b6ac')
+        for (let row = 0; row < 6; row++) {
+          const r = radius + .5 + row * .88
+          tower.box([0, height + row * .19, -r], [(r + .5) * .21, .22 + row * .38, .91], '#5a777e')
+        }
+      }
+      tower.box([0,14.39,-18.9],[4.65,.26,7.1],'#284f5b')
+      s.append(tower, -side * (.73 + (slice + .5) * .20), side * fenceWidth, baseballFenceZ(fenceWidth))
+    }
   }
   s.finish = 'hard'
   const board = baseballBoard
   s.box([board.x, board.y, board.z - .23], [board.width + .65, board.height + .54, .44], '#324c55')
   s.box([board.x, board.y + board.height / 2 + .20, board.z - .095], [board.width + .32, .14, .21], lime)
   for (const side of [-1, 1]) {
+    const backstop = new Shapes(true)
+    backstop.box([0, 1.1, 0], [22, 2.2, .28], '#264c52')
+    for (let row = 0; row < 9; row++) {
+      backstop.box([0, 1.55 + row * .42, -.6 - row * .85], [22, 1.6, .88], '#577784')
+      backstop.box([0, 2.36 + row * .42, -.45 - row * .85], [22, .1, .6], '#a6c5ba')
+    }
+    s.append(backstop, side * Math.PI * .90, side * 10, 15)
     s.box([side * 3.55, board.y / 2, board.z - .34], [.39, board.y, .52], '#40595a')
-    s.cylinder([side * 26, 6.53, baseballFenceZ(26) - 13.8], .10, .22, 13.06, '#57757a', 8)
-    s.box([side * 26, 13.05, baseballFenceZ(26) - 13.8], [2.85, .55, .50], '#516b71')
+    s.cylinder([side * 26, 9.5, baseballFenceZ(26) - 13.8], .10, .22, 19, '#57757a', 8)
+    s.box([side * 26, 19, baseballFenceZ(26) - 13.8], [2.85, .55, .50], '#516b71')
     for (let lamp = -2; lamp <= 2; lamp++)
-      s.box([side * 26 + lamp * .49, 13.06, baseballFenceZ(26) - 13.52], [.38, .32, .057], '#f0efcf')
+      s.box([side * 26 + lamp * .49, 19, baseballFenceZ(26) - 13.52], [.38, .32, .057], '#f0efcf')
   }
 }
 

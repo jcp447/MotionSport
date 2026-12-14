@@ -39,3 +39,11 @@ La escala se estimó comparando los fotogramas de preparación, diamante y vuelo
 - [Demostración de IGN](https://archive.org/details/ign-wii-sports-wii-gc-2006-baseball-off-screen-gameplay-hd)
 
 Los sonidos del swing, guante, superficies, muro, pisadas y público se sintetizan en el navegador con Web Audio. Forman parte del código original de MotionSport.
+
+### Segunda revisión del diamante y la defensa
+
+El reproductor de [la referencia solicitada](https://youtu.be/p0DYr4zCRw0) devolvió el título, pero el vídeo permaneció en el segundo cero sin fotogramas ni audio. Las siguientes observaciones proceden de la **partida complementaria** enlazada arriba. En el muestreo a cuatro imágenes por segundo se aprecia la preparación a los 17–17,25 s, el swing alrededor de 17,5 s, el cambio a vista abierta a los 18 s y la zona de primera a los 18,75 s. Las muestras a los 42,5 y 77,5 s muestran el anuncio de jonrón y un seguimiento elevado en jugadas distintas. No se pudieron deducir distancias físicas, velocidades absolutas ni ópticas de cámara del juego de referencia.
+
+En MotionSport se optó por 19,80 unidades entre bases, 14,45 del plato al montículo, 60 hasta el centro, 82 entre postes y 2,65 de altura de muro. La escala de los jugadores se mantiene. El plano de contacto retiene el bate durante 0,14 s y oculta al receptor durante los primeros 0,32 s de vuelo para despejar la vista. El seguimiento elevado da paso a una cámara próxima en la recogida y a otra orientada al corredor en el jonrón.
+
+Mediciones de la serie sintética de 40 jugadas de `tests/baseball-motion.test.ts` a 120 pasos/s y potencia de lanzamiento 0,55. Desde la orden hasta el contacto transcurrieron 0,46–0,71 s. Desde el contacto hasta la resolución transcurrieron 1,10–6,95 s incluyendo la carrera en los jonrones. La altura máxima observada en los jonrones estuvo entre 4,16 y 7,43 unidades. Los 40 resultados se repartieron entre 14 eliminaciones, 13 jonrones, 4 sencillos y 9 dobles. Esta batería barre gestos sincronizados y cuatro tipos de lanzamiento. No estima la tasa de aciertos de una persona.
