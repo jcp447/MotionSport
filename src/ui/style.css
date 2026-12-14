@@ -265,7 +265,7 @@ svg {
   gap: 16px;
   margin-bottom: 17px;
 }
-.section-head h2,
+.section-head h1,
 .link-strip h2 {
   font: 700 40px/0.95 var(--display);
   letter-spacing: -0.45px;
@@ -1379,3 +1379,23 @@ legend,
 .tennis-score-name .character-portrait { width:1.28rem; height:1.28rem; margin-inline-end:.28em; }
 .volleyball-scoreboard .tennis-score-side:nth-child(2) .character-portrait { float:right; margin:0 0 0 .28em; }
 .bowl-scoreboard th .character-portrait { float:left; width:clamp(.65rem,2.1vw,1.28rem); height:clamp(.65rem,2.1vw,1.28rem); margin-inline-end:.3em; }
+
+.device-choice {display:grid;grid-template-columns:repeat(2,minmax(0,clamp(150px,16vw,205px)));gap:clamp(10px,2vw,22px);justify-content:center}
+.device-choice button {position:relative;display:grid;place-items:center;align-content:center;gap:14px;aspect-ratio:1;width:100%;border:0;border-radius:20px;background:#dfff57;color:#153a30;font-weight:800;font-size:clamp(14px,1.3vw,18px);transition:transform .18s}
+.device-choice button+button {background:#153a30;color:white}
+.device-choice button+button svg {color:#dfff57}
+.device-choice svg {width:32%;height:auto;stroke-width:1.6}
+.device-choice button:hover {transform:translateY(-3px)}
+.device-choice .connection-count {position:absolute;right:10px;top:10px}
+.device-choice + .sports-section {margin-top:24px;padding-top:0}
+.sport-card:disabled {opacity:1;cursor:not-allowed;transform:none;box-shadow:none;background:#eef0e9}
+.sport-card:disabled img {filter:brightness(.62) saturate(.8)}
+.sport-card:disabled .sport-tag {display:none}
+.coming {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#112e26eb;color:white;font-size:clamp(11px,1vw,14px);padding:6px 11px;border-radius:2em;font-weight:700}
+html:has(.game-shell[data-immersive=true]),body:has(.game-shell[data-immersive=true]) {overflow:hidden;overscroll-behavior:none}
+.game-shell[data-immersive=true] {position:fixed;inset:0;z-index:40;background:#102f30;width:100%;max-width:none;height:100%;margin:0;padding:0;overflow:hidden}
+.game-shell[data-immersive=true] .arena-wrap {width:100%;height:100%;border-radius:0;aspect-ratio:auto}
+.game-shell[data-immersive=true] .game-header {position:absolute;bottom:max(12px,env(safe-area-inset-bottom));right:max(12px,env(safe-area-inset-right));z-index:6;margin:0;padding:0}
+.game-shell[data-immersive=true] .game-header>:not(.game-tools),.game-shell[data-immersive=true] .game-tools button:has(.lucide-gauge),.game-shell[data-immersive=true][data-touch=false] .touch-panel {display:none}
+.game-shell[data-immersive=true] .game-tools button {background:#102f30cf;color:white;border:0;min-height:40px}
+.game-shell[data-immersive=true] :is(.touch-panel,.match-end) {position:absolute;bottom:72px;left:50%;transform:translateX(-50%);width:min(94%,760px);max-height:65%;overflow:auto;background:white;z-index:5}

@@ -1,7 +1,7 @@
 import { supportsMotionTracking } from '../motion/sportTracking'
 import { baseballRoleAllowsAction } from '../net/wire'
 import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode } from 'react'
-import { Activity, ArrowLeft, ArrowUpRight, BatteryLow, Check, ChevronDown, CircleHelp, Crosshair, Gamepad2, Hand, Link2, Radio, RefreshCcw, ScanLine, SlidersHorizontal, Smartphone, UserRound, Wifi, Zap } from 'lucide-react'
+import { Activity, ArrowLeft, ArrowUpRight, BatteryLow, Check, ChevronDown, CircleHelp, Crosshair, Gamepad2, Hand, Link2, Radio, RefreshCcw, ScanLine, Settings, SlidersHorizontal, Smartphone, UserRound, Wifi, Zap } from 'lucide-react'
 import type { Action, Lang, SportId } from '../core/types'
 import { ControllerLink } from '../net/client'
 import { ClientPairing } from '../net/Pairing'
@@ -92,7 +92,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
   const [touchReady, setTouchReady] = useState(false)
   const [notice, setNotice] = useState('')
   const [holding, setHolding] = useState(false)
-  const [bowlingSettings,setBowlingSettings]=useState(false)
+  const [settingsOpen,setSettingsOpen]=useState(false)
   const linkedGrip=useRef(false)
   const holdControl = useRef<number | 'keyboard' | null>(null)
   const volleyballButton = useRef<HTMLButtonElement>(null)
@@ -281,25 +281,33 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
             <strong>{holding ? t('Balancea y suelta', 'Swing and release') : t('Mantén para sujetar la bola', 'Hold to grip the ball')}</strong>
             {large && <small>{!bowlingTurn?t('Espera a tu turno','Wait for your turn'):notice||(!metric.ready?t('Calibrando…','Calibrating…'):t('Suelta el botón al lanzar','Release the button to roll'))}</small>}
           </button>)
-  if(inGame&&sport==='bowling'&&motion.active&&!bowlingSettings&&state.status==='playing'&&!pairing)
+  useEffect(()=>setSettingsOpen(false),[inGame,sport])
+  const compact = inGame && !settingsOpen && !pairing
+  if(inGame&&sport==='bowling'&&motion.active&&!settingsOpen&&state.status==='playing'&&!pairing)
     return <main className="ctrl-bowl-full" aria-label={t('Mando de bolos','Bowling controller')}>
       <div className="ctrl-bowl-top">
         <header><span>{bowlingTurn?t('Tu turno','Your turn'):t('Espera a tu turno','Wait for your turn')}</span>
           <button type="button" className="ctrl-bowl-settings" aria-label={t('Ajustes del mando','Controller settings')}
-            onClick={()=>{cancelHold();setBowlingSettings(true)}}><SlidersHorizontal size={19}/></button>
+            onClick={()=>{cancelHold();setSettingsOpen(true)}}><Settings size={19}/></button>
         </header>
         <BowlingAim lang={lang} disabled={!bowlingTurn||holding} onAdjust={action=>{link.sendAction(action)}}/>
       </div>
       {gripButton(true)}
     </main>
-  return <main className={'ctrl-screen' + (inGame ? ' ctrl-playing' : '')}>
+  return <main className={'ctrl-screen' + (inGame ? ' ctrl-playing' : '') + (compact ? ' ctrl-compact' : '')}>
     <div className="ctrl-wrap">
       <header className="ctrl-header">
         <button type="button" className="ctrl-back" onClick={onExit}><ArrowLeft size={17}/>{t('Volver', 'Back')}</button>
-        {inGame&&sport==='bowling'&&motion.active&&bowlingSettings&&
-          <button type="button" className="ctrl-outline" onClick={()=>setBowlingSettings(false)}>{t('Volver a la pista','Return to the lane')}</button>}
-        <span className="ctrl-wordmark"><Gamepad2 size={19} aria-hidden="true"/>MotionSport</span>
+        {inGame && <button type="button" className="ctrl-bowl-settings" aria-expanded={settingsOpen}
+          aria-label={settingsOpen?t('Cerrar ajustes','Close settings'):t('Ajustes del mando','Controller settings')}
+          onClick={()=>{cancelHold();setSettingsOpen(!settingsOpen);window.scrollTo(0,0)}}><Settings size={19}/></button>}
+        <span className="ctrl-wordmark"><Gamepad2 size={19}/>{inGame?sportLabel:'MotionSport'}</span>
       </header>
+      {compact && !motion.active && !touchReady && <div className="ctrl-row">
+        <button type="button" className="ctrl-solid" disabled={motion.access==='pending'} onClick={sensorMode}>{t('Activar sensores','Enable sensors')}</button>
+        <button type="button" className="ctrl-outline" onClick={touchMode}>{t('Solo táctil','Touch only')}</button>
+      </div>}
+      {compact && motion.active && <small className="ctrl-ready">{metric.ready?t('Calibrado','Calibrated'):t('Calibrando · deja el móvil plano','Calibrating · lay phone flat')}</small>}
       {volleyballPlaying && <div className="ctrl-volleyball-input">
         <button type="button" className="ctrl-volleyball-jump" ref={volleyballButton}
           onPointerDown={event => {
@@ -320,6 +328,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
           onContextMenu={event => event.preventDefault()}>{t('SALTAR', 'JUMP')}</button>
         {!tracked && <button className="ctrl-solid" type="button" onClick={()=>sendTouch('spike')}>{actionName('spike',lang)}</button>}
       </div>}
+      {!compact && <>
       <section className="ctrl-intro">
         <div className={'ctrl-chip' + (connected ? ' is-live' : '')}><i/>{statuses[state.state]}</div>
         <h1>{t('Tu mando', 'Your controller')}</h1>
@@ -373,9 +382,10 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
           <button type="button" aria-pressed={touchReady} className="ctrl-outline" onClick={touchMode}>{touchReady ? <Check size={15}/> : <Hand size={15}/>} {t('Solo táctil', 'Touch only')}</button>
         </div>
       </Panel>
+      </>}
       <section className="ctrl-controls">
         <header><span className="ctrl-game-icon"><Gamepad2 size={22}/></span><div><small>{inGame ? t('EN PARTIDA', 'IN GAME') : t('PRUEBA LOCAL', 'LOCAL PRACTICE')}</small><h2>{sportLabel}</h2></div></header>
-        {inGame ? <p>{t('Mira la tablet para seguir tu turno y el marcador.', 'Watch the tablet for your turn and the score.')}</p> : <label className="ctrl-field"><span>{t('Probar controles de', 'Try controls for')}</span><select value={practiceSport} onChange={e => setPracticeSport(e.target.value as SportId)}>{Object.entries(sportNames).map(([id, names]) => <option key={id} value={id}>{names[es ? 0 : 1]}</option>)}</select></label>}
+        {inGame ? <p>{t('Mira la tablet para seguir tu turno y el marcador.', 'Watch the tablet for your turn and the score.')}</p> : <label className="ctrl-field"><span>{t('Probar controles de', 'Try controls for')}</span><select value={practiceSport} onChange={e => setPracticeSport(e.target.value as SportId)}>{Object.entries(sportNames).filter(([id])=>["tennis","bowling","baseball","volleyball"].includes(id)).map(([id, names]) => <option key={id} value={id}>{names[es ? 0 : 1]}</option>)}</select></label>}
         {sport === 'boxing' && motion.active && <p>{t('Gira el móvil hacia un lado para esquivar. Inclínalo hacia ti para cubrirte. Usa gestos cortos para golpear.', 'Turn the phone to one side to dodge. Tilt it toward you to guard. Use short gestures to punch.')}</p>}
         {sport === 'bowling' && <BowlingAim lang={lang} disabled={!inGame||!bowlingTurn||holding} onAdjust={action=>{ if(inGame) link.sendAction(action) }}/>}
         {sport === 'bowling' && !bowlingTurn && <p role="status">{t('Espera a tu turno en la pista.', 'Wait for your turn on the lane.')}</p>}
@@ -440,6 +450,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
           {sport!=='baseball' && <label className="ctrl-field"><span>{t('Acción al mover el mando', 'Action on gesture')}</span><select value={effectiveOverride ?? ''} onChange={e => setOverride(e.target.value)}><option value="">{t('Reconocer gesto', 'Recognize gesture')}</option>{sportActions[sport].filter(id => id !== 'club').map(id => <option key={id} value={id}>{actionName(id, lang)}</option>)}</select></label>}
         </Panel>}
       </section>
+      <div hidden={compact} className="ctrl-options">
       <Panel icon={<Activity/>} title={t('Diagnóstico y sensibilidad', 'Diagnostics & sensitivity')}>
         <div className="ctrl-data"><div><b>{metric.acceleration.toFixed(1)}</b><span>m/s²</span></div><div><b>{Math.round(metric.rotation)}</b><span>°/s</span></div><div><b>{Math.round(metric.tilt)}°</b><span>{t('Inclinación', 'Tilt')}</span></div><div><b>{Math.round(metric.hz)}</b><span>Hz</span></div></div>
         <div className="ctrl-trace" role="img" aria-label={t('Intensidad de las últimas lecturas', 'Recent motion intensity')}>
@@ -460,6 +471,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         <p className="ctrl-help"><CircleHelp size={15}/>{t('La dirección es relativa a la postura de calibración. El mando mide impulsos y giros.', 'Direction is relative to the calibration pose. The controller measures acceleration and rotation.')}</p>
       </Panel>
       {connected && <button className="ctrl-disconnect" type="button" onClick={() => { link.close(); setNotice(t('Has salido de la sala.', 'You left the room.')) }}><Link2 size={16}/>{t('Desvincular mando', 'Disconnect controller')}</button>}
+      </div>
       {notice && <p role="status" className="ctrl-help">{notice}</p>}
     </div>
     {pairing && <ClientPairing lang={lang} link={link} onClose={() => setPairing(false)}/>}

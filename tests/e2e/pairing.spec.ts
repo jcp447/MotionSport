@@ -42,7 +42,7 @@ test("reads the rendered offer and answer and delivers a phone serve", async ({
     const phone = await context.newPage();
     await page.goto("./");
     await phone.goto(baseURL!);
-    await page.getByRole("button", { name: "Vincular mando" }).click();
+    await page.getByRole("button", { name: "Usar como consola" }).click();
     await expect(
       page.getByRole("img", { name: "Código QR de vinculación" }),
     ).toBeVisible();

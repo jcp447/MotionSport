@@ -252,7 +252,7 @@ export class Renderer {
   render(frame: GameFrame, dt: number, diagnostics = false, split = false) {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (w <= 1 || h <= 1) return;
-    const panes = courtViewports(w,h,split);
+
     this.layout = split ? (w >= h ? "columns" : "stacked") : "single";
     this.time += dt;
     if (isPoseSport(this.sport)) {
@@ -260,7 +260,7 @@ export class Renderer {
       if (frame.finished) frame = (this.sport === "tennis" ? animateTennisResult : animateVolleyballResult)(frame,this.resultTime,this.resultVariant);
     }
     if (this.flat) {
-      this.flat.render(frame, this.time, diagnostics, panes, split ? 1 : 1.5);
+      this.flat.render(frame, this.time, diagnostics, courtViewports(w,h,split), split ? 1 : 1.5);
       return;
     }
     const view = this.view!;
@@ -501,6 +501,9 @@ export class Renderer {
     this.scene.updateMatrixWorld();
     const bowlingCut = frame.bowling?.phase==="reset" && this.bowlingTurn!==frame.bowling.turn;
     this.bowlingTurn=frame.bowling?.turn;
+    // Divide the actual framebuffer first. Three rounds logical viewport
+    // coordinates but floors the canvas dimensions at fractional pixel ratios.
+    const panes = courtViewports(this.canvas.width,this.canvas.height,split);
     for (const [index,pane] of panes.entries()) {
       const rig = this.cameras[index] ?? (this.cameras[index] = cameraRig());
       const {camera,target} = rig;
@@ -515,9 +518,9 @@ export class Renderer {
       camera.fov = THREE.MathUtils.lerp(camera.fov,shot.fov,easing);
       camera.updateProjectionMatrix();
       this.trace?.faceCamera(camera);
-      const y = h-pane.y-pane.height;
-      view.setViewport(pane.x,y,pane.width,pane.height);
-      if (split) view.setScissor(pane.x,y,pane.width,pane.height);
+      const y = (this.canvas.height-pane.y-pane.height)/ratio;
+      view.setViewport(pane.x/ratio,y,pane.width/ratio,pane.height/ratio);
+      if (split) view.setScissor(pane.x/ratio,y,pane.width/ratio,pane.height/ratio);
       view.render(this.scene,camera);
     }
     view.setScissorTest(false);

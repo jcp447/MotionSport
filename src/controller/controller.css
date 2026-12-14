@@ -137,3 +137,17 @@
 .ctrl-character-link .character-portrait { width:2.4rem; height:2.4rem; }
 .ctrl-character-label { display:grid; flex:1; text-align:left; }
 .ctrl-character-label small { font-weight:450; }
+.ctrl-playing .ctrl-header {position:sticky;top:0;background:#102f30;color:#f8ffed;padding:0 10px;height:48px;z-index:3;order:-2;border:0;border-radius:12px}
+.ctrl-playing .ctrl-header .ctrl-bowl-settings {order:2;color:white}
+.ctrl-playing .ctrl-header .ctrl-back {color:white}
+.ctrl-compact {background:#102f30;color:white;padding:env(safe-area-inset-top) 12px 12px}
+.ctrl-compact .ctrl-back,.ctrl-compact .ctrl-controls>header,.ctrl-compact .ctrl-controls>p:not([role]),.ctrl-compact .ctrl-bowling p,.ctrl-compact details,.ctrl-compact .ctrl-controls .ctrl-panel,.ctrl-compact .ctrl-pitch p,body:has(.ctrl-compact) .controller-language {display:none}
+.ctrl-compact .ctrl-controls {color:#172a22;background:#f8ffed}
+.ctrl-compact .ctrl-ready {text-align:center;order:-1}
+.ctrl-compact .ctrl-volleyball-input {min-height:calc(100dvh - 110px - env(safe-area-inset-top));grid-template-rows:1fr}
+.ctrl-compact .ctrl-volleyball-input:has(button+button){min-height:35dvh;grid-template-rows:1fr auto}
+.ctrl-compact .ctrl-bowling .ctrl-solid {width:100%;min-height:42dvh;justify-content:center;background:#dbfb74;color:#172a22;font-size:1.55rem}
+.ctrl-compact .ctrl-row .ctrl-outline {background:white}
+.ctrl-playing:has(.ctrl-header [aria-expanded=true]) .ctrl-volleyball-input {min-height:8rem;order:5}
+.ctrl-options {order:6}
+.ctrl-playing .ctrl-header [aria-expanded=true] {background:#dfff57;color:#153a30}

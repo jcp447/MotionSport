@@ -7,17 +7,14 @@ import {
 } from "react";
 import {
   Activity,
-  ArrowRight,
+  Monitor,
   ArrowUpRight,
   BookOpen,
   ChevronRight,
   CircleCheck,
-  Gamepad2,
   Globe,
   HelpCircle,
   Menu,
-  Play,
-  ScanLine,
   Settings2,
   Smartphone,
   Trophy,
@@ -55,6 +52,10 @@ const Pairing = lazy(() =>
   import("./net/Pairing").then((m) => ({ default: m.HostPairing })),
 );
 const colors = ["#79a57f", "#c95f55", "#7179be", "#d28c36", "#36878a"];
+const playable = ["tennis","bowling","baseball","volleyball"] as const;
+const available = playable.map(id => getSport(id));
+const catalog = [...available, ...sports.filter(s => !available.includes(s))];
+
 const defaultProfile: Player = { id: "local", name: "", color: colors[0] };
 const isController = () => /^#(?:join=|controller)/.test(location.hash);
 const categories: Category[] = ["all", "racket", "precision", "team", "combat"];
@@ -173,6 +174,7 @@ export default function App() {
     select(s);
   }
   function start(c: GameConfig) {
+    if (!available.some(s => s.id === c.sport)) return;
     unlockSound();
     playTone("select");
     setPanel(null);
@@ -182,7 +184,7 @@ export default function App() {
       setCup({
         events: [
           getSport(c.sport),
-          ...sports
+          ...available
             .filter((s) => s.id !== c.sport && s.max >= c.players.length)
             .slice(0, 2),
         ],
@@ -305,19 +307,6 @@ export default function App() {
                 <Globe size={17} />
                 {lang.toUpperCase()}
               </button>
-              {!config && (
-                <button
-                  className="btn pair-btn"
-                  aria-label={t("Vincular mando", "Pair controller")}
-                  onClick={() => setPanel("pair")}
-                >
-                  <ScanLine size={17} />
-                  <span className="pair-label">{t("Vincular mando", "Pair controller")}</span>
-                  {!!connected && (
-                    <span className="connection-count">{connected}</span>
-                  )}
-                </button>
-              )}
               <button
                 className="icon-btn mobile-menu"
                 aria-label={t("Menú", "Menu")}
@@ -352,52 +341,17 @@ export default function App() {
       ) : (
         <>
           <main className="home-shell">
-            <section
-              className="hero"
-              aria-labelledby="cover-title"
-              style={{
-                backgroundImage:
-                  "linear-gradient(90deg,rgba(13,44,32,.95) 0%,rgba(16,54,40,.87) 25%,rgba(18,64,47,.39) 51%,transparent 73%),url(" +
-                  art("hero") +
-                  ")",
-              }}
-            >
-              <div className="hero-content">
-                <div className="hero-kicker">
-                  <span />
-                  {t("CLUB DEPORTIVO LOCAL", "LOCAL SPORTS CLUB")}
-                </div>
-                <h1 id="cover-title">
-                  {t("EL JUEGO", "GET INTO")}
-                  <br />
-                  {t("EN ", "THE ")}
-                  <em>{t("MOVIMIENTO", "GAME")}</em>
-                </h1>
-                <p>
-                  {t(
-                    "Tu tablet es la consola. Tu móvil, el mando. Ocho deportes para jugar en casa.",
-                    "Your tablet is the console. Your phone is the controller. Eight sports to play at home.",
-                  )}
-                </p>
-                <div className="hero-actions">
-                  <button
-                    className="btn lime"
-                    onClick={() => openSport(sports[0])}
-                  >
-                    <Play size={16} fill="currentColor" />
-                    {t("Partida rápida", "Quick play")}
-                  </button>
-                  <button className="btn glass" onClick={goController}>
-                    <Smartphone size={17} />
-                    {t("Usar como mando", "Use as controller")}
-                  </button>
-                </div>
-              </div>
+            <section className="device-choice" aria-label={t("Este dispositivo","This device")}>
+              <button onClick={goController}><Smartphone/>{t("Usar como mando","Use as controller")}</button>
+              <button onClick={() => setPanel("pair")} aria-label={t("Usar como consola","Use as console")}>
+                <Monitor/>{t("Usar como consola","Use as console")}
+                {!!connected && <span className="connection-count">{connected}</span>}
+              </button>
             </section>
             <section id="sports" className="sports-section">
               <div className="section-head">
                 <div>
-                  <h2>{t("Elige tu deporte", "Choose your sport")}</h2>
+                  <h1>{t("Elige tu deporte", "Choose your sport")}</h1>
                   <p>
                     {t(
                       "Entra en la pista en solitario o reúne a tu equipo.",
@@ -422,12 +376,12 @@ export default function App() {
                 </div>
               </div>
               <div className="sport-grid">
-                {sports
+                {catalog
                   .filter((s) => category === "all" || category === s.category)
                   .map((s) => (
                     <button
                       key={s.id}
-                      className="sport-card"
+                      className="sport-card" disabled={!available.includes(s)}
                       aria-label={tr(lang, s.name)}
                       onClick={() => openSport(s)}
                     >
@@ -435,14 +389,14 @@ export default function App() {
                         <img
                           src={art(s.id)}
                           alt=""
-                          loading={sports.indexOf(s) < 4 ? "eager" : "lazy"}
+                          loading={available.includes(s) ? "eager" : "lazy"}
                         />
                         <span className="sport-tag">
                           {tr(lang, names[s.category])}
                         </span>
-                        <span className="card-arrow">
+                        {!available.includes(s) ? <span className="coming">{t("Próximamente","Coming soon")}</span> : <span className="card-arrow">
                           <ArrowUpRight size={20} />
-                        </span>
+                        </span>}
                       </div>
                       <div className="card-copy">
                         <h3>{tr(lang, s.name)}</h3>
@@ -454,27 +408,6 @@ export default function App() {
                     </button>
                   ))}
               </div>
-            </section>
-            <section className="link-strip">
-              <span className="link-icon">
-                <Gamepad2 size={26} />
-              </span>
-              <div>
-                <h2>
-                  {t("Vincula tu primer mando", "Pair your first controller")}
-                </h2>
-                <p>
-                  {t(
-                    "Usa un teléfono en la misma red Wi-Fi que la consola.",
-                    "Use a phone on the same Wi-Fi network as your console.",
-                  )}
-                </p>
-              </div>
-              <button className="btn dark" onClick={() => setPanel("pair")}>
-                <ScanLine size={16} />
-                {t("Abrir sala", "Open room")}
-                <ArrowRight size={16} />
-              </button>
             </section>
           </main>
           <footer className="footer">

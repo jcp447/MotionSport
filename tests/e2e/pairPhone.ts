@@ -6,7 +6,7 @@ async function readPairingCode(page: Page) {
 }
 
 export async function pairPhone(consolePage: Page, phone: Page, additional = false) {
-  await consolePage.getByRole('button', { name: 'Vincular mando' }).click()
+  await consolePage.getByRole('button', { name: 'Usar como consola' }).click()
   if (additional) await consolePage.getByRole('button', { name: 'Añadir mando' }).click()
   const invitation = await readPairingCode(consolePage)
   await phone.goto(consolePage.url().split('#')[0] + '#join=' + invitation)

@@ -84,7 +84,11 @@ test('two linked tennis phones share one point across separate cameras in both o
       expect(landscape.height).toBe(landscape.fullHeight)
     }
 
+    await page.evaluate(()=>Object.defineProperty(document,'fullscreenEnabled',{value:false}))
+    await page.getByRole('button',{name:'Pantalla completa',exact:true}).click()
+    await expect(arena).toHaveAttribute('data-court-layout','columns')
     await page.setViewportSize({width:550,height:800})
+    await expect.poll(()=>arena.boundingBox()).toEqual({x:0,y:0,width:550,height:800})
     await expect(arena).toHaveAttribute('data-court-layout','stacked')
     if (webGL) {
       const portrait = await viewport()
@@ -105,6 +109,7 @@ test('two linked tennis phones share one point across separate cameras in both o
       return top.some((value,i)=>value!==bottom[i]) && top[3]===255 && bottom[3]===255
     })).toBe(true)
     await expect(board).toBeVisible()
+    await page.getByRole('button',{name:'Salir de pantalla completa'}).click()
     await ana.getByRole('button',{name:'Sacar',exact:true}).click()
     await expect(board).toHaveAttribute('data-hidden','true')
     await expect(left.getByText('2nd Bounce',{exact:true})).toBeVisible()
@@ -177,6 +182,7 @@ test('a calibrated phone turns the tennis racket at rest over WebRTC and can ret
     // virtual racket should return to its initial pose without hitting a ball.
     await phone.evaluate(() => { window.tennisImu.targetTwist = 0 })
     await phone.waitForFunction(() => window.tennisImu.twist === 0)
+    await phone.getByRole('button',{name:'Ajustes del mando'}).click()
     await phone.getByRole('button', { name: 'Recalibrar' }).click()
     await expect(phone.getByText('Calibrado', { exact: true })).toBeVisible()
     await expect.poll(async () => angle(original.phone, await quaternion(handset))).toBeLessThan(3)

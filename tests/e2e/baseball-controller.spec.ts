@@ -51,6 +51,10 @@ test('two baseball phones calibrate in the match and a pitch gesture reaches the
       await phone.getByRole('button', { name: 'Activar sensores' }).click()
       await expect(phone.getByText('Calibrado', { exact: true })).toBeVisible()
     }
+    await expect(batter.getByRole('button',{name:'Recalibrar'})).toHaveCount(0)
+    await batter.getByRole('button',{name:'Ajustes del mando'}).click()
+    await expect(batter.getByRole('button',{name:'Recalibrar'})).toBeVisible()
+    await batter.getByRole('button',{name:'Cerrar ajustes'}).click()
     await expect(batter.getByRole('button', { name: 'Curva', exact: true })).toHaveCount(0)
     await expect(pitcher.getByRole('button', { name: 'Golpear', exact: true })).toHaveCount(0)
     await expect(pitcher.getByRole('button', { name: 'Lanzar', exact: true })).toHaveCount(0)

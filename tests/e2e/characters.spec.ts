@@ -74,6 +74,7 @@ test('links two distinct saved profiles and snapshots them for the match',async(
     await expect(scoreboard).toContainText('Dante local')
     const onCourt=await scoreboard.locator('img.character-portrait').evaluateAll(nodes=>nodes.map(node=>(node as HTMLImageElement).src))
     expect(onCourt.sort()).toEqual(profilePictures.sort())
+    await ana.getByRole('button',{name:'Ajustes del mando'}).click()
     await ana.getByRole('button',{name:'Perfil de jugador'}).click()
     await ana.getByLabel('Alias',{exact:true}).fill('Cambio en sala')
     await expect(scoreboard).toContainText('Maia local')

@@ -24,8 +24,8 @@ export function Help({ lang }: { lang: Lang }) {
           ScanLine,
           t("Vincula cada teléfono", "Pair each phone"),
           t(
-            "Conecta los dispositivos a la misma Wi-Fi. Pulsa Vincular mando en la tablet y escanea la invitación con el teléfono. Muestra su QR de respuesta a la cámara de la tablet. Repite por jugador. También puedes copiar y pegar ambos códigos.",
-            "Connect the devices to the same Wi-Fi. Choose Pair controller on the tablet, then scan the invitation with the phone. Show its answer QR to the tablet camera. Repeat for each player. Both codes also support copy and paste.",
+            "Conecta los dispositivos a la misma Wi-Fi. Pulsa Usar como consola en la tablet y escanea la invitación con el teléfono. Muestra su QR de respuesta a la cámara de la tablet. Repite por jugador. También puedes copiar y pegar ambos códigos.",
+            "Connect the devices to the same Wi-Fi. Choose Use as console on the tablet, then scan the invitation with the phone. Show its answer QR to the tablet camera. Repeat for each player. Both codes also support copy and paste.",
           ),
         ],
         [

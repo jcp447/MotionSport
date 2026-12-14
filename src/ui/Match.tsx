@@ -6,7 +6,7 @@ import { BowlingScoreboard, BowlingDiagnostics } from './BowlingPresentation'
 import { VolleyballDiagnostics } from './VolleyballDiagnostics'
 import { VolleyballScoreboard } from './VolleyballScoreboard'
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowLeft, Gauge, Pause, Play, RotateCcw, Trophy } from "lucide-react";
+import { ArrowLeft, Gauge, Maximize, Minimize, Pause, Play, RotateCcw, Trophy } from "lucide-react";
 import { getSport, names, tr } from "../core/catalog";
 import { loadGame } from "../core/loadGame";
 import { playBaseballCue, playBaseballHit, playTone } from "../core/audio";
@@ -73,6 +73,28 @@ export function Match({
     [loft, setLoft] = useState(0),
     [repeat, setRepeat] = useState(0),
     [replay, setReplay] = useState(false);
+  const [immersive,setImmersive] = useState(false)
+  const [showTouch,setShowTouch] = useState(false)
+  useEffect(()=>{
+    const sync = () => setImmersive(!!document.fullscreenElement)
+    const escape = (event:KeyboardEvent) => {
+      if(event.key==="Escape" && !document.fullscreenElement) setImmersive(false)
+    }
+    document.addEventListener("fullscreenchange",sync)
+    document.addEventListener("keydown",escape)
+    return ()=>{
+      document.removeEventListener("fullscreenchange",sync)
+      document.removeEventListener("keydown",escape)
+      if(document.fullscreenElement===document.documentElement) void document.exitFullscreen().catch(()=>{})
+    }
+  },[])
+  function toggleScreen(){
+    setShowTouch(false)
+    setImmersive(!immersive)
+    if(document.fullscreenElement) void document.exitFullscreen().catch(()=>{})
+    else if(!immersive && document.fullscreenEnabled)
+      void document.documentElement.requestFullscreen().catch(()=>{ /* CSS fallback */ })
+  }
   const canvas = useRef<HTMLCanvasElement>(null),
     arena = useRef<HTMLDivElement>(null),
     tennisCalls = useRef<(HTMLDivElement | null)[]>([]),
@@ -350,7 +372,7 @@ export function Match({
     return false;
   };
   return (
-    <main className="game-shell">
+    <main className="game-shell" data-immersive={immersive} data-touch={showTouch}>
       <div className="game-header">
         <button
           className="btn quiet"
@@ -361,6 +383,10 @@ export function Match({
         </button>
         <h1>{tr(lang, sport.name)}</h1>
         <div className="game-tools">
+          {immersive && local>=0 && !frame?.finished && <button className="btn quiet" aria-pressed={showTouch} onClick={()=>setShowTouch(!showTouch)}>{t("Controles","Controls")}</button>}
+          <button className="icon-btn" onClick={toggleScreen} aria-label={immersive?t("Salir de pantalla completa","Exit fullscreen"):t("Pantalla completa","Fullscreen")}>
+            {immersive?<Minimize size={18}/>:<Maximize size={18}/>}
+          </button>
           <button
             className="icon-btn"
             aria-label={t("Diagnóstico", "Diagnostics")}

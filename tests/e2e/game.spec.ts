@@ -8,7 +8,7 @@ test("responsive catalog, controls, real bowling physics and pause", async ({
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./");
-  await expect(page.getByRole("heading", { name: /EL JUEGO/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Elige tu deporte/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     390,
   );
@@ -58,3 +58,20 @@ test("language and offline cold-load of a sport", async ({ page }) => {
     await origin.close();
   }
 });
+
+test('catalog availability and immersive fallback',async({page})=>{
+  await page.goto('./')
+  await expect(page.locator('.sport-card:enabled h3')).toHaveText(['Tenis','Bolos','Béisbol','Voleibol'])
+  await expect(page.locator('.sport-card:disabled .coming')).toHaveCount(4)
+  await expect(page.getByRole('button',{name:'Vincular mando'})).toHaveCount(0)
+  await expect(page.locator('.device-choice button')).toHaveCount(2)
+  await page.getByRole('button',{name:'Tenis',exact:true}).click()
+  await page.getByRole('button',{name:'Comenzar partida'}).click()
+  for (const fallback of [false,true]){
+    if(fallback) await page.evaluate(()=>Object.defineProperty(document,'fullscreenEnabled',{value:false}))
+    await page.getByRole('button',{name:'Pantalla completa',exact:true}).click()
+    await expect.poll(()=>page.getByTestId('match-arena').boundingBox()).toEqual({x:0,y:0,...page.viewportSize()})
+    await page.getByRole('button',{name:'Salir de pantalla completa'}).click()
+    await expect(page.locator('.game-shell')).toHaveAttribute('data-immersive','false')
+  }
+})
