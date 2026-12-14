@@ -12,7 +12,7 @@ import type { GameFrame, SportId } from "../core/types";
 import { Athlete, sportsProp } from "./actors";
 import { arenas, beachNetLines, buildArena } from "./arenas";
 import { FlatView } from "./flat";
-import { cameraShot } from "./camera";
+import { baseballShowsCatcher, cameraShot } from "./camera";
 import { contactColors, drawContactOverlay, type ContactLayer } from "./tennisContactOverlay";
 import { TennisShadows, netEnd, tennisCallPosition, tennisNetOffset, tennisNetShadow, tennisSun, nextTennisSun } from "./tennisAppearance";
 import { tennisMaterial } from "./tennisMaterials";
@@ -211,7 +211,7 @@ export class Renderer {
           const texture = new THREE.CanvasTexture(panel);
           texture.colorSpace = THREE.SRGBColorSpace;
           const material = new THREE.MeshBasicMaterial({ map: texture });
-          const mesh = new THREE.Mesh(new THREE.PlaneGeometry(6.32, 1.66), material);
+          const mesh = new THREE.Mesh(new THREE.PlaneGeometry(baseballBoard.width, baseballBoard.height), material);
           mesh.position.set(baseballBoard.x,baseballBoard.y,baseballBoard.z);
           this.baseballScoreboard = { ctx, texture, material, last: "" };
           this.scene.add(mesh);
@@ -336,6 +336,7 @@ export class Renderer {
     }
     for (const object of this.objects.values()) object.visible = false;
     for (const entity of frame.entities) {
+      if (this.sport === "baseball" && entity.id === "catcher" && !baseballShowsCatcher(frame)) continue;
       const objectId=this.sport==="bowling" && entity.kind==="ball" ? "bowling-ball-"+entity.color : entity.id;
       let object = this.objects.get(objectId);
       if (object instanceof Athlete && !object.matches(entity)) {
@@ -378,6 +379,7 @@ export class Renderer {
     this.beachDust?.update(frame.entities,dt);
     if (shadows) {
       for (const e of frame.entities) {
+        if (this.sport === "baseball" && e.id === "catcher" && !baseballShowsCatcher(frame)) continue;
         if (e.kind === "ball") {
           if(this.sport==='bowling'&&e.y<.0) continue;
           const height = Math.min(7,e.y);
@@ -480,7 +482,7 @@ export class Renderer {
       const {camera,target} = rig;
       const aspect = pane.width/pane.height;
       const shot = cameraShot(this.sport,frame,aspect,arenas[this.sport].depth,index === 0 ? this.focus : this.secondary,this.time);
-      const easing = rig.ready && !bowlingCut ? 1-Math.exp(-(isPoseSport(this.sport) ? 4.7 : 7)*dt) : 1;
+      const easing = rig.ready && !bowlingCut ? 1-Math.exp(-(isPoseSport(this.sport) || this.sport === "baseball" ? 4.7 : 7)*dt) : 1;
       rig.ready = true;
       camera.position.lerp(this.cameraVector.set(...shot.eye),easing);
       target.lerp(this.cameraVector.set(...shot.target),easing);

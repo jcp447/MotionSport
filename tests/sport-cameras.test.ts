@@ -1,3 +1,5 @@
+import { baseballBat } from '../src/core/baseballBat'
+import { baseballMoundZ, baseballPitchDistance, baseballPitchScale, baseballPlateZ } from '../src/core/baseballField'
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import type { GameConfig, GameEngine, SportId } from '../src/core/types'
@@ -5,7 +7,7 @@ import type { MotionPose } from '../src/motion/types'
 import { createGame as golf } from '../src/games/golf'
 import { createGame as baseball } from '../src/games/baseball'
 import { createGame as boxing } from '../src/games/boxing'
-import { cameraShot } from '../src/render/camera'
+import { baseballShowsCatcher, cameraShot } from '../src/render/camera'
 import { arenas } from '../src/render/arenas'
 
 const config: GameConfig = {
@@ -40,13 +42,34 @@ describe('sport mechanics and camera phases', () => {
       cam.lookAt(new Vector3(...shot.target))
       cam.updateMatrixWorld()
       const hitter=frame.entities.find(e=>e.id==='batter')!
-      const catcher=frame.entities.find(e=>e.id==='catcher')!
-      expect(Math.abs(new Vector3(catcher.x,1.5,catcher.z).project(cam).x)).toBeGreaterThan(1.3)
-      for (const point of [new Vector3(hitter.x,2.13,hitter.z),new Vector3(0,.01,6),new Vector3(0,1.65,-2.5)]) {
+      expect(baseballShowsCatcher(frame)).toBe(false)
+      const batPose = hitter.baseballBat!
+      const tip = new Vector3(0,0,baseballBat.tip-baseballBat.lowerHand)
+        .applyQuaternion(new Quaternion().copy(batPose.rotation)).add(batPose.position)
+      const points = [new Vector3(hitter.x,2.13,hitter.z), new Vector3(0,.01,baseballPlateZ),
+        new Vector3(0,1.65,baseballMoundZ), new Vector3(hitter.x-tip.x,tip.y,hitter.z-tip.z)]
+      for (const point of points) {
         point.project(cam)
         expect(Math.abs(point.x)).toBeLessThan(1)
         expect(Math.abs(point.y)).toBeLessThan(1)
       }
+    }
+  })
+  it.each([.80, 1.90])('keeps the live ball framed across the expanded outfield at aspect %s', aspect => {
+    const game = baseball({...config,sport:'baseball'})
+    const frame = game.frame()
+    const camera = new PerspectiveCamera(45,aspect,.1,180)
+    for (const [x,y,z] of [[0,2,2], [-13,4,-21], [20,1,-29], [0,5,-36]]) {
+      const shot = cameraShot('baseball',{...frame, view:'field', entities:[{id:'ball',kind:'ball',x,y,z}]},
+        aspect,arenas.baseball.depth)
+      camera.fov = shot.fov
+      camera.position.set(...shot.eye)
+      camera.lookAt(new Vector3(...shot.target))
+      camera.updateProjectionMatrix()
+      camera.updateMatrixWorld()
+      const ball = new Vector3(x,y,z).project(camera)
+      expect(Math.abs(ball.x)).toBeLessThan(.95)
+      expect(Math.abs(ball.y)).toBeLessThan(.95)
     }
   })
   it('switches golf between address, ball flight and the putting view', () => {
@@ -80,7 +103,7 @@ describe('sport mechanics and camera phases', () => {
     for (let frame = 0; frame < 180 && !contacted; frame++) {
       const state = game.frame()
       const pitchBall = ball(game)
-      const progress = (pitchBall.z + 2.5) / 8.5
+      const progress = 1 + (pitchBall.z - baseballPlateZ) / baseballPitchDistance * baseballPitchScale
       const phase = Math.max(0, Math.min(1, (progress - .81) / .15))
       const arc = .9
       const angle = -.45 + arc * phase
@@ -91,7 +114,7 @@ describe('sport mechanics and camera phases', () => {
     }
     expect(contacted).toBe(true)
     expect(game.frame().view).toBe('field')
-    expect(Math.abs(ball(game).z - pre.z)).toBeLessThan(.2)
+    expect(Math.abs(ball(game).z - pre.z)).toBeLessThan(.2 * baseballPitchScale)
     step(game,22)
     expect(ball(game).z).toBeLessThan(pre.z)
     expect(ball(game).y).toBeGreaterThan(pre.y)

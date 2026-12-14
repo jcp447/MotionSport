@@ -1,3 +1,4 @@
+import { baseballBat, baseballBatBarrel, baseballBatHandle } from '../core/baseballBat'
 import { bowlingLane } from "../core/bowling"
 import { beachCourt, volleyballTuning } from '../core/volleyball'
 import * as THREE from 'three'
@@ -200,12 +201,14 @@ export class Athlete extends THREE.Group {
     }
     if (sport === 'baseball' && entity.id === 'batter') {
       const bat = new Shapes(true)
+      const lathe = (path: readonly (readonly [number, number])[]) => new THREE.LatheGeometry(
+        path.map(([radius, length]) => new THREE.Vector2(radius, length - baseballBat.lowerHand)), 28,
+      ).rotateX(Math.PI / 2)
+      bat.finish = 'hard'
+      bat.geometry(lathe(baseballBatHandle), '#57404a')
       bat.finish = 'wood'
-      bat.cylinder([0, .51, 0], .020, .050, .88, '#bd8856', 14)
-      bat.cylinder([0, .20, 0], .023, .025, .24, '#76533d', 12)
-      bat.orb([0, .075, 0], [.042, .052, .042], '#8f6242', 12)
+      bat.geometry(lathe(baseballBatBarrel), '#d5a576')
       const model = bat.mesh(material)
-      model.rotation.x = Math.PI / 2
       this.baseballBat = new THREE.Group()
       this.baseballBat.name = 'tracked-baseball-bat'
       this.baseballBat.add(model)
@@ -308,17 +311,16 @@ export class Athlete extends THREE.Group {
     if (this.sport === 'baseball' && this.volleyballHands.length && e.hands) {
       this.trunk.position.copy(this.tennisPelvis)
       this.trunk.rotation.y *= .45
-      const handYaw = courtYaw - this.rotation.y
+      const gripTurn = new THREE.Quaternion().setFromAxisAngle(up, courtYaw - this.rotation.y)
       for (const [i, hand] of e.hands.entries()) {
-        this.volleyballHands[i].position.copy(hand.wrist).applyAxisAngle(up, handYaw)
-        this.volleyballHands[i].quaternion.copy(hand.rotation).premultiply(new THREE.Quaternion().setFromAxisAngle(up, handYaw))
+        this.volleyballHands[i].position.copy(hand.wrist).applyQuaternion(gripTurn)
+        this.volleyballHands[i].quaternion.copy(hand.rotation).premultiply(gripTurn)
       }
       if (this.baseballBat && e.baseballBat) {
         this.baseballBat.visible = true
-        this.baseballBat.position.set(e.baseballBat.position.x, e.baseballBat.position.y, e.baseballBat.position.z)
-        this.baseballBat.quaternion.set(e.baseballBat.rotation.x, e.baseballBat.rotation.y,
-          e.baseballBat.rotation.z, e.baseballBat.rotation.w)
-        const shaft = direction.set(0,0,1).applyQuaternion(this.baseballBat.quaternion)
+        this.baseballBat.position.copy(e.baseballBat.position).applyQuaternion(gripTurn)
+        this.baseballBat.quaternion.copy(e.baseballBat.rotation).premultiply(gripTurn)
+        const shaft = direction.set(0,0,1).applyQuaternion(e.baseballBat.rotation)
         this.trunk.rotation.y = THREE.MathUtils.clamp(Math.atan2(shaft.x, Math.max(.22, shaft.z)) * .39, -.52, .52)
       }
       this.arms.forEach(arm => { arm.visible = false })

@@ -1,9 +1,9 @@
+import { baseballBaseRoute, baseballCenterFieldDepth, baseballFenceHalfWidth, baseballFenceZ, baseballMoundZ, baseballPitchDistance, baseballPitchScale, baseballPlateZ, isFairBaseballPosition } from '../src/core/baseballField'
 import { Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import type { BaseballFrame, GameConfig, GameEngine } from '../src/core/types'
 import type { MotionPose } from '../src/motion/types'
 import { flatPhone, stringsToPhone } from '../src/motion/grip'
-import { baseballFenceHalfWidth, baseballFenceZ, baseballPlateZ, isFairBaseballPosition } from '../src/core/baseballField'
 import { baseballCatchable, baseballCatchOnSegment, baseballMagnusAcceleration, baseballReachedBase, baseballRunnerPosition, baseballRunnerTagged, baseballTagUpDestination, createGame } from '../src/games/baseball'
 
 const config: GameConfig = {
@@ -60,7 +60,7 @@ function runTimedSwing(variant: number, center = .885, afterContact?: (engine: G
   for (let frame = 0; frame < 180 && !hit; frame++) {
     const state = engine.frame()
     const pitchBall = state.entities.find(entity => entity.id === 'ball')!
-    const progress = (pitchBall.z + 2.5) / 8.5
+    const progress = 1 + (pitchBall.z - baseballPlateZ) / baseballPitchDistance * baseballPitchScale
     const from = swingCenter - .075, to = swingCenter + .075
     const phase = progress <= from ? 0 : progress >= to ? 1 : (progress - from) / (to - from)
     const angle = -arc / 2 + arc * phase
@@ -97,7 +97,7 @@ function runImperfectSwing(variant: number) {
   engine.act(1, { kind: pitchType, power: .55, aim, spin: .2 })
   engine.act(1, { kind: 'pitch', power: .55, aim, spin: .2 })
   const pitchLength = (pitchType === 'fastball' ? .56 : pitchType === 'splitter' ? .82 : .66) - .55 * .12
-  const center = .885 + (variant % 5 - 2) * .004
+  const center = 1 - (1 - .885) / baseballPitchScale + (variant % 5 - 2) * .004
   const duration = .13 + (variant % 3) * .015
   const arc = .88 + (variant % 5) * .04
   const start = pitchLength * center - duration * .5
@@ -170,11 +170,24 @@ describe('continuous baseball bat tracking', () => {
     expect(baseballCatchOnSegment({ x: 1, y: 4, z: -4 }, { x: 3, y: 4, z: -4 }, defender)).toBe(false)
   })
 
+  it('uses the enlarged diamond, mound and outfield for game geometry', () => {
+    const engine = createGame(config)
+    const pitcher = engine.frame().entities.find(entity => entity.id === 'pitcher')!
+    const paths = baseballBaseRoute.slice(1).map(([x, z], i) =>
+      Math.hypot(x - baseballBaseRoute[i][0], z - baseballBaseRoute[i][1]))
+    paths.forEach(path => expect(path).toBeCloseTo(11.31, 2))
+    expect(baseballPlateZ - pitcher.z).toBeCloseTo(14.45)
+    expect(baseballPlateZ - baseballFenceZ(0)).toBe(baseballCenterFieldDepth)
+    for (const x of [-baseballFenceHalfWidth, baseballFenceHalfWidth])
+      expect(baseballFenceZ(x)).toBeCloseTo(baseballPlateZ - Math.abs(x))
+    engine.dispose?.()
+  })
+
   it('moves runners along the base path and carries home runs through home plate', () => {
     expect(baseballRunnerPosition(0, 4, 0)).toEqual({ x: 0, y: 0, z: 6 })
     const moving = baseballRunnerPosition(1, 2, .5)
-    expect(moving.x).toBeLessThan(4)
-    expect(moving.z).toBeLessThan(2)
+    expect(moving.x).toBeLessThan(baseballBaseRoute[1][0])
+    expect(moving.z).toBeLessThan(baseballBaseRoute[1][1])
     expect(baseballRunnerPosition(0, 4, 5)).toEqual({ x: 0, y: 0, z: 6 })
     expect(baseballReachedBase(0, 1, .9)).toBe(0)
     expect(baseballReachedBase(0, 1, 1.1)).toBe(1)
@@ -454,7 +467,7 @@ describe('continuous baseball bat tracking', () => {
       for (let frame = 0; frame < 120; frame++) {
         engine.step(dt)
         ball = engine.frame().entities.find(entity => entity.id === 'ball')!
-        if ((ball.z + 2.5) / 8.5 >= .88) break
+        if ((ball.z - baseballMoundZ) / baseballPitchDistance >= .88) break
       }
       engine.dispose?.()
       return ball

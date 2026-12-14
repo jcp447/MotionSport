@@ -32,6 +32,8 @@ Las cámaras dinámicas usan WebGL. El modo de reserva Canvas 2D conserva la cá
 
 En la partida grabada, el plano pasa de una vista elevada del diamante a un plano bajo junto al bateador entre 0:48 y 0:55. El entrenamiento muestra el seguimiento del vuelo, la distancia y el aviso de jonrón entre 0:35 y 0:39. La demostración de IGN muestra el encuadre de preparación y el aviso de un swing temprano entre 0:12 y 0:19. MotionSport usa su propio estadio, una cámara de lanzador cuando el bateador es de IA y una transición de la pelota a los corredores después del jonrón.
 
+La escala se estimó comparando los fotogramas de preparación, diamante y vuelo. Se usaron como referencias el montículo separado del bateador, los corredores visibles en una toma elevada, las gradas en niveles y el bate con un pomo marcado y un barril largo. Las dimensiones internas del juego de referencia no se deducen de estas tomas. Las distancias de MotionSport pasaron de 5,66 a 11,31 unidades por base, de 8,5 a 14,45 de home al montículo y de 17 a 43 de home al muro central. El estadio de MotionSport utiliza su propia tribuna, materiales, paleta y marcador.
+
 - [Partida grabada](https://archive.org/details/youtube-Z24f0xj7q7A)
 - [Entrenamiento de jonrones](https://archive.org/details/wii-sports-baseball-10-home-runs-max-platin)
 - [Demostración de IGN](https://archive.org/details/ign-wii-sports-wii-gc-2006-baseball-off-screen-gameplay-hd)

@@ -1,10 +1,12 @@
 import { bowlingLane } from '../core/bowling'
-import { baseballMoundZ, baseballPlateZ } from '../core/baseballField'
+import { baseballCenterFieldDepth, baseballMoundZ, baseballPitchDistance, baseballPlateZ } from '../core/baseballField'
 import type { GameFrame, SportId } from '../core/types'
 
 type Position = [number, number, number]
 interface CameraShot { eye: Position; target: Position; fov: number }
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
+
+export const baseballShowsCatcher = (frame: GameFrame) => frame.view !== 'bat' || frame.finished
 
 /** Positions and lens angles are authored for MotionSport's own stage dimensions. */
 export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, depth: number, focus = 'p0', time=Infinity): CameraShot {
@@ -102,18 +104,26 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
       }
       if (frame.view === 'home-run') {
         const runner = frame.entities.find(entity => entity.id === 'batter')
-        const carry = Math.max(-13, z)
-        return { eye: [3.7 + x * .25, 7.5 + portrait * 2.4, 12 + carry * .30],
-          target: [x * .40, Math.min(3.2, y * .50), .45 * carry + .55 * (runner?.z ?? 6)], fov: 51 + portrait * 11 }
+        const carry = Math.max(baseballPlateZ - baseballCenterFieldDepth - 6, z)
+        return { eye: [7.6 + x * .34, 12.4 + portrait * 5, baseballPlateZ + 13 + carry * .49],
+          target: [x * .60, Math.min(7, y * .65), .66 * carry + .34 * (runner?.z ?? baseballPlateZ)],
+          fov: 47 + portrait * 12 }
       }
-      if (frame.view === 'pitcher') return { eye: [-1.35, 2.30 + portrait * .5, baseballMoundZ - 3.15],
-        target: [0, 1.18, baseballPlateZ - 1.35], fov: 46 + portrait * 14 }
-      if (frame.view === 'field') return { eye: [6.9 + x * .39, 9.4 + portrait * 3, z * .50 + 10.1], target: [x * .74, Math.min(2.8, y * .52), z - .65], fov: 48 + portrait * 9 }
+      if (frame.view === 'pitcher') return { eye: [-1.4, 2.26 + portrait * .62, baseballMoundZ - 3.40],
+        target: [0, 1.13, baseballPlateZ - baseballPitchDistance * .24], fov: 44 + portrait * 14 }
+      if (frame.view === 'field') {
+        const depth = clamp((baseballPlateZ - z) / baseballCenterFieldDepth, 0, 1)
+        const slide = .43 + depth * .49
+        const throwView = frame.baseball?.phase === 'throw'
+        const height = 6.4 + depth * 8 + portrait * 6
+        return { eye: [x * slide + (throwView ? 7.1 : 4.1 + depth * 2.8), height, z * slide + 10.2 - depth * 1.2],
+          target: [x * (.69 + depth * .28), Math.min(5.5, y * .67), z - 2.9 + depth * 1.9], fov: 48 + portrait * 13 }
+      }
       const hitter = frame.entities.find(entity => entity.id === 'batter')
       const side = (hitter?.x ?? -.45) > 0 ? -1 : 1
-      const narrow = clamp((1.7 - aspect) / .95, 0, 1)
-      return { eye: [side * (1.10 - narrow * .29), 1.75 + narrow * .16, baseballPlateZ + 1.72],
-        target: [-side * (.17 + narrow * .17), .35, 2.40 + narrow * .25], fov: 64 + narrow * 9 }
+      const narrow = clamp((1.68 - aspect) / .95, 0, 1)
+      return { eye: [side * (1.07 - narrow * .34), 1.62 + narrow * .23, baseballPlateZ + 3.56 + narrow * .36],
+        target: [-side * .39, .87, baseballPlateZ - baseballPitchDistance * .52], fov: 47 + narrow * 14 }
     }
     case 'boxing': {
       const front = frame.entities.find(e => e.id === 'p0')

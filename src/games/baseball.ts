@@ -8,16 +8,24 @@ import { avatar, clamp, Events, opposite, skill, teams, words, type Side } from 
 import { makeOpponentPicker } from './courtRoster'
 import { sweepContact } from './contactSweep'
 import { bounceBall, gravity, type BallSpec } from './ballPhysics'
-import { baseballBaseRoute as runnerRoute, baseballFenceHalfWidth, baseballFenceHeight, baseballFenceZ, baseballFenceSlope, baseballMoundZ as moundZ,
-  baseballPlateZ as plateZ, isFairBaseballPosition } from '../core/baseballField'
+import { baseballBaseRoute as runnerRoute, baseballFenceHalfWidth, baseballFenceHeight, baseballFenceZ, baseballFenceSlope,
+  baseballMoundZ as moundZ, baseballPlateZ as plateZ, baseballFirstThirdZ, baseballInfieldDirt, baseballRunScale,
+  baseballCarryScale, baseballPitchScale, isFairBaseballPosition } from '../core/baseballField'
+import { baseballBat } from '../core/baseballBat'
 
-const batLength = .94
 const ballRadius = .055
 const ballMass = .145
-const batRadius = .035
 const contactAssist = .18
 const baseballMagnus = .00045
 const baseballDrag = .00052
+const pitchDrag = baseballDrag / baseballPitchScale
+const pitchMagnus = baseballMagnus / baseballPitchScale
+const flightDrag = baseballDrag / baseballCarryScale
+const flightMagnusCoefficient = baseballMagnus / baseballCarryScale
+const runnerSpeed = 5.5 * baseballRunScale
+const fieldThrowSpeed = 18 * baseballRunScale
+const fielderSpeed = 4.1 * baseballRunScale
+const cpuSwingCenter = 1 - (1 - .865) / baseballPitchScale
 const readyBatRotation = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -1.08)
 const groundSpec: BallSpec = { radius: ballRadius, physicalRadius: ballRadius, drag: baseballDrag,
   magnus: baseballMagnus, spinDecay: .32, restitution: .42, friction: .33 }
@@ -30,14 +38,14 @@ const pitchNeutral = {
 const pitchWindupMs = 900
 const fieldingGather = .12
 const defensiveSpots = [
-  { id: 'catcher', x: 0, z: 7.7 },
-  { id: 'first-base', x: 3.2, z: 2 },
-  { id: 'second-base', x: 2.65, z: -1.6 },
-  { id: 'third-base', x: -3.2, z: 2 },
-  { id: 'shortstop', x: -2.55, z: -1.35 },
-  { id: 'left-field', x: -7.3, z: -7.1 },
-  { id: 'center-field', x: 0, z: -9.1 },
-  { id: 'right-field', x: 7.3, z: -7.1 },
+  { id: 'catcher', x: 0, z: plateZ + 1.55 },
+  { id: 'first-base', x: 3.2 * baseballRunScale, z: baseballFirstThirdZ },
+  { id: 'second-base', x: 2.65 * baseballRunScale, z: plateZ - 7.6 * baseballRunScale },
+  { id: 'third-base', x: -3.2 * baseballRunScale, z: baseballFirstThirdZ },
+  { id: 'shortstop', x: -2.55 * baseballRunScale, z: plateZ - 7.35 * baseballRunScale },
+  { id: 'left-field', x: -7.3 * baseballCarryScale, z: plateZ - 13.1 * baseballCarryScale },
+  { id: 'center-field', x: 0, z: plateZ - 15.1 * baseballCarryScale },
+  { id: 'right-field', x: 7.3 * baseballCarryScale, z: plateZ - 13.1 * baseballCarryScale },
 ]
 const pickFielders = makeOpponentPicker()
 type BatFrame = { base: Vector3; sweet: Vector3; tip: Vector3; axis: Vector3; rotation: Quaternion; hands: [ArmPose, ArmPose]; pose: MotionPose }
@@ -104,7 +112,7 @@ export function baseballCatchOnSegment(from: Vec3, to: Vec3, defender: Vec3) {
 }
 
 export function baseballRunnerPosition(start: number, target: number, elapsed: number): Vec3 {
-  let distance = Math.max(0, elapsed) * 5.5
+  let distance = Math.max(0, elapsed) * runnerSpeed
   const first = clamp(Math.floor(start), 0, runnerRoute.length - 1)
   const last = clamp(Math.floor(target), first, runnerRoute.length - 1)
   for (let i = first; i < last; i++) {
@@ -120,7 +128,7 @@ export function baseballRunnerPosition(start: number, target: number, elapsed: n
   return { x, y: 0, z }
 }
 
-export function baseballReachedBase(start: number, target: number, elapsed: number, speed = 5.5) {
+export function baseballReachedBase(start: number, target: number, elapsed: number, speed = runnerSpeed) {
   const first = clamp(Math.floor(start), 0, runnerRoute.length - 1)
   const last = clamp(Math.floor(target), first, runnerRoute.length - 1)
   let distance = Math.max(0, elapsed) * speed
@@ -150,7 +158,7 @@ function trackedBat(pose: MotionPose & { displacement?: Vec3 }): BatFrame {
   if (pose.displacement) reach.addScaledVector(vector(pose.displacement), 1.45)
   reach.clampLength(.20, .66)
   const dominantWrist = dominantShoulder.clone().add(reach)
-  const supportWrist = dominantWrist.clone().addScaledVector(axis, .12)
+  const supportWrist = dominantWrist.clone().addScaledVector(axis, baseballBat.upperHand - baseballBat.lowerHand)
   const makeHand = (handSide: number, wrist: Vector3): ArmPose => {
     const origin = shoulder(handSide)
     const solved = solveArmReach(origin, wrist.clone().sub(origin), handSide, armLinks)
@@ -164,8 +172,8 @@ function trackedBat(pose: MotionPose & { displacement?: Vec3 }): BatFrame {
   const support = makeHand(-side, supportWrist)
   const hands: [ArmPose, ArmPose] = side < 0 ? [support, dominant] : [dominant, support]
   return {
-    base: dominantWrist, sweet: dominantWrist.clone().addScaledVector(axis, batLength * .76),
-    tip: dominantWrist.clone().addScaledVector(axis, batLength), axis, rotation, hands, pose,
+    base: dominantWrist, sweet: dominantWrist.clone().addScaledVector(axis, baseballBat.sweetSpot - baseballBat.lowerHand),
+    tip: dominantWrist.clone().addScaledVector(axis, baseballBat.tip - baseballBat.lowerHand), axis, rotation, hands, pose,
   }
 }
 
@@ -258,7 +266,15 @@ export function createGame(config: GameConfig): GameEngine {
   const flightMagnus = new Vector3()
   const groundPosition = new Vector3()
   const groundBall = { position: groundPosition, velocity: flightVelocity, spin: flightSpin, rotation: ballRotation }
-  const dirtAt = () => Math.hypot(ball.x, ball.z - 1.72) < 5.4
+  const dirtAt = () => {
+    const { z, radiusX, radiusZ, innerX, innerZ } = baseballInfieldDirt
+    const infield = Math.hypot(ball.x / radiusX, (ball.z - z) / radiusZ) < 1
+    const grass = Math.hypot(ball.x / innerX, (ball.z - z) / innerZ) < 1
+    return infield && !grass || Math.hypot(ball.x / 1.35, (ball.z - moundZ) / 1.12) < 1
+      || Math.hypot(ball.x / 2.2, (ball.z - plateZ + .18) / 1.94) < 1
+      || ball.z >= baseballFirstThirdZ && ball.z <= plateZ && Math.abs(Math.abs(ball.x) - (plateZ - ball.z)) < .88
+      || Math.abs(ball.x) <= baseballFenceHalfWidth && ball.z <= baseballFenceZ(ball.x) + 2.1
+  }
   function meetFence(from: Vector3, canClear: boolean) {
     const before = from.z - baseballFenceZ(from.x), after = ball.z - baseballFenceZ(ball.x)
     if (before < 0 || after > 0) return false
@@ -317,16 +333,17 @@ export function createGame(config: GameConfig): GameEngine {
   }
   function pathFor(batPose: BatFrame): BatPath {
     const x = batterX()
-    const toWorld = (point: Vector3) => new Vector3(x - point.x, point.y, 6 - point.z)
+    const toWorld = (point: Vector3) => new Vector3(x - point.x, point.y, plateZ - point.z)
     return {
-      base: toWorld(batPose.base.clone().addScaledVector(batPose.axis, .15)),
-      sweet: toWorld(batPose.base.clone().addScaledVector(batPose.axis, .76)),
-      tip: toWorld(batPose.base.clone().addScaledVector(batPose.axis, .93)),
+      base: toWorld(batPose.base.clone().addScaledVector(batPose.axis, baseballBat.contactStart - baseballBat.lowerHand)),
+      sweet: toWorld(batPose.sweet),
+      tip: toWorld(batPose.tip),
     }
   }
   function assistBatTowardPitch(batPose: BatFrame): BatFrame {
     const angularSpeed = Math.hypot(batPose.pose.omega.x, batPose.pose.omega.y, batPose.pose.omega.z)
-    const progress = time / length
+    // The last metres of the approach share the batter's scale, independent of mound distance.
+    const progress = 1 + (ball.z - plateZ) * baseballPitchScale / (plateZ - moundZ)
     const approach = clamp((progress - .58) / .28)
     const release = clamp((1.12 - progress) / .28)
     const window = approach * release
@@ -336,7 +353,7 @@ export function createGame(config: GameConfig): GameEngine {
     const along = clamp(vector(ball).sub(start).dot(axis) / Math.max(1e-8, axis.lengthSq()))
     const nearest = start.addScaledVector(axis, along)
     const correction = vector(ball).sub(nearest)
-      .clampLength(0, Math.min(.42, (angularSpeed - 1.2) * .065) * window)
+      .clampLength(0, Math.min(.42, (angularSpeed - 1.2) * .100) * window)
     const localShift = new Vector3(-correction.x, correction.y, -correction.z)
     batPose.base.add(localShift)
     batPose.sweet.add(localShift)
@@ -401,7 +418,7 @@ export function createGame(config: GameConfig): GameEngine {
       const [x, z] = runnerRoute[base], [nextX, nextZ] = runnerRoute[base + 1]
       distance += Math.hypot(nextX - x, nextZ - z)
     }
-    return distance / 5.5
+    return distance / runnerSpeed
   }
   function beginHomeRun() {
     result = bases.every(Boolean) ? 'grandSlam' : 'homeRun'
@@ -478,8 +495,8 @@ export function createGame(config: GameConfig): GameEngine {
     pitchProbeSpin.copy(pitchSpin)
     const predictionStep = length / 120
     for (let i = 0; i < 144 && pitchAtPlate.z < plateZ && pitchAtPlate.y >= ballRadius; i++) {
-      pitchProbeAcceleration.crossVectors(pitchProbeSpin, pitchProbeVelocity).multiplyScalar(baseballMagnus)
-      pitchProbeAcceleration.addScaledVector(pitchProbeVelocity, -baseballDrag * pitchProbeVelocity.length())
+      pitchProbeAcceleration.crossVectors(pitchProbeSpin, pitchProbeVelocity).multiplyScalar(pitchMagnus)
+      pitchProbeAcceleration.addScaledVector(pitchProbeVelocity, -pitchDrag * pitchProbeVelocity.length())
       pitchProbeAcceleration.y -= 9.81
       const previousX = pitchAtPlate.x, previousY = pitchAtPlate.y, previousZ = pitchAtPlate.z
       pitchAtPlate.addScaledVector(pitchProbeVelocity, predictionStep).addScaledVector(pitchProbeAcceleration, .5 * predictionStep * predictionStep)
@@ -492,7 +509,7 @@ export function createGame(config: GameConfig): GameEngine {
       pitchProbeSpin.multiplyScalar(Math.exp(-.32 * predictionStep))
     }
     cpuSwing = pitchAtPlate.z === plateZ && inStrikeZone(pitchAtPlate) || Math.random() > (.52 + level * .43)
-    cpuDelay = 0.94 + (Math.random() - 0.5) * (0.4 - level * 0.26)
+    cpuDelay = cpuSwingCenter + .075 + (Math.random() - 0.5) * (0.4 - level * 0.26)
     if (slots[batter].human < 0) {
       cpuArc = .72 + Math.random() * .36
       cpuTilt = clamp((1.23 - pitchAtPlate.y) * .22 + (Math.random() - .5) * .28, -.24, .24)
@@ -506,7 +523,7 @@ export function createGame(config: GameConfig): GameEngine {
     const ballTravel = to.distanceTo(from)
     const batTravel = Math.max(before.base.distanceTo(after.base), before.tip.distanceTo(after.tip))
     const bound = ballTravel + batTravel + 1e-5
-    const radius = ballRadius + batRadius + contactAssist
+    const radius = ballRadius + baseballBat.contactRadius + contactAssist
     const clearance = (fraction: number) => {
       const p = interpolate(from, to, fraction)
       const a = interpolate(before.base, after.base, fraction)
@@ -537,14 +554,16 @@ export function createGame(config: GameConfig): GameEngine {
     const rawSpeed = batVelocity.length()
     const speed = rawSpeed <= 17 ? rawSpeed : 17 + 8 * Math.tanh((rawSpeed - 17) / 8)
     if (speed < 1.15) { lastMiss = 'not-swinging'; return false }
+    // Field expansion increases world travel per pitch, while the near-plate swing retains its original scale.
+    incoming.z /= baseballPitchScale
     const relative = batVelocity.clone().sub(incoming)
     const relativeSpeed = Math.min(30, relative.length())
 
-    const sweetFraction = (.76 - .15) / (.93 - .15)
+    const sweetFraction = (baseballBat.sweetSpot - baseballBat.contactStart) / (baseballBat.tip - baseballBat.contactStart)
     const sweetQuality = clamp(1 - Math.abs(along - sweetFraction) / .64)
     const distanceQuality = clamp(1 - onBat.distanceTo(at) / radius)
     contact = clamp(.58 * sweetQuality + .42 * distanceQuality)
-    const timing = time / length - .97
+    const timing = (time / length - 1) * baseballPitchScale + .03
     const side = currentBat.pose.hand === 'right' ? -1 : 1
     bearing = clamp(side * (batVelocity.x / Math.max(1, speed)) * .72 + timing * 2.7 + currentBat.axis.x * .20 + batterAim * .24, -.98, .98)
     const lift = clamp(batVelocity.y / speed + currentBat.axis.y * .38 + batterLoft * .12, -.38, .92)
@@ -572,10 +591,12 @@ export function createGame(config: GameConfig): GameEngine {
     const horizontalSpeed = Math.min(22, flightRange / Math.max(.18, flightTime))
     flightVelocity.set(Math.sin(bearing) * horizontalSpeed, verticalSpeed, -Math.cos(bearing) * horizontalSpeed)
     flightVelocity.addScaledVector(normalImpulse, .05 / ballMass).addScaledVector(tangentialImpulse, .10 / ballMass)
+    flightVelocity.x *= baseballCarryScale
+    flightVelocity.z *= baseballCarryScale
     Object.assign(ball, at)
     const outgoing = flightVelocity.clone()
     contactInfo = { at: plain(at), speed, quality: contact, launchAngle: Math.atan2(outgoing.y, Math.hypot(outgoing.x, outgoing.z)),
-      bearing, spin: plain(flightSpin), assisted: onBat.distanceTo(at) > ballRadius + batRadius,
+      bearing, spin: plain(flightSpin), assisted: onBat.distanceTo(at) > ballRadius + baseballBat.contactRadius,
       relativeSpeed, normalImpulse: plain(normalImpulse), tangentialImpulse: plain(tangentialImpulse), outgoing: plain(outgoing) }
     const player = slots[batter].human
     if (player >= 0) contactPulses.push({ player, pulse: contact > .88 && speed > 8 ? 28 : speed > 6 ? 24 : speed > 3 ? 19 : speed > 1.5 ? 14 : 10 })
@@ -653,7 +674,7 @@ export function createGame(config: GameConfig): GameEngine {
     if (throwTo.distanceTo(throwFrom) < .64) receivingFielder = defender
     else receivingFielder = defenders.filter(fielder => fielder !== defender).reduce((nearest, fielder) =>
       Math.hypot(fielder.x - throwTo.x, fielder.z - throwTo.z) < Math.hypot(nearest.x - throwTo.x, nearest.z - throwTo.z) ? fielder : nearest)
-    throwDuration = Math.max(.12, throwFrom.distanceTo(throwTo) / 18)
+    throwDuration = Math.max(.12, throwFrom.distanceTo(throwTo) / fieldThrowSpeed)
     time = 0
     phase = 'throw'
   }
@@ -667,7 +688,7 @@ export function createGame(config: GameConfig): GameEngine {
       if (!isForced || startBase >= 4) return []
       const targetBase = startBase + 1
       const [x, z] = runnerRoute[targetBase]
-      const eta = Math.hypot(x - defender.x, z - defender.z) / 18
+      const eta = Math.hypot(x - defender.x, z - defender.z) / fieldThrowSpeed
       const arrival = runnerArrival(startBase, targetBase)
       return runElapsed + fieldingGather + eta < arrival ? [{ runner, targetBase }] : []
     }).sort((a, b) => b.targetBase - a.targetBase)
@@ -689,7 +710,7 @@ export function createGame(config: GameConfig): GameEngine {
         throwTargetBase = advancing.start + 1
         throwFrom.set(defender.x, 1.15, defender.z)
         const currentRunner = baseballRunnerPosition(advancing.start, advancing.target, runElapsed)
-        const eta = fieldingGather + Math.hypot(currentRunner.x - defender.x, currentRunner.z - defender.z) / 18
+        const eta = fieldingGather + Math.hypot(currentRunner.x - defender.x, currentRunner.z - defender.z) / fieldThrowSpeed
         const predictedRunner = baseballRunnerPosition(advancing.start, advancing.target, runElapsed + eta)
         throwTo.set(predictedRunner.x, 1.15, predictedRunner.z)
       } else {
@@ -729,7 +750,7 @@ export function createGame(config: GameConfig): GameEngine {
       const firstArrival = batterRunner ? runnerArrival(batterRunner.start, 1) : 0
       const [firstX, firstZ] = runnerRoute[1]
       const relayFrom = runnerRoute[throwTargetBase]
-      const relayTime = Math.hypot(relayFrom[0] - firstX, relayFrom[1] - firstZ) / 18 + fieldingGather
+      const relayTime = Math.hypot(relayFrom[0] - firstX, relayFrom[1] - firstZ) / fieldThrowSpeed + fieldingGather
       if (batterRunner && batterReached < 1 && runElapsed + relayTime < firstArrival) {
         receiver.action = 'field-throw'
         throwRunner = 'batter-runner'
@@ -795,9 +816,9 @@ export function createGame(config: GameConfig): GameEngine {
     } else if (phase === 'flight') {
       const remaining = (flightVelocity.y + Math.sqrt(flightVelocity.y ** 2 + 2 * gravity * Math.max(0, ball.y - ballRadius))) / gravity
       landing.set(
-        clamp(ball.x + flightVelocity.x * remaining + .5 * flightAcceleration.x * remaining ** 2, -11, 11),
+        clamp(ball.x + flightVelocity.x * remaining + .5 * flightAcceleration.x * remaining ** 2, -baseballFenceHalfWidth, baseballFenceHalfWidth),
         0,
-        clamp(ball.z + flightVelocity.z * remaining + .5 * flightAcceleration.z * remaining ** 2, -15, 8),
+        clamp(ball.z + flightVelocity.z * remaining + .5 * flightAcceleration.z * remaining ** 2, baseballFenceZ(0) - 4, plateZ + 2),
       )
       target = defenders.reduce((nearest, defender) =>
         Math.hypot(defender.x - landing.x, defender.z - landing.z) <
@@ -828,7 +849,7 @@ export function createGame(config: GameConfig): GameEngine {
       const targetZ = committed ? defender.z + reach.dz : defender === target ? landing.z : defender.homeZ
       const dx = targetX - defender.x, dz = targetZ - defender.z
       const distance = Math.hypot(dx, dz)
-      const speed = committed ? 4.1 * Math.exp(-Math.max(0, reach.age - .17) * 9) : 4.1
+      const speed = committed ? fielderSpeed * Math.exp(-Math.max(0, reach.age - .17) * 9) : fielderSpeed
       const travel = Math.min(distance, speed * dt)
       if (distance > 1e-5) {
         defender.x += dx / distance * travel
@@ -859,7 +880,7 @@ export function createGame(config: GameConfig): GameEngine {
     batterCelebration = Math.max(0, batterCelebration - dt)
     pitchPose = Math.max(0, pitchPose - dt)
     if (phase === 'dead') {
-      if (time > 1.0) { phase = 'ready'; time = 0; trackHit = false; pitchType = undefined; contactInfo = undefined; Object.assign(ball, { x: 0, y: 1.36, z: -2.5 }) }
+      if (time > 1.0) { phase = 'ready'; time = 0; trackHit = false; pitchType = undefined; contactInfo = undefined; Object.assign(ball, { x: 0, y: 1.36, z: moundZ }) }
     } else if (phase === 'ready') {
       if (slots[opposite(batter)].human < 0 && time >= 1.0) {
         const kinds = ['fastball', 'fastball', 'curve', 'screwball', 'splitter']
@@ -877,8 +898,8 @@ export function createGame(config: GameConfig): GameEngine {
     } else if (phase === 'pitch') {
       pitchBallBefore.set(ball.x, ball.y, ball.z)
       const t = time / length
-      pitchAcceleration.crossVectors(pitchSpin, pitchVelocity).multiplyScalar(baseballMagnus)
-      pitchAcceleration.addScaledVector(pitchVelocity, -baseballDrag * pitchVelocity.length())
+      pitchAcceleration.crossVectors(pitchSpin, pitchVelocity).multiplyScalar(pitchMagnus)
+      pitchAcceleration.addScaledVector(pitchVelocity, -pitchDrag * pitchVelocity.length())
       pitchAcceleration.y -= 9.81
       ball.x += pitchVelocity.x * dt + .5 * pitchAcceleration.x * dt * dt
       ball.y += pitchVelocity.y * dt + .5 * pitchAcceleration.y * dt * dt
@@ -895,7 +916,7 @@ export function createGame(config: GameConfig): GameEngine {
         return
       }
       if (t > 1.05 && ball.z >= plateZ || ball.y <= ballRadius || t > 1.25) {
-        emitSound(ball.y <= ballRadius ? 'dirt' : 'glove', pitchVelocity.length() / 18)
+        emitSound(ball.y <= ballRadius ? 'dirt' : 'glove', pitchVelocity.length() / (18 * baseballPitchScale))
         if (calledStrike) strike()
         else {
           balls++; result = 'ball'; events.emit('miss'); message = words('Bola', 'Ball')
@@ -905,8 +926,8 @@ export function createGame(config: GameConfig): GameEngine {
       }
     } else if (phase === 'flight' || phase === 'home-run') {
       flightBallBefore.set(ball.x, ball.y, ball.z)
-      flightMagnus.crossVectors(flightSpin, flightVelocity).multiplyScalar(baseballMagnus)
-      flightAcceleration.copy(flightMagnus).addScaledVector(flightVelocity, -baseballDrag * flightVelocity.length())
+      flightMagnus.crossVectors(flightSpin, flightVelocity).multiplyScalar(flightMagnusCoefficient)
+      flightAcceleration.copy(flightMagnus).addScaledVector(flightVelocity, -flightDrag * flightVelocity.length())
       flightAcceleration.y -= 9.81
       ball.x += flightVelocity.x * dt + .5 * flightAcceleration.x * dt * dt
       ball.y += flightVelocity.y * dt + .5 * flightAcceleration.y * dt * dt
@@ -927,8 +948,8 @@ export function createGame(config: GameConfig): GameEngine {
       if (meetFence(flightBallBefore, canCatchFly) || canCatchFly && catchInFlight()) return
       if (ball.y <= ballRadius && flightVelocity.y < 0 || time > flightTime * 1.6) {
         ball.y = Math.max(ball.y, ballRadius)
-        fairGrounder ||= ball.z <= 2 && isFairBaseballPosition(ball.x, ball.z)
-        if (ball.z <= 2 && !fairGrounder) { strike(true); return }
+        fairGrounder ||= ball.z <= baseballFirstThirdZ && isFairBaseballPosition(ball.x, ball.z)
+        if (ball.z <= baseballFirstThirdZ && !fairGrounder) { strike(true); return }
         bounceOffGround()
         phase = 'field'
         time = 0
@@ -947,7 +968,7 @@ export function createGame(config: GameConfig): GameEngine {
       flightVelocity.z *= friction
       if (meetFence(flightBallBefore, false)) return
       const fairNow = isFairBaseballPosition(ball.x, ball.z)
-      if (!fairGrounder && ball.z <= 2) {
+      if (!fairGrounder && ball.z <= baseballFirstThirdZ) {
         if (!fairNow) { strike(true); return }
         fairGrounder = true
       }
@@ -994,7 +1015,7 @@ export function createGame(config: GameConfig): GameEngine {
       ? runningRunners.find(runner => runner.id === 'batter-runner') : undefined
     const batterPosition = batterRun ? baseballRunnerPosition(batterRun.start, batterRun.target, runElapsed) : undefined
     const outcome = (side: Side) => side === (runs[0] > runs[1] ? 0 : 1) ? 'baseball-celebrate' : 'baseball-defeat'
-    const batterEntity = avatar('batter', slots[batter], batterPosition?.x ?? batterX(), batterPosition?.z ?? 6,
+    const batterEntity = avatar('batter', slots[batter], batterPosition?.x ?? batterX(), batterPosition?.z ?? plateZ,
       finished ? outcome(batter)
         : batterRun ? 'field-run' : batterCelebration > 0 ? 'baseball-celebrate' : batterPose > 0 ? 'swing' : 'stance')
     if (!batterRun) {
@@ -1062,15 +1083,17 @@ export function createGame(config: GameConfig): GameEngine {
         ? pitchVelocity.clone()
         : flightVelocity.clone()
       const activeSpin = phase === 'pitch' ? pitchSpin : flightSpin
-      const magnus = new Vector3().crossVectors(activeSpin, velocity).multiplyScalar(baseballMagnus)
+      const magnusCoefficient = phase === 'pitch' ? pitchMagnus : flightMagnusCoefficient
+      const dragCoefficient = phase === 'pitch' ? pitchDrag : flightDrag
+      const magnus = new Vector3().crossVectors(activeSpin, velocity).multiplyScalar(magnusCoefficient)
       const trajectory: Vec3[] = []
       if (phase === 'pitch' || phase === 'flight') {
         const probePosition = new Vector3(ball.x, ball.y, ball.z)
         const probeVelocity = velocity.clone()
         const probeSpin = activeSpin.clone()
         for (let i = 0; i < 24; i++) {
-          const force = new Vector3().crossVectors(probeSpin, probeVelocity).multiplyScalar(baseballMagnus)
-            .addScaledVector(probeVelocity, -baseballDrag * probeVelocity.length())
+          const force = new Vector3().crossVectors(probeSpin, probeVelocity).multiplyScalar(magnusCoefficient)
+            .addScaledVector(probeVelocity, -dragCoefficient * probeVelocity.length())
           force.y -= 9.81
           probePosition.addScaledVector(probeVelocity, .045).addScaledVector(force, .045 * .045 * .5)
           probeVelocity.addScaledVector(force, .045)

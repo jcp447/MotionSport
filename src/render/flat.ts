@@ -1,5 +1,6 @@
+import { baseballBat, baseballBatHandle, baseballBatBarrel } from '../core/baseballBat'
 import { bowlingLane,bowlingPinBands,bowlingPinProfile } from '../core/bowling'
-import { baseballBaseRoute, baseballFenceHalfWidth, baseballFenceHeight, baseballFenceZ, baseballMoundZ, baseballPlateZ } from '../core/baseballField'
+import { baseballBaseRoute, baseballBoard, baseballInfieldDirt, baseballFenceHalfWidth, baseballFenceHeight, baseballFenceZ, baseballMoundZ, baseballPlateZ } from '../core/baseballField'
 import { bowlingFingerHoles } from './bowlingEquipment'
 import { bowlingDashes } from './bowlingLaneView'
 import { beachCourt,beachStands,isPoseSport,volleyballTuning } from '../core/volleyball'
@@ -9,7 +10,7 @@ import { beachNetLines } from './arenas'
 import type { Entity, GameFrame, SportId } from '../core/types'
 import { arenas } from './arenas'
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three'
-import { cameraShot } from './camera'
+import { baseballShowsCatcher, cameraShot } from './camera'
 import { stadiumRing } from '../games/tennisCourt'
 import { netEnd, netTop, tennisHandleTail, tennisSeatPitch, projectTennisShadow, tennisBallRadius, tennisColors, tennisBallPanel, tennisFrame, tennisNetShadow, tennisNetOffset, tennisCallPosition, tennisSun, type SunDirection } from './tennisAppearance'
 import type { TennisNetRipple } from '../core/tennisEvents'
@@ -143,29 +144,63 @@ export class FlatView {
       for (let i=0;i<5;i++) this.quad(-4.5,-13+i*5,4.5,-10.7+i*5,i%2 ? '#80b56c' : '#89bc75')
       this.quad(2,-2,5,2,'#e6cb99')
     } else if (this.sport === 'baseball') {
-      const corners = baseballBaseRoute.slice(0,4)
-      const dirt = Array.from({length:36}, (_,i): V => {
-        const angle = i * Math.PI / 18
-        return [5.32 * Math.cos(angle), .002, 1.65 + 5.15 * Math.sin(angle)]
-      }).filter(([x,y,z]) => this.cameraDepth(x,y,z) > .3)
-      if (dirt.length > 2) this.polygon(dirt,'#c99570')
-      const mound = this.project(0,.01,baseballMoundZ)
-      this.oval(mound.x,mound.y,mound.scale*.86,mound.scale*.32,'#bc895e')
-      for (const sign of [-1,1]) {
-        const x = sign * baseballFenceHalfWidth, z = baseballFenceZ(x)
-        if (this.cameraDepth(x,0,z) > .3) {
-          this.line([0,.01,baseballPlateZ],[x,.01,z],white,2)
-          this.line([x,0,z],[x,4.24,z],'#f4d786',3)
+      const { z: center, radiusX, radiusZ, innerX, innerZ } = baseballInfieldDirt
+      const oval = (centerZ: number, rx: number, rz: number, color: string) => {
+        const points = Array.from({length:44}, (_,i): V => {
+          const angle = i * Math.PI / 22
+          return [rx * Math.cos(angle), .005, centerZ + rz * Math.sin(angle)]
+        }).filter(([x,y,z]) => this.cameraDepth(x,y,z) > .3)
+        if (points.length > 2) this.polygon(points,color)
+      }
+      for (let r = 0; r < 8; r++) {
+        for (let col = 0; col < 14; col++) {
+          const x = (col - 7) * 5, z = 5 - r * 5
+          if ((r + col) % 2 && this.cameraDepth(x, 0, z) > .4 && this.cameraDepth(x + 5, 0, z) > .4)
+            this.quad(x,z-5,x+5,z,'#79ab6c')
         }
       }
-      for (let x = -baseballFenceHalfWidth; x < baseballFenceHalfWidth; x += 1.5) {
-        const next=x+1.5, z=baseballFenceZ(x), end=baseballFenceZ(next), top=baseballFenceHeight
-        if (Math.min(this.cameraDepth(x,0,z),this.cameraDepth(next,0,end)) <= .3) continue
-        this.polygon([[x,0,z],[next,0,end],[next,top,end],[x,top,z]],'#426953')
-        this.line([x,top,z],[next,top,end],'#e9dfad',2)
+      oval(center,radiusX,radiusZ,'#cb966a')
+      oval(center,innerX,innerZ,'#81ad70')
+      oval(baseballMoundZ,1.35,1.12,'#bc895e')
+      oval(baseballPlateZ-.18,2.2,1.94,'#cb966a')
+      for (const sign of [-1,1]) {
+        const x = sign * baseballFenceHalfWidth, z = baseballFenceZ(x)
+        if (this.cameraDepth(x,0,z) > .3 && this.cameraDepth(0,0,baseballPlateZ) > .3)
+          this.line([0,.01,baseballPlateZ],[x,.01,z],white,2)
+        const bx = sign * .69
+        if (this.cameraDepth(bx,0,baseballPlateZ+.65) > .3) {
+          for (const edge of [-1,1]) {
+            this.line([bx+edge*.36,.02,5.38],[bx+edge*.36,.02,6.65],white,2)
+            this.line([bx-.36,.02,6.015+edge*.635],[bx+.36,.02,6.015+edge*.635],white,2)
+          }
+        }
       }
-      for (const [x,z] of corners) {
-        this.polygon([[x-.19,.015,z],[x,.015,z+.19],[x+.19,.015,z],[x,.015,z-.19]],white)
+      for (let i = 0; i < 24; i++) {
+        const x = baseballFenceHalfWidth * (i / 12 - 1), next = baseballFenceHalfWidth * ((i + 1) / 12 - 1)
+        const z = baseballFenceZ(x), end=baseballFenceZ(next), top=baseballFenceHeight
+        if (Math.min(this.cameraDepth(x,0,z),this.cameraDepth(next,0,end)) <= .3) continue
+        for (const [front, base] of [[11,6.1], [4.1,2.0]]) {
+          this.polygon([[x,base,z-front],[next,base,end-front],[next,base+2.6,end-front-4.9],[x,base+2.6,z-front-4.9]],'#5a7880')
+          for(let row=1; row<=5;row++)
+            this.line([x,base+row*.43,z-front-row*.82],[next,base+row*.43,end-front-row*.82], row % 2 ? '#a7bbb0' : '#829b96', 2)
+        }
+        this.polygon([[x,0,z],[next,0,end],[next,top,end],[x,top,z]],'#426953')
+        this.line([x,top,z],[next,top,end],'#c3c981',2)
+      }
+      const boardLeft = -baseballBoard.width * .53, boardRight = baseballBoard.width * .53
+      const boardBottom = baseballBoard.y - baseballBoard.height * .6, boardTop = baseballBoard.y + baseballBoard.height * .6
+      const boardZ = baseballBoard.z
+      if (this.cameraDepth(0,boardBottom,boardZ) > .3) {
+        this.polygon([[boardLeft,boardBottom,boardZ],[boardRight,boardBottom,boardZ],
+          [boardRight,boardTop,boardZ],[boardLeft,boardTop,boardZ]],'#324c55')
+        this.line([boardLeft,boardTop,boardZ],[boardRight,boardTop,boardZ],'#b4cf83',2)
+      }
+      for(const x of [-baseballFenceHalfWidth, baseballFenceHalfWidth]) {
+        const z = baseballFenceZ(x)
+        if(this.cameraDepth(x,0,z) > .3) this.line([x,0,z],[x,6.4,z],'#f4d786',3)
+      }
+      for (const [x,z] of baseballBaseRoute.slice(0,4)) {
+        if(this.cameraDepth(x,0,z) > .3) this.polygon([[x-.21,.015,z],[x,.015,z+.21],[x+.21,.015,z],[x,.015,z-.21]],white)
       }
     } else {
       if (this.sport === 'tennis') this.quad(-w-3.1,-d-3.1,w+3.1,d+3.1,tennisFrame)
@@ -441,8 +476,12 @@ export class FlatView {
               const v = new Vector3(0,0,distance).applyQuaternion(rotation).add(e.baseballBat!.position)
               return [e.x+c*v.x+s*v.z,e.y+v.y,e.z-s*v.x+c*v.z]
             }
-            this.line(at(.04),at(.38),'#76533d',Math.max(1.7,scale*.038))
-            this.line(at(.37),at(.94),'#bd895a',Math.max(2.4,scale*.085))
+            for (const [profile, paint] of [[baseballBatHandle,'#57404a'],[baseballBatBarrel,'#d5a576']] as const) {
+              for (let i=1;i<profile.length;i++) {
+                const [r0,l0] = profile[i-1], [r1,l1] = profile[i]
+                this.line(at(l0-baseballBat.lowerHand),at(l1-baseballBat.lowerHand),paint,Math.max(1.1,scale*(r0+r1)))
+              }
+            }
           }
           for(const {wrist,rotation} of e.hands) {
             const palm=new Vector3(0,.045,0).applyQuaternion(new Quaternion().copy(rotation)).add(wrist)
@@ -607,13 +646,17 @@ export class FlatView {
       cam.getWorldDirection(this.viewForward)
     }
     this.cameraTime = time
-    const horizon = this.tennisCamera ? Math.max(0,this.project(0,0,-140*Math.sign(this.tennisCamera.position.z)).y) : h*.145
+    const baseballHorizon = this.sport === 'baseball' && this.tennisCamera?.position
+    const horizon = baseballHorizon ? Math.max(0,this.project(baseballHorizon.x+140*this.viewForward.x,0,
+      baseballHorizon.z+140*this.viewForward.z).y) : this.tennisCamera
+      ? Math.max(0,this.project(0,0,-140*Math.sign(this.tennisCamera.position.z)).y) : h*.145
     c.fillStyle = arenas[this.sport].sky; c.fillRect(0,0,w,h)
     c.fillStyle = arenas[this.sport].under; c.fillRect(0,horizon,w,h-horizon)
     if (this.tennisCamera && isPoseSport(this.sport)) this.drawTennisTerraces()
     this.court()
     const side = Math.sign(this.tennisCamera?.position.z ?? 1)
-    const ordered = [...frame.entities].sort((a,b) => side*(a.z-b.z))
+    const ordered = [...frame.entities].sort((a,b) => this.sport === 'baseball'
+      ? this.cameraDepth(b.x,b.y,b.z)-this.cameraDepth(a.x,a.y,a.z) : side*(a.z-b.z))
     if (frame.bowling) {
       if(frame.bowling.guide) bowlingDashes(frame.bowling.guide,(a,b)=>this.line(vec(a),vec(b),'#36784c',3))
       for(const entity of ordered) {
@@ -628,6 +671,7 @@ export class FlatView {
       for(let i=1;i<trail.length;i++) this.line(vec(trail[i-1]),vec(trail[i]),'#ffb85f',1.5)
     } else if (this.sport === 'baseball') {
       for (const entity of ordered) {
+        if (entity.id === 'catcher' && !baseballShowsCatcher(frame)) continue
         if (this.cameraDepth(entity.x,entity.y+ (entity.kind==='player'?.9:0),entity.z) <= .34) continue
         if (entity.kind === 'player') this.shadow({x:entity.x,y:.62+entity.y,z:entity.z},.52,.40,.34)
         else if (entity.kind === 'ball') this.shadow(entity,.105,.08,.51)
