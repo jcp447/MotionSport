@@ -528,7 +528,12 @@ export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) 
     }
     geometry.setAttribute('color',new THREE.BufferAttribute(colors,3))
     // The paint is already baked per panel. Use a standard material with the shared match lighting.
-    const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.80}))
+    const mesh=new THREE.Mesh(geometry,new THREE.MeshPhysicalMaterial({
+      vertexColors:true,
+      roughness:.38,
+      clearcoat:.56,
+      clearcoatRoughness:.24,
+    }))
     mesh.name='volleyball-ball'
     return mesh
   }

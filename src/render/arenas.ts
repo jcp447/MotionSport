@@ -110,6 +110,8 @@ function beachNet(s: Shapes) {
     s.finish='fabric'
     s.cylinder([x,.72,0],.164,.185,1.44,'#239e98',12)
     s.finish='hard'
+    s.cylinder([x,1.39,0],.17,.17,.12,'#f0ca69',12)
+    s.cylinder([x,.09,0],.175,.18,.12,'#f0ca69',12)
     s.segment([side*w,h,0],[x,h,0],.019,'#f3edc8',.019,5)
     s.box([side*w,(h+meshBottom)/2,0],[.086,h-meshBottom,.048],'#f1f0d8')
     for(let i=0;i<8;i++) s.cylinder([side*w,h+(i+.5)*antenna/8,0],.017,.017,antenna/8+.003,i%2?'#fff5dc':'#da593d',7)
@@ -123,6 +125,12 @@ function beachSurface(s: Shapes) {
   s.box([0,-.02,0],[2*w,.042,2*d],'#e9c18a')
   s.finish='smooth'
   rectangle(s,w,d,'#258986',.002,.066)
+  for(const side of [-1,1]) {
+    for(let z=-d+.55;z<d;z+=1.55)
+      s.cylinder([side*(w+.18),.045,z],.052,.052,.044,z%2?'#e7c56e':'#55a9a0',8)
+    for(let x=-w+.55;x<w;x+=1.55)
+      s.cylinder([x,.045,side*(d+.18)],.052,.052,.044,x%2?'#e7c56e':'#55a9a0',8)
+  }
 }
 
 const tennisStands=stadiumRing.map((point,index)=>[point,stadiumRing[(index+1)%stadiumRing.length]] as const)
