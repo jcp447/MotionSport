@@ -14,6 +14,7 @@ import { kitColors, readTraits, skinColors, type Appearance } from '../character
 import type { TennisExpression } from '../core/tennisEvents'
 import { tennisBall, tennisColors, tennisBallRadius, tennisHandleTail } from './tennisAppearance'
 import { TENNIS_RACKET } from '../motion/arm'
+import { minifigureHand } from './legoStyle'
 
 const cream = '#fff4d8'
 const dark = '#28433f'
@@ -63,7 +64,7 @@ class TrackedRacket extends THREE.Group {
   constructor(skinColor: string, material: THREE.Material, skinMaterial: THREE.Material) {
     super()
     const hand = new Shapes()
-    hand.orb([0, 0, 0], [.077, .081, .085], skinColor, 14)
+    minifigureHand(hand, skinColor)
     const face = new Shapes(true)
     face.finish = 'hard'
     const grip = -TENNIS_RACKET.gripToCenter
@@ -93,7 +94,12 @@ export class Athlete extends THREE.Group {
   private tracked?: TrackedRacket
   private fallbackRacket?: THREE.Mesh
   private bowlingHand?: THREE.Mesh
-  private matte = new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x15141a})
+  private matte = new THREE.MeshPhongMaterial({
+    vertexColors:true,
+    emissive:0x15141a,
+    specular:0x4c4943,
+    shininess:34,
+  })
   private appearance?: Appearance
   private teamColor?: string
   private identityKey?: string
@@ -131,7 +137,11 @@ export class Athlete extends THREE.Group {
     const build = 1+p.build*.032
     for (const side of [-1, 1]) {
       const arm = new Shapes()
-      arm.orb([side * .19, -.41, .231], [.075, .080, .083], skin, 14)
+      arm.segment([0,-.015,.025],[side*.115,-.26,.14],.069,jersey,.064,10)
+      arm.segment([side*.115,-.26,.14],[side*.19,-.375,.205],.062,skin,.055,10)
+      if (sport === 'boxing' || sport === 'baseball' && side < 0 && entity.id !== 'batter')
+        arm.orb([side * .19, -.41, .231], [.075, .080, .083], skin, 14)
+      else minifigureHand(arm, skin, [side * .19, -.41, .231])
       if (sport === 'baseball' && side < 0 && entity.id !== 'batter') {
         arm.orb([-.20, -.39, .258], [.135,.125,.077],'#804126',14)
         arm.orb([-.20, -.39, .307], [.096,.087,.039],'#512e25',12)
@@ -171,7 +181,7 @@ export class Athlete extends THREE.Group {
       if (sport === 'volleyball' || sport === 'baseball' && (entity.id === 'batter' || entity.id === 'pitcher')) {
         const hand = new Shapes()
         const scale = sport === 'baseball' ? .78 : 1
-        hand.orb([0,.045,0],[.102*scale,.124*scale,.054*scale],skin,14)
+        minifigureHand(hand, skin, [0, .045, 0], [scale, scale, scale])
         const palm = hand.mesh(this.matte)
         palm.name = sport === 'baseball' ? 'baseball-floating-hand' : side<0?'volleyball-left-hand':'volleyball-right-hand'
         palm.scale.setScalar(sport === 'baseball' ? 1 : volleyballTuning.handScale)
@@ -229,7 +239,7 @@ export class Athlete extends THREE.Group {
     if (sport === 'boxing') this.scale.setScalar(1.11)
     if (sport === 'bowling') {
       const palm = new Shapes()
-      palm.orb([0,0,0],[.090,.078,.099],skin,14)
+      minifigureHand(palm, skin)
       this.bowlingHand = palm.mesh(this.matte)
       this.bowlingHand.name='bowling-grip-hand'
       this.add(this.bowlingHand)

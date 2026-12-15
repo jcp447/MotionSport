@@ -3,6 +3,7 @@ import { faceAtlas, expressions } from '../characters/face'
 import { hairColors, kitColors, skinColors, type Traits } from '../characters/profile'
 import type { TennisExpression } from '../core/tennisEvents'
 import { Shapes } from './shapes'
+import { minifigureHeadGeometry, minifigureTorsoGeometry } from './legoStyle'
 
 /** Geometry in actor coordinates. Gameplay bones and contact surfaces live outside this group. */
 export const avatarHeadHeight = 1.65
@@ -22,24 +23,11 @@ function front(p:Traits,x:number,y:number) {
   return deep*Math.sqrt(Math.max(.001,1-(x/Math.max(.001,wide))**2))
 }
 function headGeometry(p:Traits) {
-  const geometry=new THREE.SphereGeometry(1,24,17)
-  const points=geometry.attributes.position
-  const height=headForms[p.head][1]
-  for(let i=0;i<points.count;i++) {
-    const y=points.getY(i)*height, phi=Math.atan2(points.getX(i),points.getZ(i))
-    const [wide,deep]=dimensions(p,y)
-    points.setXYZ(i,Math.sin(phi)*wide,y,Math.cos(phi)*deep)
-  }
-  geometry.computeVertexNormals()
-  return geometry
+  const [width,height,depth]=headForms[p.head]
+  return minifigureHeadGeometry(height,width,depth)
 }
-const xz:readonly [number,number][] = [[0,0],[.88,0],[.985,.022],[1,.074],[1,.92],[.971,.983],[.91,1],[0,1]]
-
 function torsoGeometry(bottom:number,top:number,length:number,depth:number,y:number) {
-  const points=xz.map(([r,t])=>new THREE.Vector2(r*THREE.MathUtils.lerp(bottom,top,t),t*length))
-  const g=new THREE.LatheGeometry(points,20)
-  g.scale(1,1,depth).translate(0,y,0)
-  return g
+  return minifigureTorsoGeometry(bottom,top,length,depth).translate(0,y,0)
 }
 export function characterTorso(p:Traits,jersey:string,material:THREE.Material) {
   const shape=new Shapes()
@@ -50,6 +38,8 @@ export function characterTorso(p:Traits,jersey:string,material:THREE.Material) {
   shape.geometry(torsoGeometry(hip+.045,shoulder,length,.77,y),jersey)
   shape.geometry(torsoGeometry(hip*.96,hip*1.04,.11,.80,.715),kitColors[p.lower])
   shape.cylinder([0,y+length-.006,0],.088,.097,.10,skinColors[p.skin],12)
+  shape.box([0,y+length*.63,.165],[.016,.22,.012],'#fff0c8')
+  shape.orb([-.105,y+length*.73,.166],[.031,.031,.012],'#ffce5c',10)
   if(p.clothes===1||p.clothes===2) {
     const trim=new THREE.Color(jersey).lerp(new THREE.Color(p.clothes===1?'#ebe4d9':'#333740'),.59)
     if(p.clothes===1) shape.cylinder([0,y+length-.012,0],.103,.122,.043,trim.getHex(),13)
