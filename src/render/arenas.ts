@@ -567,6 +567,10 @@ function baseball(s: Shapes, crowd: Shapes) {
   const board = baseballBoard
   s.box([board.x, board.y, board.z - .23], [board.width + .65, board.height + .54, .44], '#324c55')
   s.box([board.x, board.y + board.height / 2 + .20, board.z - .095], [board.width + .32, .14, .21], lime)
+  for(let marker=-2;marker<=2;marker++) {
+    s.orb([board.x+marker*2.9,board.y+board.height/2+.275,board.z-.08],[.074,.042,.08],
+      marker%2?'#7fc8b2':'#f1cb65',8)
+  }
   for (const side of [-1, 1]) {
     const backstop = new Shapes(true)
     backstop.box([0, 1.1, 0], [22, 2.2, .28], '#264c52')
