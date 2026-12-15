@@ -161,6 +161,14 @@ function courtStands(s: Shapes, crowd: Shapes, beach=false) {
     section.box([0,8.35,-7.7],[wide+3.1,4.0,.38],'#3e5b55')
     section.box([0,10.45,-7.38],[wide+3.2,.37,1.14],'#293f3c')
     section.box([0,7.23,-7.47],[wide+2.7,.12,.17],'#c4cfa7')
+    if (!beach) {
+      section.box([0,9.65,-7.45],[wide+2.85,.48,.18],'#254944')
+      const tiles = ['#d8ed78','#df8669','#73b9b1','#e6c46f']
+      for (let x=-wide/2+.7, tile=0; x<wide/2; x+=1.55, tile++) {
+        section.box([x,9.65,-7.337],[1.14,.28,.035],tiles[tile%tiles.length])
+        section.orb([x,9.65,-7.305],[.072,.072,.036],tiles[tile%tiles.length],8)
+      }
+    }
     for (let col=-wide/2+.24; col<wide/2; col+=4.5)
       section.box([col,8.55,-7.48],[.19,3.72,.24],'#6c8275')
     s.append(section,yaw,midX,midZ)
@@ -261,6 +269,14 @@ function court(s: Shapes, sport: 'tennis' | 'badminton' | 'pingpong' | 'volleyba
     if (sport === 'tennis') s.finish = 'hard'
     s.box([0, sport === 'tennis' ? -.087 : -.075, 0], [w * 2 + 2 * margin, .15, d * 2 + 2 * margin], sport === 'tennis' ? tennisFrame : color)
     if (sport === 'tennis') {
+      for (const side of [-1, 1]) {
+        for (let z=-d-margin+.55; z<d+margin; z+=1.18) {
+          s.cylinder([side*(w+margin-.20),.005,z],.053,.053,.024,z%2?'#e4ce81':'#8fc5ae',8)
+        }
+        for (let x=-w-margin+.55; x<w+margin; x+=1.18) {
+          s.cylinder([x,.005,side*(d+margin-.20)],.053,.053,.024,x%2?'#e4ce81':'#8fc5ae',8)
+        }
+      }
       s.finish = 'clay'
       s.box([0,-.015,0],[w*2,.03,d*2],color)
       s.finish = 'smooth'
