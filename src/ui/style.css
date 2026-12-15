@@ -1399,3 +1399,216 @@ html:has(.game-shell[data-immersive=true]),body:has(.game-shell[data-immersive=t
 .game-shell[data-immersive=true] .game-header>:not(.game-tools),.game-shell[data-immersive=true] .game-tools button:has(.lucide-gauge),.game-shell[data-immersive=true][data-touch=false] .touch-panel {display:none}
 .game-shell[data-immersive=true] .game-tools button {background:#102f30cf;color:white;border:0;min-height:40px}
 .game-shell[data-immersive=true] :is(.touch-panel,.match-end) {position:absolute;bottom:72px;left:50%;transform:translateX(-50%);width:min(94%,760px);max-height:65%;overflow:auto;background:white;z-index:5}
+
+:root {
+  --ink: #153b36;
+  --muted: #596c63;
+  --lime: #d9ef78;
+  --line: #d8dfce;
+  --cream: #f7f4e9;
+}
+body {
+  color: var(--ink);
+  background:
+    radial-gradient(ellipse at 12% 18%, #dce8c855, transparent 32rem),
+    radial-gradient(ellipse at 92% 70%, #f5dfbd45, transparent 38rem),
+    var(--cream);
+}
+.site-header {
+  background: #fbfaf3ed;
+  border-bottom: 1px solid #cdd8c7;
+  box-shadow: 0 4px 18px #183a2a0a;
+}
+.brand > span {
+  color: #173c36;
+  background: linear-gradient(145deg, #f3d16a, #d9ef78);
+  border: 1px solid #aebd68;
+  border-radius: 12px;
+  box-shadow: inset 0 2px 3px #fff9, 0 3px 0 #9aa85b;
+}
+.brand strong span { color: #46745c; }
+.nav-shell nav button { color: #536961; }
+.nav-shell nav .nav-active { color: #153b36; }
+.nav-active::after { background: linear-gradient(90deg, #d9ef78, #edc65d); }
+.pair-btn,.dark { background: linear-gradient(145deg, #1d5147, #123b36); }
+.lime { background: linear-gradient(145deg, #e4f795, #d0e968); }
+.outline { border-color: #cbd6c9; background: #fffef9; }
+.icon-btn {
+  border-color: #ced8ca;
+  background: #fffdf6;
+  box-shadow: inset 0 1px 0 #fff;
+}
+.home-shell { padding-top: 30px; }
+.device-choice button {
+  border: 1px solid #adc45a;
+  border-radius: 23px;
+  background:
+    radial-gradient(circle at 18px 15px, #fff8 0 4px, #b9d260 4.5px 6px, transparent 6.5px),
+    linear-gradient(145deg, #e7fa8f, #d2e96c);
+  box-shadow: inset 0 2px 4px #fff9, 0 6px 0 #aaba5f, 0 12px 24px #26452a17;
+}
+.device-choice button + button {
+  border-color: #17473f;
+  background:
+    radial-gradient(circle at 18px 15px, #ffffff30 0 4px, #0d342e 4.5px 6px, transparent 6.5px),
+    linear-gradient(145deg, #20594e, #133c36);
+  box-shadow: inset 0 2px 4px #ffffff18, 0 6px 0 #0b302b, 0 12px 24px #26452a20;
+}
+.device-choice button:hover { filter: brightness(1.035); }
+.device-choice .connection-count {
+  color: #153b36;
+  background: #f5d16b;
+  box-shadow: 0 2px 5px #0e2e2838;
+}
+.section-head h1,.link-strip h2 { color: #173d36; }
+.category-list button {
+  color: #33594c;
+  border-color: #d0daca;
+  background: #fffdf7;
+  box-shadow: inset 0 1px 0 white;
+}
+.category-list button[aria-pressed=true] {
+  color: #fffdf0;
+  border-color: #173e37;
+  background: linear-gradient(145deg, #22594d, #153d37);
+}
+.sport-grid { gap: 18px; }
+.sport-card {
+  position: relative;
+  border: 1px solid #c9d4c6;
+  border-radius: 19px;
+  background: #fffdf7;
+  box-shadow: 0 3px 0 #dce4d4, 0 10px 24px #244b3310;
+}
+.sport-card:hover {
+  box-shadow: 0 5px 0 #c6d5bd, 0 18px 34px #244b3325;
+}
+.card-art { isolation: isolate; }
+.card-art img {
+  filter: saturate(1.14) contrast(1.035);
+  transition: transform .28s ease, filter .28s ease;
+}
+.sport-card:hover .card-art img { transform: scale(1.045); }
+.card-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 17px 15px, #fff9 0 4px, #f2f1d88c 4.5px 6px, transparent 6.5px),
+    radial-gradient(circle at calc(100% - 17px) 15px, #fff9 0 4px, #f2f1d88c 4.5px 6px, transparent 6.5px),
+    linear-gradient(180deg, #f7f4da27, transparent 34%, transparent 76%, #173c3620);
+  box-shadow: inset 0 0 0 4px #fff3, inset 0 -4px 0 #153b3624;
+}
+.sport-tag {
+  z-index: 2;
+  color: #193e37;
+  border: 1px solid #fff9;
+  background: #f8f2d9ed;
+  box-shadow: 0 2px 5px #17372b28;
+}
+.card-arrow {
+  z-index: 2;
+  color: #f8f5e8;
+  background: #1b5148e8;
+  box-shadow: 0 3px 8px #18392c40;
+}
+.card-copy h3 { color: #173c36; }
+.sport-card:disabled {
+  border-color: #d6dacd;
+  background: #eeeee4;
+}
+.sport-card:disabled img { filter: brightness(.63) saturate(.72); }
+.coming {
+  z-index: 2;
+  border: 1px solid #f5d16b;
+  background: #173e37ee;
+  box-shadow: 0 5px 16px #17372b36;
+}
+.link-strip {
+  border-color: #d3ddce;
+  background: linear-gradient(115deg, #edf2e1, #f5edda);
+  box-shadow: inset 0 1px 0 #fff;
+}
+.link-icon,.helpicon {
+  background: linear-gradient(145deg, #f2d36e, #d9ef78);
+  box-shadow: inset 0 2px 3px #fff8, 0 3px 0 #b5c268;
+}
+.footer {
+  border-top-color: #ccd7c6;
+  color: #5b6d62;
+}
+.footer strong { color: #173c36; }
+.ms-modal {
+  border: 1px solid #bfceb9;
+  background: #faf8ee;
+  box-shadow: 0 22px 75px #102e2559, inset 0 1px 0 #fff;
+}
+.ms-modal::backdrop { background: #102a24b8; }
+.dialog-title h2 { color: #163d36; }
+.setup-sport {
+  background: linear-gradient(110deg, #e6edda, #f2e8d2);
+  border: 1px solid #d5decb;
+}
+.picks button {
+  border-color: #d2dbcf;
+  background: #fffdf7;
+}
+.picks button[aria-pressed=true] {
+  color: #193e37;
+  border-color: #aac365;
+  background: #e6f3c5;
+  box-shadow: inset 0 1px 0 #fff;
+}
+.toggle-row input,.touch-ranges input,.baseball-loft input { accent-color: #287061; }
+.arena-wrap {
+  border: 1px solid #b6c8b7;
+  border-radius: 20px;
+  background: #1b3f3c;
+  box-shadow: 0 4px 0 #d8dfce, 0 14px 36px #193b2b25;
+}
+.game-header h1 { color: #173d36; }
+.game-header .icon-btn {
+  color: #17483f;
+  border-color: #bfd0be;
+  box-shadow: inset 0 1px 0 #fff, 0 2px 4px #1e453012;
+}
+.game-scores div,.game-diagnostics,.replay-label {
+  border-color: #e5d47d90;
+  border-radius: 10px;
+  background: #153d37ed;
+  box-shadow: 0 4px 12px #112c2852;
+}
+.game-scores b { color: #f0d477; }
+.touch-panel,.match-end {
+  border-color: #d1d9c9;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #fffef9, #f1f0e5);
+  box-shadow: 0 5px 0 #d9dfcf, 0 10px 24px #244b3310;
+}
+.touch-panel .btn:not(.dark),.match-end .btn:not(.dark) {
+  border-color: #ccd7c8;
+  background: #fffdf6;
+}
+.touch-ranges input,.baseball-loft input,.tennis-audio-controls input { accent-color: #2a7564; }
+.tennis-score-row,.bowl-scoreboard,.baseball-scoreboard {
+  border: 1px solid #e8d37a;
+  background: #153d37f4;
+  box-shadow: 0 7px 20px #102c2852;
+}
+.tennis-score-row { border-radius: 14px; }
+.tennis-points { background: #f2edcf; }
+.tennis-scoreboard small { background: #153d37; }
+.bowl-scoreboard thead { background: #102e2d; }
+.bowl-scoreboard tbody tr[data-active=true] { background: #386451; }
+.device-choice + .sports-section { margin-top: 30px; }
+@media (max-width: 760px) {
+  .sport-grid { gap: 12px; }
+  .sport-card { border-radius: 15px; }
+  .home-shell { padding-top: 18px; }
+  .arena-wrap { border-radius: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-art img { transition: none; }
+}

@@ -55,3 +55,34 @@
 .ms-net-diagnostics { margin-top: 1rem }
 .ms-net-diagnostics p { font-size: .83rem }
 .ms-net-diagnostics ol { max-height: 10rem; overflow: auto; margin: .5rem 0; padding: 0 0 0 1.3rem; font-size: .79rem; font-variant-numeric: tabular-nums }
+
+.ms-net-modal {
+  border-color:#bfceb9;
+  background:linear-gradient(145deg,#fffef8,#f5f2e6);
+  box-shadow:0 24px 80px #10271a58,inset 0 1px 0 #fff;
+}
+.ms-net-bar {
+  border-color:#d1ddc8;
+  background:linear-gradient(110deg,#e5eedc,#f4e9cc);
+}
+.ms-net-bar>span { color:#173e37; }
+.ms-net-body h2 { color:#153b36; }
+.ms-net-modal .ms-main {
+  border-color:#b3c55c;
+  background:linear-gradient(145deg,#e6f594,#d3e96d);
+  box-shadow:inset 0 2px 3px #fff9,0 3px 0 #a9b65b;
+}
+.ms-net-modal .ms-sub {
+  color:#20483f;
+  border-color:#ccd8c6;
+  background:#fffdf6;
+}
+.ms-qr-surface {
+  border:2px solid #d2dfc8;
+  border-radius:19px;
+  box-shadow:0 4px 0 #e1e4d6,0 10px 24px #173b2b12;
+}
+.ms-net-player,.ms-code {
+  border-color:#d1dccb;
+  background:#fffef8;
+}

@@ -34,3 +34,28 @@
   .studio-preview>canvas,.studio-preview-fallback { height:clamp(160px, 31svh, 278px); }
   .studio-camera button,.studio-camera select { min-height:33px; }
 }
+.studio-preview {
+  border-color:#c8d6c3;
+  border-radius:17px;
+  background:linear-gradient(145deg,#e7eedf,#f4e9d1);
+  box-shadow:inset 0 1px 0 #fff,0 4px 0 #dce3d6;
+}
+.studio-preview-fallback { background:linear-gradient(145deg,#dbe8dd,#f0e5cf); }
+.studio-controls button,.studio-camera button,.studio-camera select,
+.studio-fields select,.studio-library select,.studio-fields input:not([type=range]) {
+  border-color:#cbd7c5;
+  border-radius:9px;
+  background:#fffdf6;
+}
+.studio-controls button.dark {
+  color:#fffdf0;
+  border-color:#204b42;
+  background:linear-gradient(145deg,#205449,#153c36);
+}
+.studio-section { border-color:#d0dccb; background:#fffef8; }
+.studio-section summary { color:#21473e; }
+.studio-fields input[type=range] { accent-color:#287061; }
+.studio-colors button[aria-pressed=true] {
+  outline-color:#173e37;
+  box-shadow:0 2px 6px #17372b3d;
+}

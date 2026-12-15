@@ -151,3 +151,62 @@
 .ctrl-playing:has(.ctrl-header [aria-expanded=true]) .ctrl-volleyball-input {min-height:8rem;order:5}
 .ctrl-options {order:6}
 .ctrl-playing .ctrl-header [aria-expanded=true] {background:#dfff57;color:#153a30}
+
+.ctrl-screen {
+  --ctrl-ink:#153b36;
+  --ctrl-bright:#d9ef78;
+  --ctrl-edge:#d4dece;
+  background:
+    radial-gradient(ellipse at 8% 10%,#dce8c866,transparent 23rem),
+    radial-gradient(ellipse at 95% 66%,#f2dfbb55,transparent 28rem),
+    #f7f4e9;
+  color:var(--ctrl-ink);
+}
+.ctrl-header { border-color:#cdd8c7; }
+.ctrl-wordmark { color:#153b36; }
+.ctrl-connect {
+  border:1px solid #416759;
+  background:linear-gradient(145deg,#20594e,#123c36 72%);
+  box-shadow:inset 0 2px 0 #ffffff1a,0 5px 0 #d5dec8,0 12px 24px #173b2b18;
+}
+.ctrl-connect:after {
+  border-color:#8eaa6e66;
+  box-shadow:0 0 0 13px #1c5148,0 0 0 14px #83a76a55,0 0 0 27px #173e38,0 0 0 28px #d9ef7830;
+}
+.ctrl-dark-icon,.ctrl-game-icon {
+  border:1px solid #718a54;
+  background:linear-gradient(145deg,#3b6b56,#24493f);
+  box-shadow:inset 0 2px 3px #fff2;
+}
+.ctrl-controls,.ctrl-panel {
+  border-color:#d1dccb;
+  border-radius:16px;
+  background:linear-gradient(145deg,#fffef9,#f2f1e7);
+  box-shadow:0 3px 0 #dce3d6,0 8px 20px #193b2b0d;
+}
+.ctrl-controls .ctrl-panel { background:#f4f3e8; }
+.ctrl-primary,.ctrl-screen button.ctrl-volleyball-jump {
+  border:1px solid #b1c65c;
+  background:linear-gradient(145deg,#e7f795,#d2e96c);
+  box-shadow:inset 0 2px 3px #fff9,0 3px 0 #a9b95b;
+}
+.ctrl-solid {
+  background:linear-gradient(145deg,#205449,#153c36);
+  box-shadow:inset 0 1px 0 #ffffff1a;
+}
+.ctrl-outline,.ctrl-actions>button,.ctrl-pitch-types button,.ctrl-pitch-targets button {
+  border-color:#cbd7c6;
+  background:#fffdf6;
+}
+.ctrl-actions>button:first-child,.ctrl-pitch button[aria-pressed=true] {
+  border-color:#b1c65c;
+  background:#e2f292;
+  box-shadow:inset 0 1px 0 #fff9;
+}
+.ctrl-range input,.ctrl-check input,.ctrl-calibration progress { accent-color:#287061; }
+.ctrl-bowl-full,.ctrl-compact {
+  background:#123b36;
+}
+.ctrl-bowl-grip {
+  background:linear-gradient(145deg,#e5f495,#d2e96c);
+}
