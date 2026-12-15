@@ -401,6 +401,18 @@ function bowling(s: Shapes) {
       }
     }
   }
+  s.finish='hard'
+  const laneBadges=['#e9bd55','#62b9b1','#e47e68','#a7c975','#7795d1','#e3a459','#72b7a3']
+  for(let lane=-3;lane<=3;lane++) {
+    const x=lane*spacing, paint=laneBadges[lane+3]
+    s.box([x,4.52,pitEnd-.18],[spacing-.12,.55,.12],'#1b3940')
+    s.box([x,4.54,pitEnd-.108],[spacing-.30,.29,.035],paint)
+    for(let stud=-1;stud<=1;stud++) {
+      s.cylinder([x+stud*.31,4.76,pitEnd-.085],.052,.052,.045,
+        stud===0?'#fff0bd':'#35555a',8)
+    }
+  }
+  s.finish='smooth'
   distantPin.dispose()
 }
 
