@@ -1399,3 +1399,4 @@ html:has(.game-shell[data-immersive=true]),body:has(.game-shell[data-immersive=t
 .game-shell[data-immersive=true] .game-header>:not(.game-tools),.game-shell[data-immersive=true] .game-tools button:has(.lucide-gauge),.game-shell[data-immersive=true][data-touch=false] .touch-panel {display:none}
 .game-shell[data-immersive=true] .game-tools button {background:#102f30cf;color:white;border:0;min-height:40px}
 .game-shell[data-immersive=true] :is(.touch-panel,.match-end) {position:absolute;bottom:72px;left:50%;transform:translateX(-50%);width:min(94%,760px);max-height:65%;overflow:auto;background:white;z-index:5}
+.baseball-curtain {position:absolute;inset:0;pointer-events:none;background:#081d1c;z-index:8}

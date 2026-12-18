@@ -192,6 +192,8 @@ export function Match({
       const read = () => engine.frame(diagnostics.current);
       setFrame(read());
       lastBaseballContact = read().baseball?.contact;
+      let endAt=0, previousPlay:GameFrame|undefined
+      const startAt=performance.now()
       function tick(now: number) {
         const wallDt = (now - previous) / 1000;
         const dt = Math.min(0.05, wallDt);
@@ -267,7 +269,22 @@ export function Match({
           replayIndex = 0;
           replayTime = 0;
         }
-        const displayed = replaying.current && history.length ? history[replayIndex] : state;
+        let displayed = replaying.current && history.length ? history[replayIndex] : state;
+        let cover = displayed.baseball?.resetFade ?? 0
+        if (state.baseball && !replaying.current) {
+          cover=Math.max(cover,1-(now-startAt)/350)
+          if (!state.finished) previousPlay=state
+          else {
+            endAt ||= now
+            const elapsed=now-endAt
+            cover=Math.max(0,Math.min(1,(elapsed-750)/300,(1510-elapsed)/350))
+            if(elapsed<1060 && previousPlay) {
+              const owner=state.baseball.possession
+              displayed={...previousPlay,entities:previousPlay.entities.map(e=>
+                e.id==='ball'?state.entities[0]:e.id===owner?{...e,baseballGlove:state.entities[0],action:'field-catch'}:e)}
+            }
+          }
+        }
         renderer.render(displayed, dt, diagnostics.current, split.current);
         const court = arena.current;
         if (court && court.dataset.courtLayout !== renderer.courtLayout)
@@ -277,7 +294,7 @@ export function Match({
         const inPlay = view?.inPlay ?? state.volleyball?.inPlay ?? state.bowling?.inPlay;
         if (bowlingFade.current) bowlingFade.current.style.opacity=String(displayed.bowling?.resetFade??0);
         if (tennisFade.current)
-          tennisFade.current.style.opacity = String(replaying.current ? 0 : state.baseball?.resetFade ?? (view?.resetFade ?? state.volleyball?.fade ?? 0)*.62);
+          tennisFade.current.style.opacity = String(displayed.baseball ? cover : replaying.current ? 0 : (view?.resetFade ?? state.volleyball?.fade ?? 0)*.62);
         tennisCalls.current.forEach((marker, index) => {
           if (!marker) return;
           const pin = call && !replaying.current ? renderer.tennisPoint(call.at,index) : undefined;
@@ -410,7 +427,7 @@ export function Match({
           aria-label={t("Escenario deportivo", "Sports arena")}
         />
         {bowling && <div ref={bowlingFade} className="bowling-reset-fade" aria-hidden="true" data-testid="bowling-reset-fade"/>}
-        {(advanced || config.sport === "baseball") && <div ref={tennisFade} className="tennis-reset-fade" aria-hidden="true"/>}
+        {(advanced || config.sport === "baseball") && <div ref={tennisFade} className={config.sport==="baseball"?"baseball-curtain":"tennis-reset-fade"} aria-hidden="true"/>}
         {frame?.tennis?.presentation && <TennisScoreboard score={frame.tennis.presentation}
           hidden={frame.tennis.presentation.inPlay || replay} lang={lang}
           training={config.mode === "training" ? frame.scores[2]?.value : undefined}/>}

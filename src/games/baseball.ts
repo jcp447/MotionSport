@@ -71,11 +71,13 @@ function pitchGesture(pose: MotionPose, correction: Pick<Action, 'aim' | 'loft' 
   const forward = new Vector3(0, 0, 1).applyQuaternion(rotation.clone().multiply(pitchNeutral[pose.hand]))
   const angular = vector(pose.omega).applyQuaternion(rotation)
   const { x, y, z } = pose.acceleration
-  const strength = clamp((z - 2.2) / 17 + angular.length() / 34)
+  const down=Math.max(0,-y)
+  const strength=clamp((down-.65)/17 + angular.length()/45)
+  const drive=Math.max(1.6,Math.hypot(down,z))
   return {
-    power: .24 + strength * .76,
-    aim: clamp(correction.aim + x / z * .68 + forward.x * .60, -1, 1),
-    loft: clamp((correction.loft ?? 0) + y / z * .60 + forward.y * .64, -1, 1),
+    power: .06 + strength * .94,
+    aim: clamp(correction.aim + x / drive * .68 + forward.x * .60, -1, 1),
+    loft: clamp((correction.loft ?? 0) + forward.y * .64 + clamp(z / drive,-1,1)*.08, -1, 1),
     spin: clamp(correction.spin + angular.z / 13, -1, 1),
   }
 }
@@ -89,6 +91,8 @@ function pitcherHands(pose: MotionPose | undefined, prepared: boolean, follow: n
   const hands = ([-1, 1] as const).map(handSide => {
     const shoulder = new Vector3(handSide * .235, 1.31, .02)
     const reach = handSide === side ? dominantReach : new Vector3(-handSide * .24, .04, .31)
+    // Keep the throwing wrist outside the shoulder/head contour at any tilt.
+    if(handSide===side) reach.x=side*Math.hypot(.145,Math.max(0,side*reach.x))
     const { wrist, elbow } = solveArmReach(shoulder, reach, handSide, armLinks)
     return { hand: handSide < 0 ? 'left' as const : 'right' as const, shoulder: plain(shoulder),
       wrist: plain(wrist), elbow: plain(elbow), center: plain(wrist),
@@ -163,6 +167,47 @@ export function baseballGrip(pose: MotionPose) {
   return { rotation, omega: vector(pose.omega).applyQuaternion(grip.invert()) }
 }
 
+// Resolve knob, handle and barrel together against a vertical body capsule.
+// Preserve the measured quaternion. Alternate shaft separation with the
+// reach spheres for both wrists, including after the contact assist.
+function guardBat(bat:BatFrame) {
+  const {base,axis,hands}=bat
+  const side=bat.pose.hand==='right'?-1:1
+  const span=baseballBat.upperHand-baseballBat.lowerHand
+  const radial=new Vector3()
+  const anchor=new Vector3()
+  for(let i=0;i<8;i++){
+    for(const hand of hands){
+      const primary=hand.hand===bat.pose.hand
+      const sign=primary?side:-side
+      const shoulder=hand.shoulder
+      shoulder.x=sign*.12
+      shoulder.y=clamp(shoulder.y,1.08,1.4)
+      shoulder.z=primary ? .035 : .22
+      anchor.copy(shoulder).addScaledVector(axis,primary?0:-span)
+      base.sub(anchor).clampLength(0,.69).add(anchor)
+    }
+    const t=clamp(-(base.x*axis.x+base.z*axis.z)/Math.max(1e-8,axis.x**2+axis.z**2),
+      -baseballBat.lowerHand,baseballBat.tip-baseballBat.lowerHand)
+    radial.copy(base).addScaledVector(axis,t)
+    radial.y=0
+    const distance=radial.length()
+    if(distance>=.355) break
+    if(distance<.001) radial.set(side*axis.z,0,-side*axis.x)
+    if(radial.lengthSq()<1e-8) radial.set(0,0,1)
+    base.addScaledVector(radial.normalize(),.355-distance)
+  }
+  for(const hand of hands){
+    const target=anchor.copy(base).addScaledVector(axis,hand.hand===bat.pose.hand?0:span)
+    const shoulder=vector(hand.shoulder)
+    const {elbow}=solveArmReach(shoulder,target.clone().sub(shoulder),Math.sign(shoulder.x),armLinks)
+    hand.elbow=plain(elbow)
+    hand.center=hand.wrist=plain(target)
+  }
+  bat.sweet.copy(base).addScaledVector(axis,baseballBat.sweetSpot-baseballBat.lowerHand)
+  bat.tip.copy(base).addScaledVector(axis,baseballBat.tip-baseballBat.lowerHand)
+}
+
 function trackedBat(pose: MotionPose & { displacement?: Vec3 }, phone = false): BatFrame {
   const grip = phone ? baseballGrip(pose) : undefined
   const rotation = grip?.rotation ?? new Quaternion().copy(pose.q).normalize()
@@ -174,7 +219,7 @@ function trackedBat(pose: MotionPose & { displacement?: Vec3 }, phone = false): 
   // High load over the rear shoulder, extension across the plate, opposite shoulder finish.
   const extension = smooth((side * axis.x + .22) / 1.08)
   const reach = phone ? new Vector3(-side * (.20 + .10 * extension - axis.z * .18),
-    .08 - .29 * extension + .14 * axis.y, .16 + .28 * extension + .17 * axis.z)
+    .08 - .29 * extension + .14 * axis.y, .34 + .16 * extension + .10 * axis.z)
     : new Vector3(side * .19, .075, .30).applyQuaternion(rotation)
   if (pose.displacement) reach.addScaledVector(vector(pose.displacement), 1.45)
   reach.clampLength(.20, .66)
@@ -277,6 +322,7 @@ export function createGame(config: GameConfig): GameEngine {
   let batterTechnique: 'swing' | 'bunt' | 'power' = 'swing'
   let batterAim = 0, batterLoft = 0, batterSpin = 0
   const startedDelivery = config.players.map(()=>false)
+  const delivery = config.players.map(()=>({last:-Infinity, impulse:0, locked:false}))
   const windupAt = config.players.map(() => -Infinity)
   let finished = false, winner: number | undefined
   let message = words('Al bate', 'Play ball')
@@ -299,6 +345,35 @@ export function createGame(config: GameConfig): GameEngine {
   const flightBallBefore = new Vector3()
   const throwFrom = new Vector3()
   const throwTo = new Vector3()
+  type Fielder = typeof defenders[number]
+  const backstop = defenders[0]
+  const pocketZ = backstop.z - .47
+  let tipInFlight=false
+  let owner: Fielder | undefined
+  const catchOffset = new Vector3()
+  function secure(player: Fielder) {
+    owner = player
+    catchOffset.set(ball.x-player.x,ball.y,ball.z-player.z)
+    player.action = 'field-catch'
+  }
+  function gloveTarget(player: Fielder): Vec3 | undefined {
+    if (owner===player) return {...ball}
+    if (player===backstop && (phase==='ready'||phase==='pitch')) {
+      const remaining=(pocketZ-ball.z)/Math.max(1,pitchVelocity.z)
+      const reach=phase==='pitch'?smooth((.48-remaining)/.39):0
+      return {
+        x:player.x+reach*clamp(ball.x+pitchVelocity.x*remaining-player.x,-.55,.55),
+        y:1+reach*(clamp(ball.y+pitchVelocity.y*remaining-4.905*remaining**2,.12,2.02)-1),
+        z:pocketZ,
+      }
+    }
+    if (phase!=='flight' && phase!=='field' && !((phase==='throw'||phase==='tag') && player===receivingFielder)) return
+    const distance = Math.hypot(ball.x-player.x,ball.z-player.z)
+    if (distance>3.2 || ball.y>3.6) return
+    const lead = smooth((3.2-distance)/2.55)*smooth((3.6-ball.y)/.75)
+    return {x:player.x+(ball.x-player.x)*lead,y:1.04+(ball.y-1.04)*lead,
+      z:player.z+(ball.z-player.z)*lead}
+  }
   const gatherFrom = new Vector3()
   const flightVelocity = new Vector3()
   const flightSpin = new Vector3()
@@ -405,7 +480,7 @@ export function createGame(config: GameConfig): GameEngine {
     const along = clamp(vector(ball).sub(start).dot(axis) / Math.max(1e-8, axis.lengthSq()))
     const nearest = start.addScaledVector(axis, along)
     const correction = vector(ball).sub(nearest)
-      .clampLength(0, Math.min(.49, (angularSpeed - 1.2) * .115) * window)
+      .clampLength(0, Math.min(.57, (angularSpeed - 1.2) * .14) * window)
     const localShift = new Vector3(-correction.x, correction.y, -correction.z)
     batPose.base.add(localShift)
     batPose.sweet.add(localShift)
@@ -445,6 +520,7 @@ export function createGame(config: GameConfig): GameEngine {
       acceleration: { x: 0, y: 0, z: 0 }, time: nowMs, epoch: 0, hand: batterHand() }, !!display && human >= 0)
     if (pose && phase === 'pitch') currentBat = assistBatTowardPitch(currentBat)
     if (!pose) lastMiss = human >= 0 ? 'stale-pose' : undefined
+    guardBat(currentBat)
     currentPath = pathFor(currentBat)
     contactPath = pose ? currentPath : undefined
   }
@@ -475,6 +551,10 @@ export function createGame(config: GameConfig): GameEngine {
     batterTechnique = 'swing'; batterAim = 0; batterLoft = 0; batterSpin = 0
     message = words('Cambio de lado', 'Side retired')
   }
+  // The rules may already have advanced the inning. Keep the last live
+  // lineup for presentation until the reset is fully covered.
+  let liveScene: Entity[] | undefined
+  let liveView: GameFrame['view']
   function dead() { phase = 'dead'; time = 0 }
   function runnerArrival(start: number, target: number) {
     let distance = 0
@@ -570,6 +650,7 @@ export function createGame(config: GameConfig): GameEngine {
   }
   function pitch(a: Action, pose?: MotionPose) {
     if (phase !== 'ready') return
+    delivery.forEach(g=>{g.impulse=0})
     phase = 'pitch'; time = 0; trackHit = false; events.emit('hit')
     lastMiss = undefined
     defenders.forEach(defender => { defender.action = undefined })
@@ -582,7 +663,7 @@ export function createGame(config: GameConfig): GameEngine {
     releasePose = pose
     calledStrike = false
     specialCall = undefined
-    offered = flyDeclared = looseThird = false
+    offered = flyDeclared = looseThird = tipInFlight = false
     stealing = automaticSteal(bases,balls,strikes,outs)
     length = pitchDuration(pitchType, a.power)
     if (config.mode === 'training') length += .08
@@ -591,7 +672,7 @@ export function createGame(config: GameConfig): GameEngine {
     if (pitchType === 'curve') high -= .12
     if (pitchType === 'splitter') high -= .40
     const wrist = pose ? pitcherHands(pose, false, 0)[pose.hand === 'left' ? 0 : 1].wrist : undefined
-    const origin = wrist ? { x: wrist.x, y: wrist.y, z: moundZ + wrist.z } : { x: 0, y: 1.36, z: moundZ }
+    const origin = wrist ? { x: wrist.x, y: wrist.y, z: moundZ + wrist.z } : { x: 0, y: 1.36, z: moundZ+.38 }
     const pitchVerticalSpeed = (high - origin.y + 4.905 * length * length) / length
     const twist = clamp(a.spin, -1, 1)
     const spinStrength = 180 + twist * 80
@@ -716,13 +797,9 @@ export function createGame(config: GameConfig): GameEngine {
     if (player >= 0) contactPulses.push({ player, pulse: contact > .88 && speed > 8 ? 28 : speed > 6 ? 24 : speed > 3 ? 19 : speed > 1.5 ? 14 : 10 })
     // A very thin graze reaching the catcher directly is live if secured.
     if (along > .96 && speed < 2.8 && !bunt) {
-      // Project a grazing deflection to the catcher's plane. A drop is a foul.
-      const through = (plateZ + 1.55 - at.z) / Math.max(1,pitchVelocity.z)
-      const dx = at.x + (pitchVelocity.x + normal.x * speed) * through
-      const dy = at.y + (pitchVelocity.y + normal.y * speed) * through - .5 * gravity * through**2
-      const secured = Math.abs(dx)<.43 && dy>.22 && dy<1.65
-      if (secured) emitSound('glove',.35)
-      adjudicate('tip',secured)
+      tipInFlight=true
+      Object.assign(ball,plain(at))
+      pitchVelocity.addScaledVector(normal,speed)
       return true
     }
     phase = 'flight'; time = 0; trackHit = true; events.emit('hit')
@@ -748,7 +825,7 @@ export function createGame(config: GameConfig): GameEngine {
     })
     if (!catcher) return false
     emitSound('glove', flightVelocity.length() / 17)
-    catcher.action = 'field-catch'
+    secure(catcher)
     if (flyDeclared && isFairBaseballPosition(to.x,to.z)) specialCall = words('Elevado al cuadro','Infield fly')
     const tagUp = outs < 2 && !flyDeclared && bases.some(Boolean)
     const lastOccupied = bases.lastIndexOf(true) + 1
@@ -799,6 +876,11 @@ export function createGame(config: GameConfig): GameEngine {
     dead()
   }
   function prepareBaseThrow(defender: typeof defenders[number], from: Vec3) {
+    secure(defender)
+    defender.action = 'field-throw'
+    // Transfer to the throwing pocket in front of the chest.
+    const facing = Math.atan2(throwTo.x-defender.x,throwTo.z-defender.z)
+    throwFrom.set(defender.x+.36*Math.sin(facing),1.15,defender.z+.36*Math.cos(facing))
     throwingFielder = defender
     gatherFrom.set(from.x, from.y, from.z)
     if (throwTo.distanceTo(throwFrom) < .64) receivingFielder = defender
@@ -857,7 +939,7 @@ export function createGame(config: GameConfig): GameEngine {
     const receiver = receivingFielder
     const controlled = !!receiver && Math.hypot(receiver.x - throwTo.x, receiver.z - throwTo.z) <= .63
     if (controlled) {
-      receiver.action = 'field-catch'
+      secure(receiver)
       emitSound('glove', .63)
     }
     const runner = runningRunners.find(candidate => candidate.id === throwRunner)
@@ -1095,10 +1177,26 @@ export function createGame(config: GameConfig): GameEngine {
     batterCelebration = Math.max(0, batterCelebration - dt)
     pitchPose = Math.max(0, pitchPose - dt)
     if (phase === 'dead') {
+      // Unsecured throws or wide pitches must not hang in mid-air.
+      if (!owner && ball.y>ballRadius && !trackHit && !contactInfo && ball.z>=plateZ) {
+        ball.y=Math.max(ballRadius,ball.y+pitchVelocity.y*dt-.5*gravity*dt*dt)
+        pitchVelocity.y-=gravity*dt
+        ball.z+=pitchVelocity.z*dt
+        ball.x+=pitchVelocity.x*dt
+      }
+      if(owner) {
+        const retract = smooth(time/.38)
+        const facing = owner.id==='catcher'?Math.PI:Math.atan2(-owner.x,plateZ-owner.z)
+        ball.x=owner.x+catchOffset.x*(1-retract)+.38*Math.sin(facing)*retract
+        ball.z=owner.z+catchOffset.z*(1-retract)+.38*Math.cos(facing)*retract
+        ball.y=catchOffset.y*(1-retract)+(owner.id==='catcher' ? .86 : 1.18)*retract
+      }
       if (time > 1.82) {
         specialCall = undefined
         result = undefined
         phase = 'ready'
+        liveScene = undefined
+        owner = undefined
         returning = true
         time = 0
         trackHit = false
@@ -1153,16 +1251,28 @@ export function createGame(config: GameConfig): GameEngine {
       }
       offered ||= batSpeed > 2.8 && !!contactPath && time / length > .55 &&
         Math.abs(contactPath.tip.x) < 1.15 && Math.hypot(currentBat.pose.omega.x,currentBat.pose.omega.y,currentBat.pose.omega.z)>1.5
-      if (trackedContact(pitchBallBefore, pitchBall, beforePath, contactPath, dt)) {
-        return
+      if (!tipInFlight && trackedContact(pitchBallBefore, pitchBall, beforePath, contactPath, dt)) return
+      // Anticipate the crossing, then sweep to the actual pocket plane.
+      const remaining=(pocketZ-ball.z)/Math.max(1,pitchVelocity.z)
+      const target=clamp(ball.x+pitchVelocity.x*remaining,-.74,.74)
+      backstop.x+=clamp(target-backstop.x,-2.8*dt,2.8*dt)
+      if (ball.z >= pocketZ || ball.y <= ballRadius || t > 1.25) {
+        if (ball.z>=pocketZ) Object.assign(ball,plain(interpolate(pitchBallBefore,pitchBall,
+          clamp((pocketZ-pitchBallBefore.z)/Math.max(1e-6,pitchBall.z-pitchBallBefore.z)))))
+        const glove=gloveTarget(backstop)!
+        const hitBody = !offered && !calledStrike && pitchAtPlate.z >= plateZ &&
+          Math.abs(pitchAtPlate.x - batterX()) <= .17 + ballRadius && pitchAtPlate.y >= .15 && pitchAtPlate.y < 1.73
+        const caught = !hitBody && ball.y>ballRadius && vector(glove).distanceTo(ball)<.105
+        if(caught) {
+          secure(backstop)
+          emitSound('glove',pitchVelocity.length()/(18*baseballPitchScale))
+        } else if(ball.y<=ballRadius) {
+          ball.y=ballRadius
+          emitSound('dirt',.55)
+        }
+        adjudicate(tipInFlight ? 'tip' : offered ? 'swing' : calledStrike ? 'called' : hitBody ? 'hitByPitch' : 'ball',caught || hitBody)
       }
-      if (t > 1.05 && ball.z >= plateZ || ball.y <= ballRadius || t > 1.25) {
-        emitSound(ball.y <= ballRadius ? 'dirt' : 'glove', pitchVelocity.length() / (18 * baseballPitchScale))
-        const hitBody = pitchAtPlate.z >= plateZ && Math.abs(pitchAtPlate.x - batterX()) <= .17 + ballRadius &&
-          pitchAtPlate.y >= .15 && pitchAtPlate.y < 1.73
-        const caught = ball.y > ballRadius && Math.abs(ball.x)<.98 && ball.y<2
-        adjudicate(offered ? 'swing' : calledStrike ? 'called' : hitBody ? 'hitByPitch' : 'ball',caught || hitBody)
-      }
+      return
     } else if (phase === 'flight' || phase === 'home-run') {
       flightBallBefore.set(ball.x, ball.y, ball.z)
       flightMagnus.crossVectors(flightSpin, flightVelocity).multiplyScalar(flightMagnusCoefficient)
@@ -1236,6 +1346,7 @@ export function createGame(config: GameConfig): GameEngine {
         Object.assign(ball, interpolate(flightBallBefore, vector(ball), pickup))
         if (!fairGrounder && !fairNow) { strike(true); return }
         if (flyDeclared) {
+          secure(fielder)
           emitSound('glove',.42)
           newBatter()
           dead()
@@ -1248,10 +1359,12 @@ export function createGame(config: GameConfig): GameEngine {
       if (time < fieldingGather) {
         Object.assign(ball, interpolate(gatherFrom, throwFrom, smooth(time / fieldingGather)))
       } else {
+        owner = undefined
         Object.assign(ball, interpolate(throwFrom, throwTo, progress))
         ball.y += Math.sin(Math.PI * progress) * .36
       }
       if (phase === 'tag') {
+        if(progress>=1 && receivingFielder && baseballRunnerTagged(receivingFielder,throwTo,.5)) secure(receivingFielder)
         const runner = runningRunners[0]
         const pos = baseballRunnerPosition(runner.start,runner.target,leadElapsed)
         if (baseballTagUpDestination(runner.start,leadElapsed) >= runner.target) resolveTagUp()
@@ -1296,6 +1409,10 @@ export function createGame(config: GameConfig): GameEngine {
       batterEntity.x += batterX() * (1 - smooth(time / .24))
     }
     if ((!batterRun || phase === 'flight' && time < .34) && !finished && batterCelebration <= 0) {
+      // Feet face across the plate. Bat and hand coordinates stay in the
+      // calibrated plate frame, independent of the stance and torso turn.
+      batterEntity.yaw = Math.PI + (batterHand()==='right' ? -1 : 1)*1.43
+      batterEntity.crouch = .075
       batterEntity.hands = currentBat.hands
       batterEntity.baseballBat = { position: plain(currentBat.base), rotation: {
         x: currentBat.rotation.x, y: currentBat.rotation.y, z: currentBat.rotation.z, w: currentBat.rotation.w,
@@ -1306,12 +1423,16 @@ export function createGame(config: GameConfig): GameEngine {
       finished ? outcome(pitcher) : pitchPose > 0 ? 'pitch' : prepared ? 'pitch-windup' : '')
     if (pitchingPose && (phase === 'ready' || pitchPose > 0))
       pitcherEntity.hands = pitcherHands(pitchingPose, prepared, phase === 'ready' ? 0 : 1 - pitchPose / .66)
-    if (slots[pitcher].human < 0 && pitchPose > 0) {
+    if (!pitchingPose && pitchPose > 0) {
       const follow = smooth(1 - pitchPose / .66)
       const hands = pitcherHands(undefined, false, follow)
-      const wrist = new Vector3(0, 1.36, 0).lerp(hands[1].wrist, follow)
+      const wrist = new Vector3(0, 1.36, .38).lerp(hands[1].wrist, follow)
       hands[1].wrist = hands[1].center = plain(wrist)
       pitcherEntity.hands = hands
+    }
+    if (!pitchingPose && slots[pitcher].human >= 0 && phase==='ready') {
+      pitcherEntity.hands=pitcherHands(undefined,false,0)
+      pitcherEntity.hands[1].center=pitcherEntity.hands[1].wrist={x:0,y:1.36,z:.38}
     }
     if (slots[pitcher].human < 0 && phase === 'ready') {
       const windup = smooth((time - .42) / .95)
@@ -1319,9 +1440,16 @@ export function createGame(config: GameConfig): GameEngine {
       const hands = pitcherHands(undefined, false, 0)
       const raised = pitcherHands(undefined, true, 0)[1]
       const wrist = vector(hands[1].wrist).lerp(raised.wrist, windup * (1 - release))
-      wrist.lerp(new Vector3(0, 1.36, 0), release)
+      wrist.lerp(new Vector3(0, 1.36, .38), release)
       hands[1].wrist = hands[1].center = plain(wrist)
       pitcherEntity.hands = hands
+      // The shortest chord between windup and release would cut through the face.
+      const radius = Math.hypot(wrist.x,wrist.z)
+      if (radius<.38) {
+        wrist.x*=.38/radius
+        wrist.z*=.38/radius
+        hands[1].wrist = hands[1].center = plain(wrist)
+      }
       if (windup > 0) pitcherEntity.action = 'pitch-windup'
     }
     const fielders = defenders.map((defender, index) => {
@@ -1330,7 +1458,8 @@ export function createGame(config: GameConfig): GameEngine {
       const entity = avatar(defender.id, uniform, defender.x, defender.z,
         defender.action ?? '')
       if (defender.id !== 'catcher') entity.yaw = Math.atan2(-defender.x, plateZ - defender.z)
-      else if (phase === 'ready' || phase === 'pitch') entity.crouch = .32
+      else if (phase === 'ready' || phase === 'pitch' || owner===backstop)
+        entity.crouch = clamp(.36 - ((gloveTarget(backstop)?.y??1)-1)*.38,0,.49)
       if ((phase === 'throw' || phase === 'tag') && defender === throwingFielder)
         entity.yaw = Math.atan2(throwTo.x - defender.x, throwTo.z - defender.z)
       if (reach?.kind === 'leap') {
@@ -1346,9 +1475,10 @@ export function createGame(config: GameConfig): GameEngine {
           lean: 1.26 * extension, lift: .10 * Math.sin(Math.PI * clamp((reach.age - .09) / .21)),
           sliding: reach.age >= .30 && reach.age < .55 }
       }
+      entity.baseballGlove = gloveTarget(defender)
       return entity
     })
-    const held = slots[pitcher].human < 0 && phase === 'ready' && pitcherEntity.hands?.[1].wrist
+    const held = phase === 'ready' && pitcherEntity.hands?.[pitchingPose?.hand==='left'?0:1].wrist
     const entities: Entity[] = [
       { id: 'ball', kind: 'ball', ...(held ? { x: held.x, y: held.y, z: moundZ + held.z } : ball),
         rotation: { x: ballRotation.x, y: ballRotation.y, z: ballRotation.z, w: ballRotation.w } },
@@ -1372,7 +1502,27 @@ export function createGame(config: GameConfig): GameEngine {
           entities.push(avatar('r' + (i + 1), slots[batter],pos.x,pos.z,steal?'field-run':''))
         }
     })
+    const view: GameFrame['view'] = phase === 'home-run' ? 'home-run' : trackHit ? 'field'
+      : slots[pitcher].human >= 0 && slots[batter].human < 0 ? 'pitcher' : 'bat'
+    if (phase!=='dead') {
+      liveScene=entities
+      liveView=view
+    } else if (liveScene && !finished) {
+      // Preserve positions, faces and uniforms, including a runner just retired.
+      // Only the mitt and the ball finish moving during the result.
+      const display = liveScene.slice(1).map(player=>{
+        if(player.id===owner?.id) {
+          const settle=1-smooth(time/.35)
+          return {...player, x:owner.x,z:owner.z, y:player.y*settle,
+            airborne:player.airborne && settle>0, action:'field-catch',baseballGlove:{...ball}}
+        }
+        if(player.id==='batter' && batterCelebration>0) return {...player,action:'baseball-celebrate'}
+        return player
+      })
+      entities.splice(1,entities.length-1,...display)
+    }
     const baseball: BaseballFrame = {
+      possession: owner?.id,
       battingOrder: order[batter]+1, automaticRunner, rbi: rbis[batter][order[batter]],
       call: specialCall,
       trail: trail.slice(), phase, pitchType, contact: contactInfo, result, safeBase, elapsed: time,
@@ -1422,22 +1572,23 @@ export function createGame(config: GameConfig): GameEngine {
       }
     }
     return {
-      entities, view: phase === 'home-run' ? 'home-run' : trackHit ? 'field'
-        : slots[pitcher].human >= 0 && slots[batter].human < 0 ? 'pitcher' : 'bat',
+      entities, view: phase==='dead' && liveScene ? liveView : view,
       scores: slots.map((s, i) => ({ label: s.name, character:s.character, value: '' + runs[i] })),
       status: words('Entrada ' + inning + (batter === 0 ? ' ↑' : ' ↓') + ' · ' + outs + ' out · ' + balls + '–' + strikes,
         'Inning ' + inning + (batter === 0 ? ' ↑' : ' ↓') + ' · ' + outs + ' out · ' + balls + '–' + strikes),
       hint: finished || phase === 'dead' || phase === 'flight' || phase === 'home-run' || phase === 'field' || phase === 'throw' || phase === 'tag' ? message : batting
         ? words(slots[batter].name + ' · Mueve el bate continuamente y cruza el plato al llegar la pelota', slots[batter].name + ' · Track the bat continuously and swing through the plate')
-        : words(slots[pitcher].name + ' · Elige un lanzamiento, prepara hacia atrás y acelera hacia delante para soltarlo', slots[pitcher].name + ' · Select a pitch, draw back, then drive forward to release'),
+        : words(slots[pitcher].name + ' · Elige un lanzamiento, baja el móvil para soltarlo', slots[pitcher].name + ' · Select a pitch, move the phone down to release'),
       activePlayer: slots[batting ? batter : pitcher].human, finished, winner, event: events.current, baseball,
     }
   }
   return { frame, step, drainBaseballContacts() { return contactPulses.splice(0) }, drainBaseballSounds() { return sounds.splice(0) }, track(index, pose, receivedMs) {
     const timeline = timelines[index]
     if (!timeline) return
+    const gesture=delivery[index]
     if (!pose) {
       timeline.clear()
+      gesture.impulse=0
       windupAt[index] = -Infinity
       startedDelivery[index] = false
       if (slots[batter].human === index) {
@@ -1450,10 +1601,18 @@ export function createGame(config: GameConfig): GameEngine {
     if (accepted === 'ignored') return
     battingHands[index] = pose.hand
     if (accepted === 'reset') {
+      gesture.impulse=0
+      gesture.last=pose.time
       windupAt[index] = -Infinity
       startedDelivery[index] = false
       if (slots[batter].human === index) contactPath = undefined
     }
+    // GripFusion has already rotated gravity-compensated acceleration into
+    // calibrated athlete coordinates. Integrate sender time, not packet arrival.
+    const {x,y,z}=pose.acceleration
+    const dt=clamp((pose.time-gesture.last)/1000,0,.045)
+    gesture.last=pose.time
+    if (y>-.32) gesture.locked=false
     if (phase === 'ready' && slots[opposite(batter)].human === index) {
       // A committed forward motion reversed before release, never a timeout,
       // calibration reset, held phone or a network interruption (6.02(a)(1)).
@@ -1472,7 +1631,18 @@ export function createGame(config: GameConfig): GameEngine {
       if (pose.acceleration.z < -2.2 || pose.acceleration.y > 4.8 && pose.acceleration.z < 1)
         windupAt[index] = receivedMs
       if (receivedMs - windupAt[index] <= pitchWindupMs && pose.acceleration.z > 2.4 && pose.acceleration.z <= 3) startedDelivery[index] = true
-      if (receivedMs - windupAt[index] <= pitchWindupMs && pose.acceleration.z > 3.0) {
+      const down=-y
+      if(gesture.locked || down<.65 || down<.4*Math.hypot(x,z)) {
+        gesture.impulse=0
+        return
+      }
+      if(!gesture.impulse) windupAt[index]=receivedMs
+      // At least two distinct samples. A light sustained stroke is valid.
+      const moving=gesture.impulse>0
+      gesture.impulse+=(down-.35)*dt
+      if (moving && gesture.impulse>=.055) {
+        gesture.locked=true
+        gesture.impulse=0
         startedDelivery[index] = false
         const setting = pitchSettings[index]
         pitch({ kind: setting.kind, ...pitchGesture(pose, setting) }, pose)

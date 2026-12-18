@@ -195,3 +195,85 @@ it('times each pitch separately and keeps the original fixed step',()=>{
     expect(Math.abs(tick/120-pitchDuration(kind,.55))).toBeLessThan(.03)
   }
 })
+
+it('receives high, low and wide pitches in the pocket and keeps the ball there through the call',()=>{
+  for(const [aim,loft] of [[0,0],[.62,0],[.85,0],[0,.58],[0,.98],[.45,-.55],[-.16,.22]]) {
+    const game=gameOf()
+    game.act(1,{kind:'pitch',aim,loft,power:.5,spin:0})
+    for(let i=0;i<140 && game.frame().baseball!.phase==='pitch';i++)game.step(1/120)
+    const result=game.frame().baseball!.result
+    expect(result,JSON.stringify({aim,loft})).toBe(aim>.8 || loft>.9?'ball':'strike')
+    for(let i=0;i<6;i++) {
+      const f=game.frame()
+      expect(f.baseball!.possession).toBe('catcher')
+      const pocket=f.entities.find(e=>e.id==='catcher')!.baseballGlove!
+      expect(f.entities[0]).toMatchObject(pocket)
+      game.step(.1)
+    }
+    expect(game.drainBaseballSounds!().filter(e=>e.kind==='glove')).toHaveLength(1)
+  }
+})
+
+it('preserves the last lineup while the third out is on screen and switches under cover',()=>{
+  const game=gameOf()
+  for(let i=0;i<9;i++){
+    game.act(1,{kind:'pitch',aim:0,loft:-.2,power:.5,spin:0})
+    game.step(.5)
+    expect(game.frame().entities.find(e=>e.id==='pitcher')!.faceKey).toBe('B')
+    game.step(.5)
+    if(i<8) game.step(1.82)
+  }
+  expect(game.frame().baseball!.scoreboard!.half).toBe('bottom')
+  expect(game.frame().entities.find(e=>e.id==='pitcher')!.faceKey).toBe('B')
+  game.step(1.7)
+  expect(game.frame().baseball!.resetFade).toBeGreaterThan(.98)
+  game.step(.05)
+  expect(game.frame().entities.find(e=>e.id==='pitcher')!.faceKey).toBe('A')
+  expect(game.frame().baseball!.resetFade).toBeGreaterThan(.9)
+})
+
+for (const hand of ['right','left'] as const) {
+  it('keeps the whole bat outside the torso and the throwing hand clear for '+hand,()=>{
+    const game=gameOf()
+    for(let i=0;i<360;i++) {
+      const q=new Quaternion().setFromAxisAngle(new Vector3(0,1,0),i*Math.PI/90)
+        .multiply(new Quaternion().setFromAxisAngle(new Vector3(1,0,0),Math.sin(i*.07)*1.5))
+      const pose={hand,time:i*10,epoch:1,q,acceleration:{x:0,y:0,z:0},omega:{x:0,y:1,z:0}}
+      for(const player of [0,1]) game.track!(player,pose,i*10)
+      game.step(.01,i*10)
+      const [_,b,p]=game.frame().entities
+      expect(Math.sign(b.yaw!-Math.PI)).toBe(hand==='right'?-1:1)
+      const bat=b.baseballBat!
+      const axis=new Vector3(0,0,1).applyQuaternion(bat.rotation)
+      const t=Math.max(-.104,Math.min(.954,-(bat.position.x*axis.x+bat.position.z*axis.z)/Math.max(1e-8,axis.x**2+axis.z**2)))
+      const near=axis.multiplyScalar(t).add(bat.position)
+      expect(Math.hypot(near.x,near.z)).toBeGreaterThan(.35)
+      for(const arm of b.hands!)expect(new Vector3().copy(arm.wrist).distanceTo(arm.shoulder)).toBeLessThan(.7)
+      const wrist=p.hands![hand==='right'?1:0].wrist
+      expect(Math.hypot(wrist.x,wrist.z)).toBeGreaterThan(.35)
+    }
+  })
+  for(const tilt of [-1.12,0,.84]) it('requires world descent after gyro calibration '+hand+' at '+tilt,()=>{
+    function run(x:number,y:number,z:number,spin=0){
+      const game=gameOf(), fusion=new GripFusion(true)
+      let tick=0
+      const post=(rotation:Vector3,linear:Vector3)=>{
+        const t=++tick*10
+        const pose=fusion.update({rotation,linear,gravity:null,orientation:null,t},hand)
+        if(pose) game.track!(1,pose,t)
+        game.step(.01,t)
+      }
+      for(let i=0;i<100;i++)post(new Vector3(),new Vector3())
+      for(let i=0;i<40;i++)post(new Vector3(tilt*180/Math.PI/.4,0,0),new Vector3())
+      const mount=flatPhone.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1,0,0),tilt)).invert()
+      for(let i=0;i<15;i++)post(new Vector3(0,0,spin),new Vector3(x,y,z).applyQuaternion(mount))
+      return game.frame(true).baseball!.diagnostics!.pitch!
+    }
+    for(const [x,y,z,spin] of [[0,6,0],[0,0,9],[0,0,-8],[9,0,0],[-8,0,0],[0,0,0,180],[0,-.2,0]])
+      expect(run(x,y,z,spin).stage).not.toBe('released')
+    const soft=run(0,-1.15,0), left=run(-3,-13,0,50), right=run(3,-13,0,-50)
+    for(const p of [soft,left,right])expect(p.stage).toBe('released')
+    expect(soft.power).toBeLessThan(left.power)
+    expect(left.aim).toBeLessThan(right.aim)
+  })
+}

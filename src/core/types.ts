@@ -68,6 +68,8 @@ export interface Entity {
   airborne?: boolean;
   faceKey?: string;
   expression?: TennisExpression;
+  /** World-space centre of the mitt pocket, including the player's motion. */
+  baseballGlove?: Vec3;
   baseballBat?: { position: Vec3; rotation: Quat };
 }
 export interface GameFrame {
@@ -86,6 +88,7 @@ export interface GameFrame {
   baseball?: BaseballFrame;
 }
 export interface BaseballFrame {
+  possession?: string;
   trail?: Vec3[];
   call?: {es:string;en:string};
   battingOrder?: number;

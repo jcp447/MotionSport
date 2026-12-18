@@ -246,6 +246,7 @@ export class Athlete extends THREE.Group {
     const mood: TennisExpression = won || action==='bowl-celebrate' || action==='baseball-celebrate' ? 'celebrate' :
       action.includes('defeat') ? 'defeat' : e.expression??(action==='recoil'?'surprised':action?'focus':'ready')
     this.head.show(mood,(time+this.seed*.72)%3.6>3.47)
+    if (this.sport==="baseball") this.head.rotation.y=0
     this.head.rotation.x = mood==='defeat' ? .16 : mood==='surprised' ? -.11 : Math.sin(time*1.9+this.seed)*.023
     this.head.rotation.z = Math.sin(time*1.38+this.seed)*(won?.079:.028)
     const speed = Number.isFinite(this.lastX) ? Math.hypot(e.x - this.lastX, e.z - this.lastZ) / Math.max(dt, .002) : 0
@@ -308,6 +309,7 @@ export class Athlete extends THREE.Group {
     if (this.sport === 'baseball') {
       this.volleyballHands.forEach(hand => { hand.visible = !!e.hands })
       this.arms.forEach(arm => { arm.visible = !e.hands })
+      this.arms[0].position.set(-.272,1.29,.005)
       if (this.baseballBat) this.baseballBat.visible = !!e.baseballBat
       this.trunk.position.copy(this.tennisPelvis)
       const dive = e.volleyballDive
@@ -317,13 +319,14 @@ export class Athlete extends THREE.Group {
         this.trunk.position.z -= .763 * Math.sin(dive.lean)
         this.arms[0].rotation.x = -1.95 * dive.extension
         this.arms[1].rotation.x = -1.85 * dive.extension
+        this.placeGlove(e)
         return
       }
     }
     if (this.sport === 'baseball' && this.volleyballHands.length && e.hands) {
       this.trunk.position.copy(this.tennisPelvis)
       this.trunk.rotation.y *= .45
-      const gripTurn = new THREE.Quaternion().setFromAxisAngle(up, courtYaw - this.rotation.y)
+      const gripTurn = new THREE.Quaternion().setFromAxisAngle(up, (e.baseballBat ? Math.PI : courtYaw) - this.rotation.y)
       for (const [i, hand] of e.hands.entries()) {
         this.volleyballHands[i].position.copy(hand.wrist).applyQuaternion(gripTurn)
         this.volleyballHands[i].quaternion.copy(hand.rotation).premultiply(gripTurn)
@@ -333,7 +336,12 @@ export class Athlete extends THREE.Group {
         this.baseballBat.position.copy(e.baseballBat.position).applyQuaternion(gripTurn)
         this.baseballBat.quaternion.copy(e.baseballBat.rotation).premultiply(gripTurn)
         const shaft = direction.set(0,0,1).applyQuaternion(e.baseballBat.rotation)
-        this.trunk.rotation.y = THREE.MathUtils.clamp(Math.atan2(shaft.x, Math.max(.22, shaft.z)) * .39, -.52, .52)
+        const sign = courtYaw < Math.PI ? 1 : -1
+        const extension = THREE.MathUtils.smoothstep(-sign*shaft.x + .55*shaft.z, .18, 1)
+        const follow = action==='swing' ? THREE.MathUtils.smoothstep(this.actionTime,0,.24) : 0
+        this.trunk.rotation.y = sign * (.12 + .72*extension + .66*follow)
+        this.trunk.rotation.x = .085
+        this.head.rotation.y = THREE.MathUtils.clamp(Math.PI-this.rotation.y-this.trunk.rotation.y,-1.34,1.34)
       }
       this.arms.forEach(arm => { arm.visible = false })
       if (action === 'pitch-windup') {
@@ -480,6 +488,15 @@ export class Athlete extends THREE.Group {
       this.arms[0].rotation.x += (overhand ? 1.48 : .58) * swing
       if (action === 'serve' && !this.footwork) this.position.y += .10 * swing
     }
+    this.placeGlove(e)
+  }
+
+  private placeGlove(e:Entity) {
+    if(!e.baseballGlove) return
+    const mitt=this.arms[0]
+    const pocket=this.trunk.worldToLocal(new THREE.Vector3().copy(e.baseballGlove))
+    mitt.rotation.set(0,0,0)
+    mitt.position.copy(pocket).sub(direction.set(-.20,-.39,.35))
   }
 
   bowlingOpacity(ghost:number) {

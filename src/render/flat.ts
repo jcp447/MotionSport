@@ -470,7 +470,7 @@ export class FlatView {
           this.oval(other.x,other.y,other.scale*.085,other.scale*.075,skin)
         }
         if (e.hands) {
-          const yaw=e.volleyballDive?.yaw??tennisCourtYaw(e), c=Math.cos(yaw), s=Math.sin(yaw)
+          const yaw=e.baseballBat?Math.PI:e.volleyballDive?.yaw??tennisCourtYaw(e), c=Math.cos(yaw), s=Math.sin(yaw)
           if (e.baseballBat) {
             const rotation = new Quaternion().copy(e.baseballBat.rotation)
             const at = (distance: number): V => {
@@ -497,6 +497,11 @@ export class FlatView {
           break
         }
         if (!this.tennisCamera || this.sport==='baseball') for(const side of [-1,1]) {
+          if (side<0 && e.baseballGlove) {
+            const g=e.baseballGlove, mitt=this.project(g.x,g.y,g.z)
+            this.oval(mitt.x,mitt.y,mitt.scale*.135,mitt.scale*.14,'#804126')
+            continue
+          }
           const hand=this.project(e.x+side*.45,e.y+(e.action?1.41:.90)-(e.crouch??0),e.z)
           this.oval(hand.x,hand.y,scale*.081,scale*.080,this.sport==='boxing'?color:skin)
         }
@@ -636,7 +641,7 @@ export class FlatView {
       const shot = cameraShot(this.sport,frame,w/h,this.depth,this.focus,time)
       const bowlingCut=frame.bowling?.phase==='reset'&&frame.bowling.turn!==this.bowlingTurn
       this.bowlingTurn=frame.bowling?.turn
-      const blend = this.cameraTime === undefined || bowlingCut ? 1 : 1-Math.exp(-4.7*dt)
+      const blend = this.cameraTime === undefined || bowlingCut || (frame.baseball?.resetFade??0)>.75 ? 1 : 1-Math.exp(-4.7*dt)
       cam.position.lerp(this.sample.set(...shot.eye),blend)
       this.target.lerp(this.sample.set(...shot.target),blend)
       cam.lookAt(this.target)

@@ -391,7 +391,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         {sport === 'bowling' && !bowlingTurn && <p role="status">{t('Espera a tu turno en la pista.', 'Wait for your turn on the lane.')}</p>}
         {sport === 'baseball' && inGame && <p role="status">
           {state.baseballRole === 'batter' ? t('Bateador · sigue el lanzamiento.', 'Batter · track the pitch.')
-            : state.baseballRole === 'pitcher' ? t('Lanzador · prepara y suelta el lanzamiento.', 'Pitcher · wind up and release the pitch.')
+            : state.baseballRole === 'pitcher' ? t('Lanzador · baja el móvil para lanzar.', 'Pitcher · move the phone down to pitch.')
             : t('Espera a que te asignen el rol de bateador o lanzador.', 'Wait for your batter or pitcher role.')}
         </p>}
         {baseballPitcher && <div className="ctrl-pitch">
@@ -415,7 +415,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
               }))}
             </div>
           </fieldset>
-          {tracked ? <p>{t('Elige una zona y prepara el móvil hacia atrás. Impúlsalo hacia delante para lanzar. El ángulo del gesto y el giro de la muñeca ajustan la trayectoria.', 'Select a target and draw the phone back. Drive forward to pitch. Your release angle and wrist rotation adjust the flight.')}</p>
+          {tracked ? <p>{t('Elige una zona y baja el móvil para lanzar, incluso suavemente. El ángulo del gesto y el giro de la muñeca ajustan la trayectoria.', 'Pick a target and move the phone down to pitch, even gently. Your release angle and wrist rotation adjust the flight.')}</p>
             : <button className="ctrl-solid" type="button" onClick={() => {
               setTouchReady(true)
               perform({ ...pitchChoice, kind: 'pitch', power, spin })

@@ -20,7 +20,7 @@ test('two baseball phones calibrate in the match and a pitch gesture reaches the
   const contexts = await Promise.all([0, 1].map(() => browser.newContext({ viewport: { width: 390, height: 844 } })))
   try {
     const [batter, pitcher] = await Promise.all(contexts.map(context => context.newPage()))
-    const axis = new Vector3(0, 0, 1).applyQuaternion(flatPhone.clone().invert()).toArray()
+    const axis = new Vector3(0, -1, 0).applyQuaternion(flatPhone.clone().invert()).toArray()
     for (const phone of [batter, pitcher]) await phone.addInitScript(([x, y, z]) => {
       class Permission { static requestPermission() { return Promise.resolve('granted') } }
       for (const sensor of ['DeviceMotionEvent', 'DeviceOrientationEvent'])
@@ -45,7 +45,7 @@ test('two baseball phones calibrate in the match and a pitch gesture reaches the
     const board = page.getByLabel('Marcador de béisbol')
     await expect(board).toContainText('Entrada 1')
     await expect(batter.getByText('Bateador · sigue el lanzamiento.', { exact: true })).toBeVisible()
-    await expect(pitcher.getByText('Lanzador · prepara y suelta el lanzamiento.', { exact: true })).toBeVisible()
+    await expect(pitcher.getByText('Lanzador · baja el móvil para lanzar.', { exact: true })).toBeVisible()
 
     for (const phone of [batter, pitcher]) {
       await phone.getByRole('button', { name: 'Activar sensores' }).click()

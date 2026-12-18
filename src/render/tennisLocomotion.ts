@@ -44,6 +44,7 @@ export class TennisLocomotion {
 
   update(e: Entity, dt: number, braced = false) {
     const courtYaw = tennisCourtYaw(e)
+    const spacing = e.baseballBat ? .56 : .42
     const dx = e.x-this.x, dz = e.z-this.z
     const distance = Math.hypot(dx,dz)
     this.x = e.x
@@ -56,7 +57,7 @@ export class TennisLocomotion {
       this.step = undefined
       this.lastFoot = 1
       const cos = Math.cos(courtYaw), sin = Math.sin(courtYaw)
-      this.feet.forEach((f,i)=>Object.assign(f,plant(e.x+cos*(i-.5)*.42,e.z-sin*(i-.5)*.42,courtYaw)))
+      this.feet.forEach((f,i)=>Object.assign(f,plant(e.x+cos*(i-.5)*spacing,e.z-sin*(i-.5)*spacing,courtYaw)))
       return
     }
     const seconds = Math.max(.002,dt)
@@ -77,8 +78,8 @@ export class TennisLocomotion {
 
     if (!this.step) {
       let foot = 1-this.lastFoot
-      const fromRest = (i: number) => Math.hypot(this.feet[i].x-e.x-cos*(i-.5)*.42,
-        this.feet[i].z-e.z+sin*(i-.5)*.42)+Math.abs(angle(this.yaw-this.feet[i].yaw))*.12
+      const fromRest = (i: number) => Math.hypot(this.feet[i].x-e.x-cos*(i-.5)*spacing,
+        this.feet[i].z-e.z+sin*(i-.5)*spacing)+Math.abs(angle(this.yaw-this.feet[i].yaw))*.12
       const threshold = moving ? .075 : .13
       if (fromRest(foot)<threshold && !moving) foot = this.lastFoot
       if (fromRest(foot)>=threshold) {
@@ -136,7 +137,7 @@ export class TennisLocomotion {
   }
 
   private landAt(step: AirborneStep,e: Entity,cos: number,sin: number,vx: number,vz: number,moving: boolean,blend: number) {
-    const side = (step.foot-.5)*mix(.42,.30,step.running)
+    const side = (step.foot-.5)*mix(e.baseballBat ? .56 : .42,.30,step.running)
     const horizon = moving ? Math.min(step.duration,.72/Math.max(1,Math.hypot(vx,vz)))*(1.43-step.phase) : 0
     const stance = this.feet[1-step.foot]
     const x = e.x+cos*side+mix(vx,this.vx,.32)*horizon-stance.x

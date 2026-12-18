@@ -20,7 +20,7 @@ import { tennisResultWon } from "../games/tennisScore";
 import { animateTennisResult, animateVolleyballResult } from "./tennisResult";
 import type { Vec3 } from "../motion/types";
 import { courtViewports } from "./courtViewports";
-import { tennisCourtYaw, tennisStrokeStance } from "./tennisLocomotion";
+import { tennisStrokeStance } from "./tennisLocomotion";
 
 const volleyballTraceColors = Object.fromEntries(Object.entries(volleyballContactColors).map(([key,color])=>[key,new THREE.Color(color)]))
 
@@ -419,7 +419,7 @@ export class Renderer {
         if (e.baseballBat) {
           const bat = this.objects.get(e.id)?.getObjectByName("tracked-baseball-bat");
           if (bat) {
-            this.shadowAxis.set(0,0,1).applyQuaternion(e.baseballBat.rotation).applyAxisAngle(THREE.Object3D.DEFAULT_UP,tennisCourtYaw(e));
+            this.shadowAxis.set(0,0,1).applyQuaternion(e.baseballBat.rotation).applyAxisAngle(THREE.Object3D.DEFAULT_UP,Math.PI);
             const angle = Math.atan2(-this.shadowAxis.z, this.shadowAxis.x);
             shadows.addShadow(bat.getWorldPosition(this.shadowPoint).addScaledVector(this.shadowAxis, .47), .53, .10, .26, angle);
           }
@@ -428,7 +428,7 @@ export class Renderer {
         const actor = this.objects.get(e.id)!;
         const racket = actor.getObjectByName(e.arm ? "tracked-racket" : "action-racket")!;
         if (e.arm) {
-          this.shadowAxis.set(1,0,0).applyQuaternion(e.arm.rotation).applyAxisAngle(THREE.Object3D.DEFAULT_UP,tennisCourtYaw(e));
+          this.shadowAxis.set(1,0,0).applyQuaternion(e.arm.rotation).applyAxisAngle(THREE.Object3D.DEFAULT_UP,Math.PI);
           const angle = Math.atan2(-this.shadowAxis.z,this.shadowAxis.x);
           shadows.addShadow(racket.getWorldPosition(this.shadowPoint),.32,.128,.26,angle);
         } else {
@@ -509,7 +509,7 @@ export class Renderer {
       const {camera,target} = rig;
       const aspect = pane.width/pane.height;
       const shot = cameraShot(this.sport,frame,aspect,arenas[this.sport].depth,index === 0 ? this.focus : this.secondary,this.time);
-      const easing = rig.ready && !bowlingCut ? 1-Math.exp(-(this.sport === "baseball" ? 3.65 : isPoseSport(this.sport) ? 4.7 : 7)*dt) : 1;
+      const easing = rig.ready && !bowlingCut && !(frame.baseball && (frame.baseball.resetFade??0)>.75) ? 1-Math.exp(-(this.sport === "baseball" ? 3.65 : isPoseSport(this.sport) ? 4.7 : 7)*dt) : 1;
       rig.ready = true;
       camera.position.lerp(this.cameraVector.set(...shot.eye),easing);
       target.lerp(this.cameraVector.set(...shot.target),easing);
