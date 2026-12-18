@@ -1,3 +1,4 @@
+import { BaseballPresentation } from '../src/render/baseballPresentation'
 import { baseballBaseRoute, baseballCenterFieldDepth, baseballFenceHalfWidth, baseballFenceZ, baseballMoundZ, baseballPitchDistance, baseballPitchScale, baseballPlateZ, isFairBaseballPosition } from '../src/core/baseballField'
 import { Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
@@ -31,7 +32,7 @@ function sample(time: number, hand: MotionPose['hand'], angle: number, angularSp
   }
 }
 
-function runTimedSwing(variant: number, center = .885, afterContact?: (engine: GameEngine) => void) {
+function runTimedSwing(variant: number, center = .885, afterContact?: (engine: GameEngine) => void, powerSwing=false) {
   const engine: GameEngine = createGame(config)
   let now = 0
   const hand: MotionPose['hand'] = variant % 2 ? 'left' : 'right'
@@ -54,6 +55,7 @@ function runTimedSwing(variant: number, center = .885, afterContact?: (engine: G
 
   engine.act(1, { kind: pitchType, power: .55, aim, spin: 0 })
   engine.act(1, { kind: 'pitch', power: .55, aim, spin: 0 })
+  if (powerSwing) engine.act(0,{kind:'power',power:.8,spin:((variant%11)-5)/5,aim:((variant%17)-8)/8,loft:((variant%19)-9)/9})
   const swingCenter = center + ((variant % 9) - 4) * .003
   const arc = .9 + (variant % 5) * .08
   let hit = false
@@ -547,4 +549,68 @@ describe('continuous baseball bat tracking', () => {
     expect(engine.frame().baseball?.pitchType).toBe('screwball')
     engine.dispose?.()
   })
+})
+
+it('separates the defensive race from the diamond shot without awarding bases or runs twice',()=>{
+  const results=new Set<string>()
+  for(const i of [...Array.from({length:40},(_,i)=>i),212,654]) {
+    const presentation=new BaseballPresentation()
+    const original=createGame(config).frame()
+    presentation.show(original)
+    runTimedSwing(i,i>=40?.868:.885,game=>{
+      let wide=false, result='', announced=false, above=false
+      for(let tick=0;tick<650;tick++) {
+        const raw=game.frame()
+        const frame=presentation.show(raw)
+        const play=frame.baseball!
+        if (play.phase==='ready') {
+          expect(announced).toBe(true)
+          if (result==='single'||result==='double'||result==='triple'||result==='homeRun') {
+            expect(wide).toBe(true)
+            expect(above).toBe(true)
+            expect(+frame.scores[0].value).toBe(result==='homeRun'?1:0)
+            results.add(result)
+          }
+          break
+        }
+        if(play.result && !play.diamond) {
+          announced=true
+          result=play.result
+        }
+        if(play.diamond) {
+          expect(announced).toBe(true)
+          wide=true
+          const runner=frame.entities.find(e=>e.id==='batter')
+          if (runner && runner.x>4) above=true
+          expect(+frame.scores[0].value).toBeLessThanOrEqual(+raw.scores[0].value)
+        }
+        game.step(presentation.step(1/30))
+        expect(tick).toBeLessThan(649)
+      }
+    },i>=40)
+  }
+  expect(results.has('double')).toBe(true)
+  expect(results.has('triple')).toBe(true)
+  expect(results.has('single')).toBe(true)
+  expect(results.has('homeRun')).toBe(true)
+})
+
+it('shows a bases-loaded homer one crossing at a time without mutating the resolved scoreboard',()=>{
+  const game=createGame(config)
+  const before=game.frame()
+  const batter=before.entities.find(e=>e.id==='batter')!
+  before.baseball!.scoreboard!.bases=[true,true,true]
+  for(let i=1;i<=3;i++) before.entities.push({...batter,id:'r'+i,x:baseballBaseRoute[i][0],z:baseballBaseRoute[i][1]})
+  const presentation=new BaseballPresentation()
+  presentation.show(before)
+  const resolved=game.frame()
+  resolved.scores[0].value='4'
+  Object.assign(resolved.baseball!,{phase:'dead',result:'grandSlam',contact:{},advances:[0,1,2,3].map(from=>({from,to:4}))})
+  const scores=new Set<string>()
+  for(let i=0;i<430;i++){
+    scores.add(presentation.show(resolved).scores[0].value)
+    presentation.step(1/60)
+  }
+  expect([...scores]).toEqual(['0','1','2','3','4'])
+  expect(resolved.scores[0].value).toBe('4')
 })

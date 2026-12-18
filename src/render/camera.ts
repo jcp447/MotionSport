@@ -1,5 +1,5 @@
 import { bowlingLane } from '../core/bowling'
-import { baseballCenterFieldDepth, baseballMoundZ, baseballPitchDistance, baseballPlateZ } from '../core/baseballField'
+import { baseballBaseOffset, baseballCenterFieldDepth, baseballMoundZ, baseballPitchDistance, baseballPlateZ } from '../core/baseballField'
 import type { GameFrame, SportId } from '../core/types'
 
 type Position = [number, number, number]
@@ -95,6 +95,11 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
         target: [x + ux * Math.min(d, close ? 1.9 : 5), close ? .27 : .56, z + uz * Math.min(d, close ? 1.9 : 5)], fov: 43 + portrait * 10 }
     }
     case 'baseball': {
+      if (frame.baseball?.diamond) {
+        const center=baseballPlateZ-baseballBaseOffset
+        const rise=baseballBaseOffset*Math.max(2.06,2.38/aspect)
+        return {eye:[0,rise,center+rise*.74],target:[0,0,center+2.2],fov:51}
+      }
       if (frame.finished) {
         const battingSide = frame.baseball?.scoreboard?.half === 'bottom' ? 1 : 0
         const player = frame.entities.find(entity => entity.id === (Number(focus.slice(1)) === battingSide ? 'batter' : 'pitcher'))
@@ -106,28 +111,31 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
       }
       const play = frame.baseball
       const elapsed = play?.elapsed ?? 0
-      if (play?.phase === 'dead' && (play.result === 'homeRun' || play.result === 'grandSlam')) {
+      if (play?.phase === 'dead' && frame.view!=='home-run' && (play.result === 'homeRun' || play.result === 'grandSlam')) {
         const hitter = frame.entities.find(entity => entity.id === 'batter')!
         return {eye:[hitter.x + 1.8, 1.6, hitter.z - 3.2], target:[hitter.x,1.12,hitter.z],fov:44 + portrait * 12}
       }
-      if (frame.view === 'home-run' && elapsed > 1) {
+      if (frame.view === 'home-run' && !play?.advances?.length && elapsed > 1) {
         const runner = frame.entities.find(entity => entity.id === 'batter')!
         return {eye:[runner.x * .58 + 5, 9 + portrait * 4, runner.z + 11],
           target:[runner.x, .7, runner.z - 1], fov:47 + portrait * 12}
       }
       if (frame.view === 'home-run') {
-        const runner = frame.entities.find(entity => entity.id === 'batter')
         const carry = Math.max(baseballPlateZ - baseballCenterFieldDepth - 6, z)
-        return { eye: [7.6 + x * .34, 12.4 + portrait * 5, baseballPlateZ + 13 + carry * .49],
-          target: [x * .60, Math.min(7, y * .65), .66 * carry + .34 * (runner?.z ?? baseballPlateZ)],
+        return { eye: [5 + x * .54, 9.4 + portrait * 5, carry + 23],
+          target: [x * .78, Math.min(7, y * .65), carry],
           fov: 47 + portrait * 12 }
       }
       if (frame.view === 'pitcher') return { eye: [-1.4, 2.26 + portrait * .62, baseballMoundZ - 3.40],
         target: [0, 1.13, baseballPlateZ - baseballPitchDistance * .24], fov: 44 + portrait * 14 }
       if (frame.view === 'field') {
         const depth = clamp((baseballPlateZ - z) / baseballCenterFieldDepth, 0, 1)
+        if (play?.phase === 'dead' && play.possession) {
+          // Look out from the infield so neither dugout masks the catch.
+          return {eye:[x-Math.tanh(x/6)*4,4.2+portrait*2,z+5.6],target:[x,.88,z],fov:42+portrait*12}
+        }
         if (play?.phase === 'field' || play?.phase === 'dead' || play?.phase === 'tag') {
-          return {eye:[x + 4, 5.8 + portrait * 3, z + 9], target:[x,.6,z], fov:44 + portrait * 14}
+          return {eye:[x - 3.8*Math.tanh(x/7), 6.4 + portrait * 3, z + 10], target:[x,.68,z], fov:44 + portrait * 14}
         }
         const slide = .43 + depth * .49
         const throwView = frame.baseball?.phase === 'throw'
@@ -138,8 +146,8 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
       const hitter = frame.entities.find(entity => entity.id === 'batter')
       const side = (hitter?.x ?? -.45) > 0 ? -1 : 1
       const narrow = clamp((1.68 - aspect) / .95, 0, 1)
-      return { eye: [side * (.72 - narrow * .25), 1.35 + narrow * .23, baseballPlateZ + 3.56 + narrow * .36],
-        target: [-side * .21, .94, baseballPlateZ - baseballPitchDistance * .52], fov: 47 + narrow * 14 }
+      return { eye: [side * (1.38 - narrow * .73), 1.52 + narrow * .15, baseballPlateZ + 3.56 + narrow * .36],
+        target: [-side * .62, .94, baseballPlateZ - baseballPitchDistance * .52], fov: 47 + narrow * 14 }
     }
     case 'boxing': {
       const front = frame.entities.find(e => e.id === 'p0')

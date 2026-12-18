@@ -1,5 +1,5 @@
 import { baseballRadius } from '../core/baseballBat'
-import { baseballBat, baseballBatBarrel, baseballBatHandle } from '../core/baseballBat'
+import { batScale, baseballBat, baseballBatBarrel, baseballBatHandle } from '../core/baseballBat'
 import { bowlingLane } from "../core/bowling"
 import { beachCourt, volleyballTuning } from '../core/volleyball'
 import * as THREE from 'three'
@@ -215,11 +215,11 @@ export class Athlete extends THREE.Group {
       bat.finish = 'wood'
       bat.geometry(lathe(baseballBatBarrel), '#edb76b')
       for (let band = 0; band < 8; band++) {
-        const at = .063 + band * .03
-        const radius = .021 + band * .00048
+        const at = (.063 + band * .03)*batScale
+        const radius = (.021 + band * .00048)*batScale
         bat.geometry(lathe([[radius, at], [radius, at + .005]]), '#976858')
       }
-      bat.geometry(lathe([[.056,.74],[.057,.758]]), '#29535a')
+      bat.geometry(lathe([[.056*batScale,.74*batScale],[.057*batScale,.758*batScale]]), '#29535a')
       const model = bat.mesh(material)
       this.baseballBat = new THREE.Group()
       this.baseballBat.name = 'tracked-baseball-bat'
@@ -335,12 +335,9 @@ export class Athlete extends THREE.Group {
         this.baseballBat.visible = true
         this.baseballBat.position.copy(e.baseballBat.position).applyQuaternion(gripTurn)
         this.baseballBat.quaternion.copy(e.baseballBat.rotation).premultiply(gripTurn)
-        const shaft = direction.set(0,0,1).applyQuaternion(e.baseballBat.rotation)
-        const sign = courtYaw < Math.PI ? 1 : -1
-        const extension = THREE.MathUtils.smoothstep(-sign*shaft.x + .55*shaft.z, .18, 1)
-        const follow = action==='swing' ? THREE.MathUtils.smoothstep(this.actionTime,0,.24) : 0
-        this.trunk.rotation.y = sign * (.12 + .72*extension + .66*follow)
-        this.trunk.rotation.x = .085
+        const turn = e.baseballBat.turn ?? 0
+        this.trunk.rotation.y = turn
+        this.trunk.rotation.x = .018 + .012*Math.abs(turn)
         this.head.rotation.y = THREE.MathUtils.clamp(Math.PI-this.rotation.y-this.trunk.rotation.y,-1.34,1.34)
       }
       this.arms.forEach(arm => { arm.visible = false })

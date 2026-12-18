@@ -1,8 +1,10 @@
+import { TennisLocomotion } from '../src/render/tennisLocomotion'
+import { heelPivot, toePivot } from '../src/render/tennisFoot'
 import { it,expect } from 'vitest'
 import { Quaternion, Vector3 } from 'three'
 import { GripFusion } from '../src/motion/fusion'
 import { flatPhone, stringsToPhone } from '../src/motion/grip'
-import { baseballRadius } from '../src/core/baseballBat'
+import { baseballBat, baseballRadius } from '../src/core/baseballBat'
 import { createGame, pitchDuration } from '../src/games/baseball'
 import { pathRuling, occupy, advanceAward, automaticSteal, countsBeforeThird, forceActive, infieldFly, pitchCall, strikeZone, winningRuns } from '../src/games/baseballRules'
 import type { GameConfig } from '../src/core/types'
@@ -105,6 +107,8 @@ for(const hand of ['right','left'] as const) {
   it('replays gyro samples from flat calibration through three grip phases '+hand,()=>{
     const game=gameOf(), fusion=new GripFusion(true)
     let last=flatPhone.clone(), now=0
+    const feet=new TennisLocomotion()
+    const turns:number[]=[], grip:Vector3[]=[]
     function post(q:Quaternion) {
       const diff=last.clone().invert().multiply(q)
       const rotation=new Vector3(diff.x,diff.y,diff.z).setLength(2*Math.acos(Math.min(1,diff.w))*180/Math.PI*120)
@@ -113,6 +117,16 @@ for(const hand of ['right','left'] as const) {
       const pose=fusion.update({rotation,gravity:null,orientation:null,t:now,linear:{x:0,y:0,z:0}},hand)
       if(pose) game.track!(0,pose,now)
       game.step(1/120,now)
+      if (now>840) {
+        const hitter=game.frame().entities[1]
+        feet.update(hitter,1/120)
+        for(const foot of feet.feet) for(const end of [heelPivot,toePivot]){
+          expect(Math.abs(Math.abs(foot.x+Math.sin(foot.yaw)*end)-.69)).toBeLessThan(.36)
+          expect(Math.abs(foot.z+Math.cos(foot.yaw)*end-6.015)).toBeLessThan(.635)
+        }
+        turns.push(hitter.baseballBat!.turn!)
+        grip.push(new Vector3().copy(hitter.baseballBat!.position))
+      }
     }
     for(let i=0;i<100;i++)post(flatPhone)
     for(const to of [load,impact,finish]) {
@@ -125,6 +139,9 @@ for(const hand of ['right','left'] as const) {
       const [a,b]=hitter.hands!
       expect(new Vector3().copy(a.wrist).distanceTo(b.wrist)).toBeCloseTo(.12,3)
     }
+    expect(Math.max(...turns)-Math.min(...turns)).toBeGreaterThan(.45)
+    expect(Math.max(...grip.slice(1).map((point,i)=>point.distanceTo(grip[i])))).toBeLessThan(.10)
+    expect(grip[39].distanceTo(grip[79])).toBeGreaterThan(.24)
   })
   it('contacts once with a two-handed swing '+hand,()=>{
     let hits=0
@@ -245,7 +262,7 @@ for (const hand of ['right','left'] as const) {
       expect(Math.sign(b.yaw!-Math.PI)).toBe(hand==='right'?-1:1)
       const bat=b.baseballBat!
       const axis=new Vector3(0,0,1).applyQuaternion(bat.rotation)
-      const t=Math.max(-.104,Math.min(.954,-(bat.position.x*axis.x+bat.position.z*axis.z)/Math.max(1e-8,axis.x**2+axis.z**2)))
+      const t=Math.max(-baseballBat.lowerHand,Math.min(baseballBat.tip-baseballBat.lowerHand,-(bat.position.x*axis.x+bat.position.z*axis.z)/Math.max(1e-8,axis.x**2+axis.z**2)))
       const near=axis.multiplyScalar(t).add(bat.position)
       expect(Math.hypot(near.x,near.z)).toBeGreaterThan(.35)
       for(const arm of b.hands!)expect(new Vector3().copy(arm.wrist).distanceTo(arm.shoulder)).toBeLessThan(.7)

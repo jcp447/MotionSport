@@ -1,3 +1,4 @@
+import { BaseballPresentation } from '../render/baseballPresentation'
 import { AvatarPortrait } from './AvatarPortrait'
 import { isPoseSport, volleyballSlot } from '../core/volleyball'
 import { bowlingActions } from '../core/bowling'
@@ -189,7 +190,11 @@ export function Match({
           engine.track?.(index, pose, performance.now());
         }
       });
-      const read = () => engine.frame(diagnostics.current);
+      const presentation = config.sport==='baseball' ? new BaseballPresentation() : undefined
+      const read = () => {
+        const raw=engine.frame(diagnostics.current)
+        return presentation?.show(raw) ?? raw
+      }
       setFrame(read());
       lastBaseballContact = read().baseball?.contact;
       let endAt=0, previousPlay:GameFrame|undefined
@@ -202,7 +207,7 @@ export function Match({
           // A slow draw should not put the ball on a different clock from the
           // racket. Tennis catches up in fixed substeps after a missed frame.
           const gameDt = advanced || bowling || config.sport === "baseball" ? Math.min(wallDt, 0.125) : dt;
-          engine.step(gameDt, now);
+          engine.step(presentation?.step(gameDt) ?? gameDt, now);
           for (const contact of engine.drainVolleyballContacts?.() ?? []) {
             const player = config.players[contact.player];
             if (player) room.sendVolleyballContact(player.id, contact.pulse);
@@ -243,7 +248,11 @@ export function Match({
         }
         lastBaseballResult = state.baseball?.result;
         lastBaseballPhase = state.baseball?.phase;
-        if (baseballEffects) baseballEffects.update(engine.drainBaseballSounds?.() ?? [], mix.current, pause.current || replaying.current);
+        if (baseballEffects) {
+          const sounds=engine.drainBaseballSounds?.() ?? []
+          if (presentation?.takeStepSound()) sounds.push({kind:'step',strength:.38})
+          baseballEffects.update(sounds,mix.current,pause.current || replaying.current)
+        }
         if (state.bowling) {
           const preparing=state.bowling.held;
           if (preparing && pause.current) engine.act(state.activePlayer,{kind:'bowl-cancel',power:0,aim:0,spin:0});
@@ -461,10 +470,11 @@ export function Match({
             </div>
           </div>
         )}
-        {frame?.baseball?.pitchSpeed && frame.baseball.phase === "dead" && (
+        {!!frame?.baseball?.runsShown && <span className="baseball-speed">+{frame.baseball.runsShown} {frame.baseball.runsShown===1?t("CARRERA","RUN"):t("CARRERAS","RUNS")}</span>}
+        {frame?.baseball?.pitchSpeed && !frame.baseball.diamond && frame.baseball.phase === "dead" && (
           <span className="baseball-speed">{frame.baseball.pitchSpeed} km/h</span>
         )}
-        {frame?.baseball?.result && (frame.baseball.phase === "dead" || frame.baseball.phase === "home-run") && (
+        {frame?.baseball?.result && !frame.baseball.diamond && (frame.baseball.phase === "dead" || frame.baseball.phase === "home-run") && (
           <div className={`baseball-callout ${frame.baseball.result === "grandSlam" ? "grand-slam" : ""}`}
             data-result={frame.baseball.result} role="status" aria-live="polite">
             {frame.baseball.call ? t(frame.baseball.call.es,frame.baseball.call.en) : ({

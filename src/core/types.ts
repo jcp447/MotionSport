@@ -70,7 +70,7 @@ export interface Entity {
   expression?: TennisExpression;
   /** World-space centre of the mitt pocket, including the player's motion. */
   baseballGlove?: Vec3;
-  baseballBat?: { position: Vec3; rotation: Quat };
+  baseballBat?: { turn?: number; position: Vec3; rotation: Quat };
 }
 export interface GameFrame {
   entities: Entity[];
@@ -88,6 +88,10 @@ export interface GameFrame {
   baseball?: BaseballFrame;
 }
 export interface BaseballFrame {
+  advances?: {from:number;to:number}[];
+  retired?: string[];
+  diamond?: boolean;
+  runsShown?: number;
   possession?: string;
   trail?: Vec3[];
   call?: {es:string;en:string};

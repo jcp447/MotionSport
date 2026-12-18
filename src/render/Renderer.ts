@@ -421,7 +421,7 @@ export class Renderer {
           if (bat) {
             this.shadowAxis.set(0,0,1).applyQuaternion(e.baseballBat.rotation).applyAxisAngle(THREE.Object3D.DEFAULT_UP,Math.PI);
             const angle = Math.atan2(-this.shadowAxis.z, this.shadowAxis.x);
-            shadows.addShadow(bat.getWorldPosition(this.shadowPoint).addScaledVector(this.shadowAxis, .47), .53, .10, .26, angle);
+            shadows.addShadow(bat.getWorldPosition(this.shadowPoint).addScaledVector(this.shadowAxis, .52), .583, .11, .26, angle);
           }
         }
         if (this.sport !== "tennis") continue;
@@ -509,7 +509,8 @@ export class Renderer {
       const {camera,target} = rig;
       const aspect = pane.width/pane.height;
       const shot = cameraShot(this.sport,frame,aspect,arenas[this.sport].depth,index === 0 ? this.focus : this.secondary,this.time);
-      const easing = rig.ready && !bowlingCut && !(frame.baseball && (frame.baseball.resetFade??0)>.75) ? 1-Math.exp(-(this.sport === "baseball" ? 3.65 : isPoseSport(this.sport) ? 4.7 : 7)*dt) : 1;
+      const baseballRate = frame.baseball?.phase === "field" || frame.baseball?.phase === "throw" ? 9 : 4.8;
+      const easing = rig.ready && !bowlingCut && !(frame.baseball && (frame.baseball.resetFade??0)>.75) ? 1-Math.exp(-(this.sport === "baseball" ? baseballRate : isPoseSport(this.sport) ? 4.7 : 7)*dt) : 1;
       rig.ready = true;
       camera.position.lerp(this.cameraVector.set(...shot.eye),easing);
       target.lerp(this.cameraVector.set(...shot.target),easing);
