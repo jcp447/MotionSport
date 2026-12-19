@@ -57,6 +57,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
   let releaseSwing=0, releaseZ:number=avatarStart, releaseCrouch=0, releaseLean=0, releaseRate=0
   let reading:BowlingReading|undefined, baselineAngle=0, baselineSwing=.72
   let poseTime=-Infinity, visualRate=0, trackedArc=0, approachTime=0
+  let backswingArc=0, drive=0, gather=0
   let audit=false, maximumPenetration=0, floorPenetration=0, maximumPinX=0, peakPinSpeed=0
   let inPit=0
   const impacts:BowlingImpact[]=[]
@@ -133,6 +134,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     baselineSwing=swing
     baselineAngle=reading?.angle??0
     visualRate=trackedArc=approachTime=0
+    backswingArc=drive=gather=0
     trail.length = 0
     status = text('Balancea y suelta el botón', 'Swing and release the button')
   }
@@ -198,12 +200,20 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     reading=bowlingReading(pose)
     if(!gripping()) return
     const direction=bowlingStrokeDirection(reading)
-    if(direction===-1 && phase!=='backswing') phaseTo('backswing')
+    if(direction===-1 && phase!=='backswing' && phase!=='forward') { phaseTo('backswing'); backswingArc=trackedArc }
     if(direction===1 && phase!=='forward') phaseTo('forward')
     // Bounded inertial travel supplements the angle when the player moves
     // the whole arm and the phone attitude changes very little.
     visualRate+=(-Math.expm1(-elapsed*24))*(clamp(reading.swing*.68+reading.forward*.48,-7.2,7.2)-visualRate)
     trackedArc=clamp(trackedArc+visualRate*elapsed,-1.80,1.33)
+    if(phase==='backswing') {
+      backswingArc=Math.min(backswingArc,trackedArc)
+      gather=smooth(-backswingArc/.95)
+    }
+    if(phase==='forward') {
+      const travel=trackedArc-backswingArc
+      drive=Math.max(drive,smooth(travel/clamp(.55-backswingArc*.72,.55,1.65)))
+    }
   }
 
   function fallenPins() {
@@ -266,14 +276,18 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     } else if(gripping()) {
       if(phase!=='grip') approachTime+=dt
       const forward=phase==='forward'
-      const distance=2.1*smooth(approachTime/.80)
+      // The bowler's stride follows the arm's measured backswing and drive.
+      // A small gather during the backswing leads into the larger forward step.
+      const distance=isCpu() ? 2.1*smooth(approachTime/.80) :
+         .49*gather+(1.93-.49*gather)*drive
       const targetZ=Math.max(foulLine+.31,avatarStart-distance)
       bodyZ+=(targetZ-bodyZ)*-Math.expm1(-dt*(forward?16:10))
       const measured=reading ? Math.atan2(Math.sin(reading.angle-baselineAngle),Math.cos(reading.angle-baselineAngle)) : 0
       const targetAngle=isCpu() ? phase==='backswing'?-1.07:forward?.27:.49 :
         clamp(baselineSwing+measured*.80+trackedArc*(Math.abs(measured)<.21?1:.53),-1.42,1.36)
       swing+=(targetAngle-swing)*-Math.expm1(-dt*29)
-      const stride=phase==='grip'?0:smooth(approachTime/.53)
+      const stride=isCpu() ? (phase==='grip'?0:smooth(approachTime/.53)) :
+        (forward ? drive : gather)
       crouch+=((forward?.48:.12)*stride-crouch)*dt*16
       lean+=((forward?.45:.11)*stride-lean)*dt*15
       const step=Math.floor((avatarStart-bodyZ)/.43)

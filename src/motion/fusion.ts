@@ -1,3 +1,4 @@
+import { DeviceBasis } from './normalize'
 import { Euler } from 'three/src/math/Euler.js'
 import { Quaternion } from 'three/src/math/Quaternion.js'
 import { Vector3 } from 'three/src/math/Vector3.js'
@@ -41,6 +42,7 @@ function rotationVector(q: Quaternion, dt: number) {
  * phone basis until emission. UI autorotation never changes physical axes. */
 export class GripFusion {
   constructor(private readonly flatCalibration = false) {}
+  readonly basis=new DeviceBasis()
   private relative = new Quaternion()
   private anchor: Quaternion | null = null
   private lastAttitude: Quaternion | null = null
@@ -61,6 +63,7 @@ export class GripFusion {
   get progress() { return this.ready ? 1 : Math.min(1, this.quiet / secondsToCalibrate, this.count / 8) }
 
   recenter() {
+    this.basis.reset()
     this.relative.identity()
     this.anchor = this.lastAttitude = null
     this.bias.set(0, 0, 0)
@@ -79,6 +82,15 @@ export class GripFusion {
     if (!Number.isFinite(s.t) || !valid(s.rotation) || !valid(s.linear) || !valid(s.gravity)) return null
     if (this.previous !== null && s.t <= this.previous) return null
     if (this.previous !== null && s.t - this.previous > 250) this.recenter()
+    if(this.flatCalibration) {
+      const previousScale=this.basis.scale
+      s=this.basis.read(s,this.ready)
+      if(previousScale!==this.basis.scale) {
+        this.gravityCount=this.count=this.quiet=0
+        this.baseGravity.setScalar(0)
+        this.bias.setScalar(0)
+      }
+    }
     const observed = attitude(s)
     this.source = s.rotation ? 'gyro' : observed ? 'orientation' : 'missing'
     if (this.source === 'missing') return null

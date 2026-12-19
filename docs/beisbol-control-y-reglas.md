@@ -12,28 +12,16 @@ Las tres fotos muestran una carga oblicua, un teléfono casi horizontal con la p
 
 Se intentó reproducir [el vídeo solicitado](https://youtu.be/p0DYr4zCRw0). Tras 60 segundos el reproductor seguía a 0 s, sin fotogramas disponibles. Se revisó [una partida complementaria](https://archive.org/details/youtube-Z24f0xj7q7A) a cuatro fotogramas por segundo entre 15 y 20 s. En esa secuencia se observa al bateador preparado entre 15 y 17,25 s, swing hacia 17,5 s, plano general a los 18 s y seguimiento de la primera base a los 18,75 s. El muestreo no permite deducir las constantes físicas.
 
-Decisiones de MotionSport, en segundos y unidades del motor. Para los lanzamientos se indica el tiempo nominal al plato al 55 % de potencia. El cruce físico depende del rozamiento y la rotación.
+La duración hasta el plato es T = 0,99 − 0,25 × potencia en segundos. La velocidad vertical de salida se calcula como (1,10 − 1,36) / T + 9,81 × T / 2. Durante el lanzamiento se integra la gravedad con subpasos de hasta 1/120 s. El arrastre y el efecto Magnus intervienen después del bateo.
 
-| Parámetro | Anterior | Actual |
-|---|---:|---:|
-| Preparación CPU | 1,00 | 1,85 |
-| Recta | 0,494 | 0,827 |
-| Curvas | 0,594 | 0,967 |
-| Splitter | 0,754 | 1,117 |
-| Tiempo por base | 1,74 | 2,68 |
-| Velocidad defensiva | 9,1 | 6,35 |
-| Velocidad de tiro | 36 | 24 |
-| Recogida | 0,12 | 0,24 |
-| Pausa entre jugadas | 1,12 | 1,82 |
-
-La salida del batazo y la gravedad de vuelo se escalan conjuntamente para conservar la profundidad. El motor mantiene subpasos de hasta 1/120 s sin ralentizar la cola de sensores. El radio de la pelota pasa de 0,055 a 0,062 y la tolerancia de asistencia baja de 0,180 a 0,173 para conservar el umbral total. La estela visual utiliza las diez últimas posiciones simuladas.
+Una atrapada en vuelo elimina al bateador. Al recoger una pelota de suelo se compara el tiempo de carrera a primera con el tiempo transcurrido más 0,24 s de recogida y la distancia a primera dividida por 24. Si llega a salvo, la profundidad de la recogida y el tiempo de juego permiten estimar el avance en tramos de 19,80 unidades a 7,4 unidades/s. Los umbrales arcade de doble y triple son 1,60 y 2,45 tramos. Cada corredor avanza las bases concedidas hasta el plato. El marcador se resuelve en el motor y la vista elevada representa los avances registrados.
 
 ## Alcance del reglamento
 
 Referencia consultada [Official Baseball Rules 2026 de MLB](https://mktg.mlbstatic.com/mlb/official-information/2026-official-baseball-rules.pdf). Se aplican las reglas de las situaciones que genera el motor con las simplificaciones descritas aquí.
 
-- 5.03–5.06. Orden circular de nueve puestos por equipo con el mismo avatar controlable. Bolas, strikes, foul con dos strikes, toque de sacrificio en foul, foul tip, golpe al bateador, base por bolas, tercer strike suelto y avances obligatorios. El HBP supone que el bateador trató de apartarse. La recepción del foul tip se estima a partir de la proyección hacia el receptor.
-- 5.08–5.09. Carreras antes del tercer out, exclusión por fuerza, atrapadas, elevados al cuadro, pisado y salida, eliminaciones por contacto y relevos encadenados. Las decisiones de esfuerzo ordinario y riesgo del corredor son aproximaciones. En el elevado al cuadro los corredores conservan la base. El robo automático modela la carrera de primera a segunda comparando tiempos de llegada y de tiro.
+- 5.03–5.06. Orden circular de nueve puestos por equipo con el mismo avatar controlable. Bolas, strikes, foul con dos strikes, toque de sacrificio en foul, foul tip, golpe al bateador, base por bolas, tercer strike suelto y avances obligatorios. El lanzamiento centrado deja normalmente fuera de juego las bolas y los golpes al bateador. La recepción del foul tip se estima a partir de la proyección hacia el receptor.
+- 5.08–5.09. En atrapadas y elevados al cuadro los corredores conservan la base. No se simulan relevos defensivos ni avances tras la atrapada. El robo automático modela la carrera de primera a segunda comparando tiempos de llegada y de tiro.
 - 6.01–6.02. Interferencia de corredor y obstrucción según proximidad y trayectoria. En temporada regular se reconoce una inversión de un lanzamiento ya iniciado con corredores como balk. La pérdida de señal o el mero paso del tiempo no lo activan.
 - 7.01. Arcade permite 1, 3, 5 o 9 entradas con zona ampliada. Temporada regular dura nueve, ajusta la zona al plato y coloca al turno anterior en segunda al empezar cada media entrada extra. Se aplica el cierre anticipado del local y se cuentan todas las carreras de un jonrón exterior.
 - 9.04. Las impulsadas se llevan por turno de alineación. La atribución es simplificada y no sustituye al anotador oficial.

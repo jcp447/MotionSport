@@ -117,9 +117,15 @@ describe('advanced bowling match',()=>{
       game.frame(true)
       for(let i=0;i<13;i++) {const p=sample(0,0,-12)!; stroke.update(p);game.track!(0,p,0);step(game,2)}
       expect(frames(game).phase).toBe('backswing')
+      const gathered=game.frame().entities.find(e=>e.kind==='player')!
+      expect(gathered.z).toBeLessThan(player.z)
+      expect(player.z-gathered.z).toBeLessThan(.51)
       expect(frames(game).guide).toBeUndefined()
       for(let i=0;i<9;i++) {const p=sample(-1,2,16,-75)!;stroke.update(p);game.track!(0,p,0);step(game,2)}
       expect(frames(game).phase).toBe('forward')
+      const drive=game.frame().entities.find(e=>e.kind==='player')!
+      expect(drive.z).toBeLessThan(gathered.z)
+      expect(drive.crouch!).toBeGreaterThan(gathered.crouch!)
       const beforeRelease=game.frame().entities.find(e=>e.kind==='ball')!
       game.act(0,stroke.release(time(),1)!)
       const afterRelease=game.frame().entities.find(e=>e.kind==='ball')!

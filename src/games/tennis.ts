@@ -417,7 +417,7 @@ export function createGame(config: GameConfig): GameEngine {
       g.pose = pose ?? undefined
       if (!pose) { g.current = undefined; g.restingY = undefined; avatars[i].arm = undefined; continue }
       const p = avatars[i]
-      p.arm = solveArm(pose)
+      p.arm = solveArm(pose, TENNIS_RACKET, i===hitter && (phase==='ready'||phase==='toss'))
       g.current = worldRacket(p.arm, p, p.yaw!)
       if (g.previous && now>swingAt[i]+215 && (phase === 'ready' || phase === 'toss' || phase === 'flight')) {
         const speed = g.previous.rotation.angleTo(g.current.rotation)*120
@@ -549,7 +549,9 @@ export function createGame(config: GameConfig): GameEngine {
       if (!serving && !close && (i !== receiver || Math.abs(to.z-g.current.center.z) > .85)) continue
       const exact = (serving || close) ? sweepStrings(from, to, previous, g.current, dt) : null
       const assisted = !exact || exact.fraction > before
-      const hit = assisted ? (!serving && close && assistedSweep(from, to, previous, g.current, dt, before, side, flightAge)) : exact
+      const hit = assisted ? (serving
+        ? timer > .25 && sweepStrings(from, to, previous, g.current, dt, .078)
+        : close && assistedSweep(from, to, previous, g.current, dt, before, side, flightAge)) : exact
       if (!serving && i === receiver && distance < (nearestMiss?.gap ?? Infinity) + .55) {
         const strings = closestOnStrings(to, g.current)
         const gap = Math.max(0, strings.distanceTo(to) - ballRadius)
@@ -564,10 +566,10 @@ export function createGame(config: GameConfig): GameEngine {
       const earlier = g.timeline.sample(now - 33, false)
       const seconds = earlier ? (g.pose.time - earlier.time) / 1000 : 0
       if (!earlier || seconds <= .004 || seconds >= .081) continue
-      const old = worldRacket(solveArm(earlier), avatars[i], avatars[i].yaw!)
+      const old = worldRacket(solveArm(earlier, TENNIS_RACKET, serving), avatars[i], avatars[i].yaw!)
       const was = hit.string.clone().applyQuaternion(old.rotation).add(old.center)
       hit.velocity.copy(hit.string).applyQuaternion(g.current.rotation).add(g.current.center).sub(was).divideScalar(seconds)
-      if (serving && (now-lastOverheadPreparation > 750 || hit.point.y < 1.99 || hit.velocity.z*forward < .25)) continue
+      if (serving && (now-lastOverheadPreparation > 950 || hit.point.y < 1.99 || hit.velocity.z*forward < .25)) continue
       if (serving ? hit.velocity.length() < .72 : !playingStroke(hit.velocity, seconds, hit.normal, forward, assisted)) continue
       if (!serving && g.stroke.oscillating(g.pose.time)) continue
       if (best && (best.assisted !== assisted ? !best.assisted : best.contact.fraction <= hit.fraction)) continue
@@ -735,7 +737,7 @@ export function createGame(config: GameConfig): GameEngine {
               : phase === 'flight' || phase === 'toss' ? 'focus' : 'ready'
         if (!pose) { p.arm = undefined; return p }
         // The measured arm is already solved if there was no prediction on this frame.
-        p.arm = pose === g.pose && p.arm ? p.arm : solveArm(pose)
+        p.arm = pose === g.pose && p.arm ? p.arm : solveArm(pose, TENNIS_RACKET, player===hitter && (phase==='ready'||phase==='toss'))
         if (human(player)) controllers.push({ player, pose, racket: p.arm.rotation })
         return p
       })

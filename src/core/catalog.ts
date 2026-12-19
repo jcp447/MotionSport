@@ -73,10 +73,6 @@ export const sports: Sport[] = [
       "bunt",
       "power",
       "pitch",
-      "fastball",
-      "curve",
-      "screwball",
-      "splitter",
     ],
   },
   {

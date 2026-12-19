@@ -35,7 +35,7 @@ const vec = ({ x, y, z }: Vec3): Vec3 => ({ x, y, z })
  * reachable wrist target from the controller's direction and a short linear
  * impulse. Preserve the entire measured rotation, including twist, at the grip.
  */
-export function solveArm(pose: ArmInput, grip: Grip = TENNIS_RACKET): ArmPose {
+export function solveArm(pose: ArmInput, grip: Grip = TENNIS_RACKET, serving = false): ArmPose {
   const side = pose.hand === 'right' ? -1 : 1
   const delta = new Quaternion().copy(pose.q).normalize()
   const direction = new Vector3(side * Math.cos(readyTilt), Math.sin(readyTilt), 0).applyQuaternion(delta)
@@ -49,7 +49,10 @@ export function solveArm(pose: ArmInput, grip: Grip = TENNIS_RACKET): ArmPose {
   if (pose.displacement) reach.add(pose.displacement)
   const overhead = Math.max(0, Math.min(1, (direction.y - .70) / .25))
   reach.y += .10 * overhead
-  reach.z = Math.max(.095 - .28 * overhead, reach.z)
+  // Only unload the chest guard for an elevated, rearward service wind-up.
+  const load = serving ? Math.min(1, Math.max(0, (-direction.z-.08)/.55))
+    * Math.min(1, Math.max(0, (direction.y-.32)/.4)) : 0
+  reach.z = Math.max(.095 - .28 * overhead - .44*load, reach.z - .40*load)
   const {wrist,elbow} = solveArmReach(shoulder,reach,side)
 
   // In mesh coordinates +X runs down the shaft and +Z is the string normal.

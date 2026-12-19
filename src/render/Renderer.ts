@@ -6,6 +6,7 @@ import { BowlingLaneView } from './bowlingLaneView'
 import { BeachDust } from './beachDust'
 import { drawVolleyballContactOverlay, volleyballContactColors } from './volleyballContactOverlay'
 import { drawBaseballContactOverlay } from './baseballContactOverlay'
+import { baseballBat } from '../core/baseballBat'
 import { baseballBoard, baseballFenceHalfWidth, baseballFenceZ } from '../core/baseballField'
 import * as THREE from "three";
 import type { GameFrame, SportId } from "../core/types";
@@ -115,6 +116,10 @@ export class Renderer {
   private tailMatrix = new THREE.Matrix4();
   private baseballTail?: THREE.InstancedMesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
   private baseballTrace?: THREE.LineSegments<THREE.BufferGeometry,THREE.LineBasicMaterial>;
+  private baseballBatTrail?: THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>;
+  private batTrailSamples: {tip:THREE.Vector3; inner:THREE.Vector3}[] = [];
+  private batTrailTip = new THREE.Vector3();
+  private batTrailSpeed = 0;
   private baseballScoreboard?: {
     ctx: CanvasRenderingContext2D; texture: THREE.CanvasTexture; material: THREE.MeshBasicMaterial; last: string;
   };
@@ -400,6 +405,58 @@ export class Renderer {
         }
       }
     }
+    if (this.sport === "baseball") {
+      const bat = this.objects.get("batter")?.getObjectByName("tracked-baseball-bat");
+      if (bat?.visible && frame.entities.some(e=>e.id==="batter" && e.baseballBat)) {
+        bat.updateWorldMatrix(true, false);
+        // The modeled bat runs along local Z; sample its barrel end in world space.
+        const tip = this.batTrailTip.set(0, 0, baseballBat.tip-baseballBat.lowerHand).applyMatrix4(bat.matrixWorld);
+        const previous = this.batTrailSamples[0];
+        const distance = previous ? tip.distanceTo(previous.tip) : 0;
+        if (distance > 2 || dt > .15) {
+          this.batTrailSamples.length = 0;
+          this.batTrailSpeed = 0;
+        } else {
+          this.batTrailSpeed = Math.max(this.batTrailSpeed*Math.exp(-dt*23), distance/Math.max(dt, 1/120));
+        }
+        const sample = this.batTrailSamples.length === 7 ? this.batTrailSamples.pop()!
+          : {tip:new THREE.Vector3(), inner:new THREE.Vector3()};
+        sample.tip.copy(tip);
+        sample.inner.set(0,0,baseballBat.sweetSpot-baseballBat.lowerHand).applyMatrix4(bat.matrixWorld);
+        this.batTrailSamples.unshift(sample);
+      } else {
+        this.batTrailSamples.length = 0;
+        this.batTrailSpeed = 0;
+      }
+      if (!this.baseballBatTrail) {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(7 * 6), 3).setUsage(THREE.DynamicDrawUsage));
+        geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(7 * 8), 4).setUsage(THREE.DynamicDrawUsage));
+        geometry.setIndex(Array.from({length:6},(_,i)=>[2*i,2*i+1,2*i+2,2*i+2,2*i+1,2*i+3]).flat());
+        this.baseballBatTrail = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+          side: THREE.DoubleSide, forceSinglePass: true,
+          vertexColors: true, transparent: true, opacity: 0, depthWrite: false,
+        }));
+        this.baseballBatTrail.frustumCulled = false;
+        this.baseballBatTrail.renderOrder = 1;
+        this.scene.add(this.baseballBatTrail);
+      }
+      const trail = this.baseballBatTrail;
+      const positions = trail.geometry.getAttribute("position"), colors = trail.geometry.getAttribute("color");
+      const speed = THREE.MathUtils.smoothstep(this.batTrailSpeed, 1.8, 8);
+      const count = this.batTrailSamples.length;
+      for (let i=0; i<count; i++) {
+        const {tip,inner}=this.batTrailSamples[i];
+        positions.setXYZ(i*2,tip.x,tip.y,tip.z);
+        positions.setXYZ(i*2+1,inner.x,inner.y,inner.z);
+        colors.setXYZW(i*2,1,.92,.65,1-i/6);
+        colors.setXYZW(i*2+1,1,.77,.42,0);
+      }
+      positions.needsUpdate = colors.needsUpdate = true;
+      trail.geometry.setDrawRange(0, Math.max(0,count-1)*6);
+      trail.material.opacity = .54 * speed;
+      trail.visible = speed > .01 && count > 1;
+    }
     this.beachDust?.update(frame.entities,dt);
     if (shadows) {
       for (const e of frame.entities) {
@@ -549,6 +606,8 @@ export class Renderer {
     this.baseballTail?.dispose();
     this.baseballTrace?.geometry.dispose();
     this.baseballTrace?.material.dispose();
+    this.baseballBatTrail?.geometry.dispose();
+    this.baseballBatTrail?.material.dispose();
     this.baseballScoreboard?.material.dispose();
     this.baseballScoreboard?.texture.dispose();
     this.scene.traverse((object) => {

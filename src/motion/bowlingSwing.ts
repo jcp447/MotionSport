@@ -49,6 +49,8 @@ export class BowlingSwing {
     // Signed impulse and pitch rate reject an intentional backswing even at
     // high acceleration. Forward-only strokes still work from a ready hand.
     const direction = bowlingStrokeDirection(r)
+    // Braking before pointerup is not a second backswing.
+    if (direction === -1 && this.stage==='forward' && this.count>=2 && pose.time-this.peakAt<125) return
     if (direction === -1) {
       this.stage = 'backswing'
       this.velocity = 0

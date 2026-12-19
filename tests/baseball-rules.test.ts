@@ -5,6 +5,7 @@ import { Quaternion, Vector3 } from 'three'
 import { GripFusion } from '../src/motion/fusion'
 import { flatPhone, stringsToPhone } from '../src/motion/grip'
 import { baseballBat, baseballRadius } from '../src/core/baseballBat'
+import { baseballPlateZ } from '../src/core/baseballField'
 import { createGame, pitchDuration } from '../src/games/baseball'
 import { pathRuling, occupy, advanceAward, automaticSteal, countsBeforeThird, forceActive, infieldFly, pitchCall, strikeZone, winningRuns } from '../src/games/baseballRules'
 import type { GameConfig } from '../src/core/types'
@@ -12,16 +13,16 @@ import type { GameConfig } from '../src/core/types'
 const config: GameConfig = {sport:'baseball',mode:'quick',difficulty:'normal',doubles:false,
   players:['A','B'].map(id=>({id,name:id,color:'#229944'}))}
 const gameOf = (regular=false) => createGame({...config,baseballInnings:1,baseballRules:regular?'regular':'arcade'})
-function send(game: ReturnType<typeof gameOf>, aim=0,loft=-.3) {
+function send(game: ReturnType<typeof gameOf>, power = .5) {
   const pitcher = game.frame().baseball!.scoreboard!.half === 'top' ? 1 : 0
-  game.act(pitcher,{kind:'pitch',aim,loft,power:.5,spin:0})
+  game.act(pitcher, { kind: 'pitch', aim: 0, power, spin: 0 })
   expect(game.frame().baseball!.phase).toBe('pitch')
   game.step(1.2)
   const frame = game.frame()
   if (!frame.finished) game.step(1.8)
   return frame
 }
-it('plays nine innings, puts the previous batter at second in each extra half and walks off',()=>{
+function startExtraInnings() {
   const game = gameOf(true)
   for(let half=0;half<18;half++){
     const board=game.frame().baseball!
@@ -30,21 +31,27 @@ it('plays nine innings, puts the previous batter at second in each extra half an
     expect(board.scoreboard!.bases).toEqual([false,false,false])
     for(let i=0;i<9;i++)send(game)
   }
+  return game
+}
+it('plays nine innings and puts the previous batter at second in each extra half', () => {
+  const game = startExtraInnings()
   expect(game.frame().baseball).toMatchObject({automaticRunner:9,battingOrder:1,scoreboard:{inning:10,bases:[false,true,false]}})
   for(let i=0;i<9;i++)send(game)
   expect(game.frame().baseball).toMatchObject({automaticRunner:9,scoreboard:{half:'bottom',bases:[false,true,false]}})
-  for(let i=0;i<12;i++)send(game,1)
-  expect(game.frame().winner).toBe(1)
-  expect(game.frame().finished).toBe(true)
+  expect(game.frame().finished).toBe(false)
 })
 it('uses a plate-sized strike zone including tangency and excludes the rounded corner',()=>{
   expect(strikeZone(.18+baseballRadius,1,true)).toBe(true)
   expect(strikeZone(.24,1.34,true)).toBe(false)
   expect(strikeZone(.4,1,false)).toBe(true)
 })
-it('awards first on body contact outside the zone',()=>{
-  const game=gameOf(true)
-  expect(send(game,-.41).baseball).toMatchObject({call:{en:'Hit by pitch'},scoreboard:{bases:[true,false,false]}})
+it('calls a strike in regular play when the old aim would have targeted the batter', () => {
+  const game = gameOf(true)
+  game.act(1, { kind: 'pitch', aim: -.41, loft: -.3, power: .5, spin: 1 })
+  game.step(1.2)
+  expect(game.frame().baseball).toMatchObject({
+    result: 'strike', battingOrder: 1, scoreboard: { balls: 0, strikes: 1, bases: [false, false, false] },
+  })
 })
 it.each([
   ['foul','foul',true],['foulBunt','out',true],['tip','foul',false],['tip','out',true],
@@ -147,8 +154,9 @@ for(const hand of ['right','left'] as const) {
     let hits=0
     for(let i=0;i<20;i++){
       const game=gameOf()
-      game.act(1,{kind:'pitch',power:.5,aim:(i%5-2)*.07,spin:0})
-      const center=pitchDuration('fastball',.5)-.035+(i%4-1.5)*.009
+      const power = .35 + (i % 5) * .075
+      game.act(1,{kind:'pitch',power,aim:0,spin:0})
+      const center=pitchDuration('fastball',power)-.035+(i%4-1.5)*.009
       for(let j=0;j<125;j++){
         const t=j/120, progress=(t-center)/.20
         const phoneQ=progress<=0 ? load.clone().slerp(impact,Math.max(0,progress+1)) : impact.clone().slerp(finish,Math.min(progress,1))
@@ -175,59 +183,67 @@ it('separates interference, delayed protection and an immediate obstruction awar
   const bases=[true,true,true]
   expect(occupy(bases,1)).toBe(1)
 })
-it('advances on a reversed delivery with runners, without adding a ball or changing the batter',()=>{
-  const game=gameOf(true)
-  send(game,-.41)
-  const signal=(t:number,z:number)=>game.track!(1,{time:t,epoch:1,hand:'right',q:flatPhone,
-    omega:{x:0,y:0,z:0},acceleration:{x:0,y:0,z}},t)
-  signal(3000,-7)
-  signal(3030,2.7)
-  signal(3060,-6)
-  expect(game.frame().baseball).toMatchObject({phase:'dead',call:{en:'Balk · advance one base'},
-    battingOrder:2,scoreboard:{balls:0,strikes:0,bases:[false,true,false]}})
+it('advances on a reversed delivery with runners, without adding a ball or changing the batter', () => {
+  const game = startExtraInnings()
+  const signal = (time: number, z: number) => game.track!(1, {
+    time, epoch: 1, hand: 'right', q: flatPhone, omega: { x: 0, y: 0, z: 0 }, acceleration: { x: 0, y: 0, z },
+  }, time)
+  signal(600_000, -7)
+  signal(600_030, 2.7)
+  signal(600_060, -6)
+  expect(game.frame().baseball).toMatchObject({ phase: 'dead', call: { en: 'Balk · advance one base' },
+    battingOrder: 1, scoreboard: { balls: 0, strikes: 0, bases: [false, false, true] } })
 })
-it('does not call a balk on reconnection or a pause in preparation',()=>{
-  const game=gameOf(true)
-  send(game,-.41)
-  const pose={epoch:1,hand:'right' as const,q:flatPhone,omega:{x:0,y:0,z:0}}
-  for(const [t,z] of [[3000,-7],[3030,2.7],[4400,-6]])game.track!(1,{...pose,time:t,acceleration:{x:0,y:0,z}},t)
-  expect(game.frame().baseball).toMatchObject({phase:'ready',scoreboard:{bases:[true,false,false]}})
+it('does not call a balk on reconnection or a pause in preparation', () => {
+  const game = startExtraInnings()
+  const pose = { epoch: 1, hand: 'right' as const, q: flatPhone, omega: { x: 0, y: 0, z: 0 } }
+  for (const [time, z, epoch] of [
+    [600_000, -7, 1], [600_030, 2.7, 1], [600_060, -6, 2],
+    [600_100, -7, 2], [600_130, 2.7, 2], [601_300, -6, 2],
+  ]) game.track!(1, { ...pose, epoch, time, acceleration: { x: 0, y: 0, z } }, time)
+  expect(game.frame().baseball).toMatchObject({ phase: 'ready', scoreboard: { bases: [false, true, false] } })
 })
-it('lets an automatic runner steal second on a slow delivery',()=>{
-  const game=gameOf(true)
-  send(game,-.41)
-  send(game,1)
-  send(game,1)
-  const f=send(game,1)
-  expect(f.baseball).toMatchObject({call:{en:'Stolen base'},scoreboard:{bases:[false,true,false],balls:3}})
-})
-it('times each pitch separately and keeps the original fixed step',()=>{
-  for (const kind of ['fastball','curve','screwball','splitter'] as const) {
-    const game=gameOf()
-    game.act(1,{kind,aim:0,spin:0,power:.55})
-    game.act(1,{kind:'pitch',aim:0,spin:0,power:.55})
-    let tick=0
-    while(game.frame().entities[0].z<6 && tick<180){game.step(1/120);tick++}
-    expect(tick/120).toBeGreaterThan(.79)
-    expect(Math.abs(tick/120-pitchDuration(kind,.55))).toBeLessThan(.03)
-  }
+it('times the fixed-step pitch by power for every legacy kind', () => {
+  const settleTimes = [.15, .55, .9].map(power => {
+    const duration = pitchDuration('fastball', power)
+    for (const kind of ['curve', 'screwball', 'splitter', undefined] as const)
+      expect(pitchDuration(kind, power)).toBe(duration)
+
+    const game = gameOf()
+    game.act(1, { kind: 'pitch', aim: 0, spin: 0, power })
+    let ticks = 0
+    let before=game.frame().entities[0]
+    while (game.frame().entities[0].z < baseballPlateZ && ticks < 180) {
+      before=game.frame().entities[0]
+      game.step(1 / 120)
+      ticks++
+    }
+    const after=game.frame().entities[0]
+    expect(after.z).toBeGreaterThanOrEqual(baseballPlateZ)
+    const fraction=(baseballPlateZ-before.z)/(after.z-before.z)
+    expect(after.x).toBeCloseTo(0,6)
+    expect(before.y+(after.y-before.y)*fraction).toBeCloseTo(1.10,3)
+    expect(Math.abs(ticks / 120 - duration)).toBeLessThan(1 / 120 + 1e-8)
+    return ticks
+  })
+  expect(settleTimes[0]).toBeGreaterThan(settleTimes[1])
+  expect(settleTimes[1]).toBeGreaterThan(settleTimes[2])
 })
 
-it('receives high, low and wide pitches in the pocket and keeps the ball there through the call',()=>{
-  for(const [aim,loft] of [[0,0],[.62,0],[.85,0],[0,.58],[0,.98],[.45,-.55],[-.16,.22]]) {
-    const game=gameOf()
-    game.act(1,{kind:'pitch',aim,loft,power:.5,spin:0})
-    for(let i=0;i<140 && game.frame().baseball!.phase==='pitch';i++)game.step(1/120)
-    const result=game.frame().baseball!.result
-    expect(result,JSON.stringify({aim,loft})).toBe(aim>.8 || loft>.9?'ball':'strike')
-    for(let i=0;i<6;i++) {
-      const f=game.frame()
-      expect(f.baseball!.possession).toBe('catcher')
-      const pocket=f.entities.find(e=>e.id==='catcher')!.baseballGlove!
-      expect(f.entities[0]).toMatchObject(pocket)
+it('receives pitches of different speeds and keeps each ball in the pocket through the call', () => {
+  for (const power of [.15, .5, .95]) {
+    const game = gameOf()
+    game.act(1, { kind: 'pitch', aim: 0, power, spin: 0 })
+    for (let i = 0; i < 140 && game.frame().baseball!.phase === 'pitch'; i++) game.step(1 / 120)
+    expect(game.frame().baseball?.result).toBe('strike')
+    for (let i = 0; i < 6; i++) {
+      const frame = game.frame()
+      expect(frame.baseball?.possession).toBe('catcher')
+      const pocket = frame.entities.find(entity => entity.id === 'catcher')!.baseballGlove!
+      expect(frame.entities[0]).toMatchObject(pocket)
       game.step(.1)
     }
-    expect(game.drainBaseballSounds!().filter(e=>e.kind==='glove')).toHaveLength(1)
+    expect(game.drainBaseballSounds!().filter(event => event.kind === 'glove')).toHaveLength(1)
   }
 })
 
@@ -291,6 +307,8 @@ for (const hand of ['right','left'] as const) {
     const soft=run(0,-1.15,0), left=run(-3,-13,0,50), right=run(3,-13,0,-50)
     for(const p of [soft,left,right])expect(p.stage).toBe('released')
     expect(soft.power).toBeLessThan(left.power)
-    expect(left.aim).toBeLessThan(right.aim)
+    expect(right.power).toBeCloseTo(left.power, 1)
+    for (const pitch of [soft, left, right])
+      expect(pitch.plate).toMatchObject({ x: 0, y: 1.10, z: baseballPlateZ })
   })
 }

@@ -34,6 +34,22 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
   const [fusion] = useState(() => new GripFusion(true))
   const [access, setAccess] = useState<Access>('off')
   const [telemetry, setTelemetry] = useState(emptyTelemetry)
+  const recording=useRef<unknown[]>([])
+  const [logging,setLogging]=useState(false)
+  const capture=useRef(false)
+  const toggleLog=()=>{
+    if(!capture.current) recording.current=[]
+    else {
+      const url=URL.createObjectURL(new Blob([JSON.stringify({sport,hand,samples:recording.current})],{type:'application/json'}))
+      const link=document.createElement('a')
+      link.href=url
+      link.download='motion-'+sport+'.json'
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(url),2000)
+    }
+    capture.current=!capture.current
+    setLogging(capture.current)
+  }
   const [pose, setPose] = useState<MotionPose | null>(null)
   const [source, setSource] = useState<GripFusion['source']>('missing')
   const [points, setPoints] = useState<number[]>([])
@@ -122,6 +138,8 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
           ? {x:0,y:0,z:0} : pose.acceleration,
         omega:Math.hypot(pose.omega.x,pose.omega.y,pose.omega.z)<2.4 ? {x:0,y:0,z:0} : pose.omega,
       } : pose
+      if(capture.current && recording.current.length<3600)
+        recording.current.push({raw:reading,scale:fusion.basis.scale,normalized:next,hz:fusion.hz,ageMs:performance.now()-reading.t})
       if (next && bowlingHeld.current && sport==='bowling') bowlingSwing.update(next)
       if (next) callbacks.current.tracking.onPose(next)
       else if (wasReady && !fusion.ready) callbacks.current.tracking.onEnd()
@@ -163,7 +181,7 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
       lastSample = lastMotion = t
       if (tracking.enabled) {
         if (sport==='bowling' && !fusion.ready) {
-          engine.ingest(readMotion(event,angles,screenDegrees(),t))
+          engine.ingest(fusion.basis.read(readMotion(event,angles,screenDegrees(),t),true))
           if (t-lastDisplay>=100) display(t,engine.telemetry)
         }
         track({ ...sample, orientationTime: angleTime })
@@ -223,6 +241,6 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
     bowlingSwing.reset()
     engine.resetWindow()
   }, [bowlingSwing, engine])
-  return { access, active, start, stop, calibrate, telemetry, points, pose, source, armBowling, releaseBowling, cancelBowling,
+  return { logging,toggleLog,access, active, start, stop, calibrate, telemetry, points, pose, source, armBowling, releaseBowling, cancelBowling,
     protectImpact }
 }

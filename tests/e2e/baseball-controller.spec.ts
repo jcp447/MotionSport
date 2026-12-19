@@ -7,7 +7,7 @@ declare global {
   interface Window { baseballImu: { drive: number } }
 }
 
-test('two baseball phones calibrate in the match and a pitch gesture reaches the shared scoreboard', async ({ browser, page }) => {
+test('two baseball phones calibrate in the match and gesture and touch pitches reach the shared scoreboard', async ({ browser, page }) => {
   test.setTimeout(90_000)
   // Keep the pairing and sensor timing independent of headless software rasterization.
   await page.addInitScript(() => {
@@ -55,10 +55,13 @@ test('two baseball phones calibrate in the match and a pitch gesture reaches the
     await batter.getByRole('button',{name:'Ajustes del mando'}).click()
     await expect(batter.getByRole('button',{name:'Recalibrar'})).toBeVisible()
     await batter.getByRole('button',{name:'Cerrar ajustes'}).click()
-    await expect(batter.getByRole('button', { name: 'Curva', exact: true })).toHaveCount(0)
+    for (const phone of [batter, pitcher]) {
+      await expect(phone.getByRole('group', { name: 'Tipo de lanzamiento' })).toHaveCount(0)
+      await expect(phone.getByRole('group', { name: 'Zona de lanzamiento' })).toHaveCount(0)
+      await expect(phone.getByRole('button', { name: /^(Recta|Curva|Alto · Derecha)$/ })).toHaveCount(0)
+    }
     await expect(pitcher.getByRole('button', { name: 'Golpear', exact: true })).toHaveCount(0)
     await expect(pitcher.getByRole('button', { name: 'Lanzar', exact: true })).toHaveCount(0)
-    await pitcher.getByRole('button', { name: 'Recta', exact: true }).click()
     await page.getByRole('button', { name: 'Diagnóstico', exact: true }).click()
     const diagnostics = page.getByTestId('baseball-pitch-diagnostics')
     const drive = (value: number) => pitcher.evaluate(value => { window.baseballImu.drive = value }, value)
@@ -72,12 +75,14 @@ test('two baseball phones calibrate in the match and a pitch gesture reaches the
     }
     await release()
     await expect(board.getByText('S 1', { exact: true })).toBeVisible()
-    await expect(pitcher.getByRole('group', { name: 'Tipo de lanzamiento' })).toBeVisible()
-    const target = pitcher.getByRole('button', { name: 'Alto · Derecha' })
-    await target.click()
-    await expect(target).toHaveAttribute('aria-pressed', 'true')
-    await expect(diagnostics).toContainText('0.48')
-    await release()
+    await expect(diagnostics).toContainText('Potencia')
+    await pitcher.getByRole('button', { name: 'Ajustes del mando' }).click()
+    await pitcher.getByRole('button', { name: 'Solo táctil' }).click()
+    await pitcher.getByRole('button', { name: 'Cerrar ajustes' }).click()
+    await expect(pitcher.getByRole('button', { name: /^(Recta|Curva|Alto · Derecha)$/ })).toHaveCount(0)
+    const pitchButton = pitcher.getByRole('button', { name: 'Lanzar', exact: true })
+    await expect(pitchButton).toBeVisible()
+    await pitchButton.click()
     await expect(board.getByText('S 2', { exact: true })).toBeVisible()
   } finally {
     await Promise.all(contexts.map(context => context.close()))

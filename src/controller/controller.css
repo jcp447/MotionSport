@@ -53,13 +53,6 @@
 .ctrl-actions>button:only-child{grid-column:span 2}
 .ctrl-actions>button:active{transform:translateY(1px);background:#d7e7bd}
 .ctrl-pitch{display:grid;gap:12px;margin:12px 0}
-.ctrl-pitch-types,.ctrl-pitch-targets{display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
-.ctrl-pitch fieldset{margin:0;padding:8px;border:1px solid #bdc9b9;border-radius:10px}
-.ctrl-pitch legend{padding:0 6px;font-weight:700}
-.ctrl-pitch-targets{grid-template-columns:repeat(3,minmax(0,1fr))}
-.ctrl-pitch-types button,.ctrl-pitch-targets button{touch-action:manipulation;min-height:44px;border:1px solid #bdc9b9;border-radius:8px;background:#f3f6eb;color:var(--ctrl-ink);font-weight:750}
-.ctrl-pitch-targets button{font-size:19px}
-.ctrl-pitch button[aria-pressed=true]{background:var(--ctrl-bright);border-color:#85a546}
 .ctrl-action-log{font-size:12px;font-weight:650;min-height:33px;color:#516746;margin:4px 0 8px;animation:ctrl-flash .28s ease-out}
 .ctrl-controls .ctrl-panel{background:#f6f8ef}.ctrl-controls .ctrl-panelhead{padding:12px;font-size:13px}
 .ctrl-range{margin:9px 0}.ctrl-range>span,.ctrl-handed{display:flex;justify-content:space-between;align-items:center;gap:10px}

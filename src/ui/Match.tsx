@@ -392,7 +392,7 @@ export function Match({
     if (config.sport !== "baseball" || !frame?.baseball?.scoreboard) return true;
     const batterIndex = frame.baseball.scoreboard.half === "top" ? 0 : 1;
     const isBatter = local === batterIndex;
-    const isPitchAction = ["pitch", "fastball", "curve", "screwball", "splitter"].includes(kind);
+    const isPitchAction = kind === "pitch";
     if (frame.baseball.phase === "ready") return !isBatter && isPitchAction;
     if (frame.baseball.phase === "pitch") return isBatter && !isPitchAction;
     return false;
@@ -594,7 +594,7 @@ export function Match({
                 [t("Dirección", "Aim"), aim, setAim, -1],
                 [t("Efecto", "Spin"), spin, setSpin, -1],
               ] as const
-            ).map(([label, value, set, min]) => (
+            ).filter((_,i)=>!i || frame.baseball?.phase!=="ready").map(([label, value, set, min]) => (
               <label key={label}>
                 {label}
                 <input
@@ -608,9 +608,9 @@ export function Match({
               </label>
             ))}
           </div>
-          {config.sport === "baseball" && (
+          {config.sport === "baseball" && frame.baseball?.phase!=="ready" && (
             <label className="baseball-loft">
-              {t("Altura del lanzamiento", "Pitch height")}
+              {t("Elevación del bateo", "Bat lift")}
               <input type="range" min="-1" max="1" step=".01" value={loft} onChange={(e) => setLoft(+e.target.value)} />
             </label>
           )}

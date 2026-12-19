@@ -44,7 +44,7 @@ type Attempt=typeof spikeAttempts[number]&{gentle?:true; grip?:'landscape'|'port
 const attempts:Attempt[]=[...spikeAttempts,...spikeAttempts.filter((_,i)=>i%12===7)
   .map(row=>({...row,strength:4.8,gentle:true as const}))]
 
-function simulatePhone(trial:Attempt) {
+function simulatePhone(trial:Attempt,sign=1) {
   const filter=new GripFusion(true)
   const inbox=new PoseInbox()
   let previous:Quaternion|undefined
@@ -65,7 +65,7 @@ function simulatePhone(trial:Attempt) {
     }
     previous=attitude
     before=now
-    const event={acceleration:linear,accelerationIncludingGravity:total,
+    const event={acceleration:linear.multiplyScalar(sign),accelerationIncludingGravity:total.multiplyScalar(sign),
       rotationRate:trial.gyro?{alpha:rotation.x,beta:rotation.y,gamma:rotation.z}:null} as unknown as DeviceMotionEvent
     const pose=filter.update(readMotion(event,orientation,trial.grip==='landscape'?90:0,now,true),trial.hand)
     if (!pose || now<0) return
@@ -89,7 +89,7 @@ function face(pitch:number,yaw:number,roll=0) {
     .premultiply(new Quaternion().setFromAxisAngle(Y,yaw))
 }
 
-function attempt(trial:Attempt,side:0|1=1,cpuTeammate=false,touch:2|3=3,early=false) {
+function attempt(trial:Attempt,side:0|1=1,cpuTeammate=false,touch:2|3=3,early=false,sign=1) {
   const matchBall=physics.makeBall()
   const spy=vi.spyOn(physics,'makeBall').mockReturnValueOnce(matchBall)
   const game=createGame(cpuTeammate ? {...config,players:config.players.slice(0,2)} : config)
@@ -114,7 +114,7 @@ function attempt(trial:Attempt,side:0|1=1,cpuTeammate=false,touch:2|3=3,early=fa
       }
     }
   }
-  const phone=simulatePhone(trial)
+  const phone=simulatePhone(trial,sign)
   for(let frame=-120;frame<0;frame+=trial.frameStride) phone(flatPhone,frame*1000/120,new Vector3())
   let event=0, receiver=-1, beginReceive=Infinity, touches=0, set=false, setAt=Infinity, attacker=-1
   let pressedAt=Infinity, acceptedAt=Infinity, impact:VolleyballFrame['impact'], magnus:Vec3|undefined, minimumHand=Infinity, limbError=0
@@ -367,14 +367,15 @@ it('leaves a badly aimed air attack free to hit the net or go out',()=>{
 })
 
 it.each(['right','left'] as const)('uses the screen plane rather than the top edge of the %s phone',hand=>{
-  const replay=(grip:Attempt['grip'],roll:number)=>{
+  const replay=(grip:Attempt['grip'],roll:number,sign=1)=>{
     const trial={...spikeAttempts[0],hand,grip,gyro:false}
-    const phone=simulatePhone(trial)
+    const phone=simulatePhone(trial,sign)
     for(let n=-120;n<0;n+=2) phone(flatPhone,n*1000/120,new Vector3())
     for(let n=0;n<40;n+=2) phone(face(.27,.20,roll),n*1000/120,new Vector3(1,-6,9))
     return phone(face(.27,.20,roll),40*1000/120,new Vector3(1,-6,9))!
   }
   const upright=replay('portrait',0), sideways=replay('landscape',hand==='right'?-Math.PI/2:Math.PI/2)
+  expect(volleyballGesture(replay('portrait',0,-1))).toEqual(volleyballGesture(upright))
   for(const sample of [upright,sideways]) {
     expect(volleyballGesture(sample).airStrike).toBe(true)
     expect(volleyballGesture(sample).acceleration.z).toBeCloseTo(9,7)
@@ -466,3 +467,14 @@ it('meets the airborne spike acceptance rate with calibrated, sensor-driven play
   expect(teammateHits.length/teammateSets.length).toBeGreaterThanOrEqual(.95)
   expect(teammateHits.every(row=>keptAhead(row)&&row.band!<=2)).toBe(true)
 },120_000)
+
+it('delivers the same volleyball impulse and spin with mirrored accelerometer conventions',()=>{
+  for(const trial of spikeAttempts.slice(0,8)){
+    const ref=attempt(trial)
+    const other=attempt(trial,1,false,3,false,-1)
+    expect(ref.contact).toBe(true)
+    expect(other.outgoing).toEqual(ref.outgoing)
+    expect(other.spin).toEqual(ref.spin)
+    expect(other.impulse).toEqual(ref.impulse)
+  }
+})

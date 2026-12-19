@@ -1,3 +1,4 @@
+import {solveArm,TENNIS_RACKET} from '../src/motion/arm'
 import { overheadPose } from './overheadPose'
 import { describe, expect, it } from 'vitest'
 import { Quaternion, Vector3 } from 'three'
@@ -244,4 +245,27 @@ describe('two measured rackets in an authoritative tennis match', () => {
     g.act(0,action('toss'))
     expect(g.frame().entities.at(-1)!.x).toBeLessThan(f.entities[0].x)
   })
+})
+
+it('tracks a deeper service load and responds to different swing rates',()=>{
+  const load={...pose(0,0),q:overheadPose(0)}
+  expect(solveArm(load,TENNIS_RACKET,true).center.z).toBeLessThan(solveArm(load).center.z-.15)
+  const speeds=[3.5,6,9].map(rate=>{
+    const game=createGame(config)
+    for(let i=0;i<180;i++){
+      const t=i*dt
+      game.track!(0,{...pose(t*1000,0),q:overheadPose(.87+(t-.87)*rate/6)},t*1000)
+      game.step(dt,t*1000)
+      if(i===60)game.act(0,action('toss'))
+      const state=game.frame().tennis!
+      if(state.impact?.kind==='serve'){
+        const v=state.ballVelocity
+        return Math.hypot(v.x,v.y,v.z)
+      }
+    }
+    throw Error('Missed overhead swing at '+rate)
+  })
+  console.info('Service speeds',speeds)
+  expect(speeds[2]).toBeGreaterThan(speeds[0]*1.12)
+  expect(speeds[1]).toBeGreaterThan(speeds[0])
 })

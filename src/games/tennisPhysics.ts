@@ -111,7 +111,7 @@ export function readStroke(contact: StringContact, ball: TennisBall, avatar: Vec
     const alongStroke = (forward * (a.x*v.x + a.z*v.z) + a.y*v.y) / speed
     effort = clamp(speed / 3, 0, 1) * (.045 * clamp(alongStroke / 12, 0, 1) + .05 * clamp(Math.hypot(w.x,w.y,w.z) / 8, 0, 1))
   }
-  const power = clamp(.13 + normalSpeed * .09 + speed * .053 + Math.abs(ball.velocity.dot(face)) * .012 + effort, .12, 1.18)
+  const power = serving ? .12 + 1.06 * Math.tanh((.68*normalSpeed+.32*speed)/9.4+effort) : clamp(.13 + normalSpeed * .09 + speed * .053 + Math.abs(ball.velocity.dot(face)) * .012 + effort, .12, 1.18)
   const brush = clamp(tangent.y * .28, -1, 1)
   const sideSpin = clamp(-tangent.x * forward * .22, -1, 1)
   const lob = !serving && face.y > .31 && v.y > .35
@@ -182,7 +182,7 @@ export function launchMeasuredShot(ball: TennisBall, shot: PhysicalShot, forward
   const excessBrush = clamp((Math.abs(brush)-.79)/.21,0,1)*clamp((-.16-openness)/.33,0,1)
   const poorRelease = Math.max(closed,weak,excessBrush,shot.mishit ?? 0)
   let duration = Math.max(.39, distance / pace) * (1 + clamp(openness, -.65, .70) * .24)
-  if (serve) duration = Math.max(1.12 - .12 * Math.max(0, power - .75), duration)
+  if (serve) duration = Math.max(1.65 - .57 * power, duration)
   if (kind === 'forehand' || kind === 'backhand' || kind === 'topspin') {
     duration = Math.max(duration, minimumDriveTime(origin.y, openness)*(1-.28*poorRelease))
   }
