@@ -22,7 +22,7 @@ export function pinColliders() {
     }).flat())
     return RAPIER.ColliderDesc.convexHull(new Float32Array(points))!
       .setCollisionGroups(pinCollisionGroups).setMass(bowlingPinMass*(index?.10:.90))
-      .setFriction(.41).setRestitution(.071).setRestitutionCombineRule(softRestitution)
+      .setFriction(.46).setRestitution(.055).setRestitutionCombineRule(softRestitution)
       .setContactSkin(.0045).setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
       .setContactForceEventThreshold(5)
   })

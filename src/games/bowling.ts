@@ -85,7 +85,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
       for (let column = 0; column <= row; column++) {
         const p = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
           .setTranslation((column - row / 2) * pinSpacing,.001,headPin-row*pinRowDepth)
-          .setLinearDamping(.57).setAngularDamping(.88).setCcdEnabled(true).setSoftCcdPrediction(.040).setAdditionalSolverIterations(4))
+          .setLinearDamping(1.35).setAngularDamping(1.60).setCcdEnabled(true).setSoftCcdPrediction(.040).setAdditionalSolverIterations(4))
         const pin={id:'pin'+pins.length,body:p}
         for(const shape of shapes) pinHandles.set(world.createCollider(shape,p).handle,pin)
         pins.push(pin)
@@ -141,10 +141,9 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
 
   function deliver(action:Action) {
     if (!ready()) return
-    const motionShot = action.loft!==undefined
     const power = clamp(action.power,0,1), turn = clamp(action.aim,-1,1)
     const rotation = clamp(action.spin,-1,1), loft = clamp(action.loft??0,-1,1)
-    const yaw=aim[active].yaw+turn*(motionShot?.036:.050)
+    const yaw=aim[active].yaw+turn*.050
     const wasGripping=gripping()
     const hand=wasGripping?handInWorld():undefined
     const startX=hand?.x??aim[active].offset

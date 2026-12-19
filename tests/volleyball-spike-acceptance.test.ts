@@ -478,3 +478,11 @@ it('delivers the same volleyball impulse and spin with mirrored accelerometer co
     expect(other.impulse).toEqual(ref.impulse)
   }
 })
+
+it('accepts a progressive forward tip below the peak trigger on either sensor convention',()=>{
+  const trial={...spikeAttempts[2],strength:2.35,gentle:true as const,timing:-8}
+  const a=attempt(trial), b=attempt(trial,1,false,3,false,-1)
+  expect(a).toMatchObject({contact:true,kind:'tip',hitCount:1,pulses:1})
+  expect(b.outgoing).toEqual(a.outgoing)
+  expect(b.spin).toEqual(a.spin)
+})

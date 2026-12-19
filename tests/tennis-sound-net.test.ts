@@ -28,7 +28,8 @@ it('separates a fast mesh rebound, a dead ball and different tape deflections',(
   expect(mesh.v.z).toBeGreaterThan(2)
   expect(dead.v.z).toBeLessThan(.1)
   expect(tape.hit!.surface).toBe('tape')
-  expect(tape.v.y).toBeGreaterThan(6)
+  expect(tape.v.y).toBeGreaterThan(1)
+  expect(tape.v.y).toBeLessThan(3.5)
   expect(tape.v.z).toBeLessThan(0)
   expect(grazing.v.z).toBeLessThan(tape.v.z)
   expect(lowTape.v.z).toBeGreaterThan(4)
@@ -164,4 +165,33 @@ it('packs a single English announcer with non-overlapping score and result clips
 it('gives legacy entries a stable appearance based on identity',()=>{
   expect(fallbackAppearance('Lucía','woman')).toEqual(fallbackAppearance('Lucía','woman'))
   expect(fallbackAppearance('Lucía','woman')).not.toEqual(fallbackAppearance('Bruno','man'))
+})
+
+it('dissipates incoming energy across the tape and mesh',()=>{
+  for(const height of [.60,.94,1.01,1.045,1.075]) for(const speed of [1,8,18,35]) for(const spin of [-150,0,150]){
+    const hit=sweepTennisNet({x:0,y:height,z:.8},{x:0,y:height,z:-.8},ballRadius)!
+    const v={x:0,y:0,z:-speed}
+    reboundFromNet(v,{x:spin,y:spin,z:0},hit)
+    expect(Math.hypot(v.x,v.y,v.z)).toBeLessThanOrEqual(speed+1e-8)
+    expect(v.y).toBeLessThan(3.5)
+  }
+})
+it('can drive long or wide, and brush the same drive shorter',()=>{
+  function bounce(power:number,brush=0,aim=0){
+    const ball=makeBall()
+    ball.position.set(0,1.2,10)
+    launchMeasuredShot(ball,{kind:brush?'topspin':'forehand',power,openness:0,brush,aim,backhand:false,sideSpin:0,lobStyle:null},-1,4.115,1)
+    for(let i=0;i<400 && ball.position.y>ballRadius;i++){
+      const before=ball.position.clone()
+      fly(ball,1/240)
+      expect(sweepTennisNet(before,ball.position,ballRadius)).toBeUndefined()
+    }
+    return ball.position
+  }
+  const flat=bounce(1.1),top=bounce(1.1,1)
+  console.info('Drive depths',-flat.z,-top.z)
+  expect(-flat.z).toBeGreaterThan(11.92)
+  expect(-top.z).toBeLessThan(11.885)
+  expect(-bounce(.7).z).toBeLessThan(11.885)
+  expect(bounce(.85,0,1.35).x).toBeGreaterThan(4.15)
 })

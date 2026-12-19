@@ -169,6 +169,11 @@ export function launchMeasuredShot(ball: TennisBall, shot: PhysicalShot, forward
     depth = 3.6 + power * 6.6
     pace = 12.8 + power * 8.5
   }
+  // Above a firm drive, stop compensating for all the lift and Magnus
+  // acceleration. The contact sweep remains independent of the landing point.
+  const excess = serve || kind==='drop' || kind==='lob' ? 0 : clamp((power-.78)/.32,0,1)
+  const drive = excess*excess*(3-2*excess)
+  depth += drive*(3.25 + 2.4*clamp(openness,-.55,.55))
   const z = forward * depth
   const travelZ = Math.abs(z - origin.z)
   const x = serve ? -serverBoxSign * 2.1 + aim * 2.45 : softenSideline(origin.x + aim * travelZ * .71, width)
@@ -203,7 +208,10 @@ export function launchMeasuredShot(ball: TennisBall, shot: PhysicalShot, forward
     duration = Math.max(duration, minimumTime * (1 + .18 * Math.min(openness, 0)) * (1-poorRelease))
   }
   ball.spin.set(forward * brush * 110, shot.sideSpin * 92, forward * brush * aim * 26)
+  const actualSpin = ball.spin.x
+  ball.spin.x *= 1-drive*.92
   aimFlight(ball, target, duration)
+  ball.spin.x = actualSpin
   ball.velocity.y -= poorRelease * (serve ? 1.8 : 3.6)
   return target
 }

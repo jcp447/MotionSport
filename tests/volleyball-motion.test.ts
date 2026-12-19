@@ -727,3 +727,37 @@ it('keeps arm lengths across inferred contacts and assigns allies, rivals and tw
   expect(cameraShot('volleyball',frame,1.8,8,'p0').eye[2]).toBeGreaterThan(8)
   expect(cameraShot('volleyball',frame,1.8,8,'p1').eye[2]).toBeLessThan(-8)
 })
+
+it.each([30,60,120])('accepts a gradual pass once and rejects drift at %i Hz',hz=>{
+  function receive(peak:number){
+    const game=createGame(config)
+    game.act(0,{kind:'overhand',power:.6,aim:0,spin:0})
+    let receiver=-1,start=Infinity,previous=-1
+    const hits:number[]=[]
+    for(let n=0;n<460;n++){
+      const frame=game.frame(),volley=frame.volleyball!
+      if(receiver===-1 && volley.inPlay && frame.activePlayer%2===1 && volley.velocity.y<0 && frame.entities[0].y<2.30){
+        receiver=frame.activePlayer
+        start=n
+      }
+      if(frame.event?.id!==previous && frame.event?.kind==='hit'){
+        previous=frame.event.id
+        if(volley.impact?.player===receiver)hits.push(volley.impact.outgoing.y)
+      }
+      const t=n*1000/120
+      if(n%(120/hz)===0)for(const player of [1,3]){
+        const up=player===receiver?peak*Math.min(1,(n-start)/14):0
+        game.track!(player,phonePose(flatPhone,t,new Vector3(0,up,0)),t)
+      }
+      game.step(1/120,t)
+    }
+    return hits
+  }
+  expect(receive(0)).toEqual([])
+  expect(receive(.45)).toEqual([])
+  const soft=receive(2),fast=receive(9)
+  expect(soft).toHaveLength(1)
+  expect(fast).toHaveLength(1)
+  expect(soft[0]).toBeGreaterThan(0)
+  expect(fast[0]).toBeGreaterThan(soft[0])
+})

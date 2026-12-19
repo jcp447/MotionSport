@@ -738,7 +738,13 @@ export function createGame(config: GameConfig): GameEngine {
     const techniqueBonus = batterTechnique === 'power' ? 1.06 : 1
     const transferredSpeed = clamp((speed * .74 + relativeSpeed * .26) * techniqueBonus, 0, 25)
     const bunt = batterTechnique === 'bunt'
-    flightRange = clamp(2.2 + transferredSpeed * (bunt ? .18 : .48 + .82 * contact), 1.5, 23)
+    // Only the high-energy portion of a drive depends on barrel alignment
+    // and timing. A swept contact near the handle still puts the ball in play.
+    const barrel = sweetQuality ** 2
+    const sync = Math.exp(-(((timing+.095)/.11)**2))
+    const transfer = .48 + .52 * barrel * sync
+    const carry = 2.2 + transferredSpeed * (bunt ? .18 : .48 + .82 * contact)
+    flightRange = clamp(carry - Math.max(0,carry-12)*(1-transfer),1.5,23)
     launchY = at.y
     const verticalSpeed = bunt ? .45 : (3.2 + .21*transferredSpeed) + lift*(6 + .35*transferredSpeed)
     flightHeight = launchY + Math.max(0,verticalSpeed)**2/(2*gravity)
@@ -755,7 +761,7 @@ export function createGame(config: GameConfig): GameEngine {
       .multiplyScalar(contact * ballMass * .10).clampLength(0, .38)
     const torque = new Vector3().crossVectors(normal.clone().negate(), tangentialImpulse).multiplyScalar(.12 / (ballMass * ballRadius))
     flightSpin.copy(spin).multiplyScalar(.82).addScaledVector(pitchSpin, .08).add(torque).add(new Vector3(0, batterSpin * 12, 0))
-    const horizontalSpeed = Math.min(15, flightRange / Math.max(.18, Math.min(1.95,flightTime)))
+    const horizontalSpeed = Math.min(15, flightRange / Math.max(.18, Math.min(1.95+.42*(1-transfer),flightTime)))
     flightVelocity.set(Math.sin(bearing) * horizontalSpeed, verticalSpeed, -Math.cos(bearing) * horizontalSpeed)
     flightVelocity.addScaledVector(normalImpulse, .05 / ballMass).addScaledVector(tangentialImpulse, .10 / ballMass)
     flightVelocity.x *= baseballCarryScale

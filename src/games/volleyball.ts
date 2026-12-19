@@ -67,7 +67,7 @@ interface Athlete {
   spikeCrouch?:number
   spikeLean?:number
   dive?:Dive
-  phoneReach?:Vector3; phoneVelocity:Vector3
+  phoneReach?:Vector3; phoneVelocity:Vector3; strokeImpulse:Vector3
   attackLog?:VolleyballAttackDiagnostic & {sampleAt:number; preparationOverlap:boolean; blockedOverlap:boolean; since?:number}
 }
 function roster(config: GameConfig): Slot[] {
@@ -87,7 +87,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
   const players: Athlete[] = slots.map((slot,i)=>({x:i<2 ? -1.65 : 1.65,z:sideSign(slot.side)*(i<2 ? 5 : 2.5),
     y:0,vx:0,vz:0,vy:0,crouch:0,loading:0,landing:0,footstep:0,hands:volleyballHands('ready',0),
     expected:'ready',timeline:new PoseTimeline(),hand:'right',lastSample:-Infinity,takeoff:-Infinity,role:'waiting',liftHeld:false,strokeHeld:false,usedStroke:false,repeatReported:false,surfaceActive:false,missedJumps:0,jumpPeak:0,duplicates:0,
-    windup:false,phoneVelocity:new Vector3()}))
+    windup:false,phoneVelocity:new Vector3(),strokeImpulse:new Vector3()}))
   const target = config.volleyballPoints ?? (config.mode==='training' ? 5 : 15)
   const ball = makeBall(), probe = makeBall(), from = new Vector3(), movement=new Vector3()
   const turn = new Quaternion(), up=new Vector3(0,1,0), forward=new Vector3(0,0,1)
@@ -707,7 +707,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
     const p=players[i], sample=p.timeline.sample(inputTime,false)
     const side=sideSign(slots[i].side)
     const gesture=sample && volleyballGesture(sample)
-    if (!sample && p.phoneReach) { p.phoneReach=undefined; p.phoneVelocity.setScalar(0) }
+    if (!sample && p.phoneReach) { p.phoneReach=undefined; p.phoneVelocity.setScalar(0); p.strokeImpulse.setScalar(0) }
     const jumpServe=phase==='toss' && pendingJumpServe && i===server
     const aerialSpike=phase==='rally'&&p.attackJump
     const airborneAttack=jumpServe || aerialSpike
@@ -726,12 +726,32 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
           p.phoneVelocity.lerp(movement.subVectors(reach,p.phoneReach).divideScalar(elapsed),1-Math.exp(-45*elapsed))
         p.phoneReach=reach
       }
+      // Signed integration rejects alternating noise. Only admit a sustained
+      // stroke if the measured hand is also travelling into the palm plane.
+      const interval=(sample.time-p.lastSample)*.001
+      if (interval>.08) p.strokeImpulse.setScalar(0)
+      else {
+        const decay=Math.exp(-interval/.14)
+        p.strokeImpulse.multiplyScalar(decay)
+        if (gesture.linear>.55) p.strokeImpulse.addScaledVector(gesture.acceleration,.14*(1-decay))
+      }
+      const palm=gesture.normal
+      const following=p.strokeImpulse.dot(palm)>.105 && p.phoneVelocity.dot(palm)>.023
+        && gesture.acceleration.dot(palm)>.55 && !gesture.windup
+      if (following) {
+        gesture.push=true
+        if (palm.y>.68 && p.strokeImpulse.y>.095) gesture.lift=true
+        if (palm.z>.52 && p.strokeImpulse.z>.095 && p.phoneVelocity.z>.018) {
+          gesture.airStrike=true
+          if (palm.y<.5 && p.strokeImpulse.y<-.028) gesture.attack=true
+        }
+      }
       p.lastSample=sample.time; p.hand=sample.hand
       const play=phase==='rally', serving=phase==='serve'&&i===server
       const liftEdge=gesture.lift && !p.liftHeld
       if (gesture.lift) p.liftHeld=true
       else if (gesture.acceleration.y<2.8) p.liftHeld=false
-      if (gesture.linear<2.25 && gesture.angular<2) {
+      if (gesture.linear<.75 && gesture.angular<1 && p.strokeImpulse.length()<.08) {
         p.quietSince??=clock
         if (clock-p.quietSince>=.040) { p.strokeHeld=false; p.usedStroke=false; p.repeatReported=false }
       } else p.quietSince=undefined
@@ -793,7 +813,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
           (p.dive || i===receiver || ball.position.distanceTo(movement.set(p.x,1.5+p.y,p.z))<2.1))
           measuredPlan(i,kind,'lift',gesture)
         if (p.plan?.input==='lift') p.strokeHeld=true
-      } else if (!p.strokeHeld && !p.plan) {
+      } else if (!p.strokeHeld && !p.usedStroke && !p.plan) {
         if (serving && gesture.forward && !gesture.lift && p.phoneVelocity.z>-.065) {
           p.strokeHeld=true
           toss(i,'underhand',{kind:'underhand',power:0,aim:0,spin:0},true)
@@ -1108,7 +1128,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
         p.previous=undefined; p.previousNormal=undefined; p.lastSample=-Infinity
         // A transport gap invalidates the sweep and pending input, not a held gesture.
         // Only a new quiet sample can rearm a stroke.
-        p.quietSince=undefined; p.phoneReach=undefined; p.phoneVelocity.setScalar(0)
+        p.quietSince=undefined; p.phoneReach=undefined; p.phoneVelocity.setScalar(0); p.strokeImpulse.setScalar(0)
         if (p.plan?.motion && p.plan.kind!=='block') {
           if (p.plan.assisted && clock>=attackStart(p.plan)) finishSpike(p)
           if (isVolleyAttack(p.plan.kind) && clock>=attackStart(p.plan)) p.swingFinishedAt=clock

@@ -295,7 +295,10 @@ export function createGame(config: GameConfig): GameEngine {
       const pace = serving ? 13+power*8 : (10+12*power)*(.73+.27*clean)
       ball.spin.set(forward*brush*110, command.spin*forward*32, forward*brush*aim*26)
       const duration = Math.max(volley ? .59 : .71, distance / pace)
+      const spinX=ball.spin.x
+      if (!serving) ball.spin.x *= 1-clamp((power-.75)*4,0,1)
       aimFlight(ball, new Vector3(targetX, ballRadius, targetZ), duration)
+      ball.spin.x=spinX
     }
     nearestMiss = undefined
     if (!serving && contact) lastMiss = undefined

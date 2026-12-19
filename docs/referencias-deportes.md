@@ -52,3 +52,22 @@ Mediciones históricas anteriores al lanzamiento centrado de la serie sintética
 ### Revisión del control común y el lanzamiento centrado
 
 Se revisaron fotogramas separados por 3 s de la [demostración de tenis de IGN de 2006](https://archive.org/details/ign-wii-sports-wii-gc-2006-tennis-off-screen-gameplay-hd) y por 6 s de los clips de bolos y béisbol. En tenis se distingue la carga elevada del servicio del gesto de devolución. En bolos la vista pasa de la guía de puntería al seguimiento de la bola y al impacto. En béisbol el bate cruza delante del torso y el plano elevado permite leer las bases. El entrenamiento de jonrones muestra el seguimiento hacia el cielo tras el contacto. La altura de 1,10 se eligió para los personajes de MotionSport. Los fotogramas no permiten medirla en el juego de referencia ni deducir valores de sensores.
+
+### Equilibrio de los cuatro deportes
+
+En el muestreo de la partida de bolos archivada se distingue la alineación previa y la dispersión de los bolos tras el impacto (alrededor de 0:14). En el ejercicio de control de efecto (0:58–1:09), la bola pasa junto a obstáculos para alcanzar un objetivo aislado. En la partida de béisbol se aprecia un batazo bajo y una recogida entre 0:18 y 0:22. El entrenamiento de jonrones muestra el seguimiento de una pelota elevada entre 0:08 y 0:14. Estos ejemplos sirven para contrastar trayectorias. Las frecuencias siguientes proceden exclusivamente de simulaciones de MotionSport.
+
+Se repitieron las mismas entradas sobre `1e24f9c` y la revisión de equilibrio. Las series están diseñadas para explorar el control y no estiman la probabilidad de éxito de un jugador.
+
+| Serie | Antes | Después |
+| --- | ---: | ---: |
+| Plenos en lanzamientos próximos al centro | 36/63 (57,1 %) | 26/63 (41,3 %) |
+| Plenos en la serie general con diez bolos | 12/96 (12,5 %) | 9/96 (9,4 %) |
+| Jonrones en swings potentes | 27/160 (16,9 %) | 14/160 (8,8 %) |
+| Jonrones en la serie de jugadas completas | 7/40 (17,5 %) | 4/40 (10 %) |
+
+- `bowling-precision.test.ts` combina siete direcciones separadas por 0,045, tres potencias y tres efectos con elevación cero. Se repite una entrada fuera del recuento para verificar la reproducibilidad. La prueba empieza en la acción de lanzamiento del motor.
+- `bowling-physics-acceptance.test.ts` combina ocho posiciones y orientaciones, cuatro potencias y tres efectos. Las segundas tiradas se comprueban por separado y quedan fuera del cálculo de plenos.
+- `baseball-motion.test.ts` conserva la detección de contacto. En los 160 swings se registraron 61 eliminaciones, 19 sencillos, 57 dobles, 9 triples y 14 jonrones.
+- `tennis-sound-net.test.ts` compara el primer bote a potencia 1,10 y comprueba la velocidad tras 60 combinaciones de impacto contra la red.
+- `volleyball-motion.test.ts` compara reposo, deriva, recepción progresiva y rápida a 30, 60 y 120 Hz. `volleyball-spike-acceptance.test.ts` reproduce la finta con ambas convenciones de signo del acelerómetro y compara salida y giro. Queda por contrastar el ruido, el ritmo de muestreo y la respuesta con teléfonos reales.

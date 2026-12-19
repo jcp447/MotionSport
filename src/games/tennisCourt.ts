@@ -87,13 +87,24 @@ export function reboundFromNet(velocity: Vec3, spin: Vec3, hit: NetContact) {
   const {ny,nz,surface} = hit
   const approach = Math.max(0,-(velocity.y*ny+velocity.z*nz))
   const tape = surface==='tape'
-  const grip = tape ? .88 : .40
-  const restitution = tape ? Math.min(.50,.28+approach*.012) : Math.min(.22,.035+approach*.008)
+  const speed = Math.hypot(velocity.x,velocity.y,velocity.z)
+  const grip = tape ? .89/(1+.036*approach) : .33
+  const restitution = tape ? .365/(1+.016*approach) : Math.min(.14,.035+approach*.006)
   const tangent = (velocity.y*nz-velocity.z*ny)*grip
     - Math.max(-1.2,Math.min(1.2,spin.x*.009))*(tape ? 1 : .35)
   velocity.x = velocity.x*grip+Math.max(-.85,Math.min(.85,spin.y*.006))*nz
   velocity.y = approach*restitution*ny+tangent*nz
   velocity.z = approach*restitution*nz-tangent*ny
+  // The flexible cord dissipates the vertical kick instead of acting as
+  // a rigid cylinder. A spinning ball cannot gain translational energy.
+  if (tape && velocity.y>0) velocity.y=3.45*Math.tanh(velocity.y/3.45)
+  const after=Math.hypot(velocity.x,velocity.y,velocity.z)
+  if (after>speed) {
+    const scale=speed/after
+    velocity.x*=scale
+    velocity.y*=scale
+    velocity.z*=scale
+  }
   spin.x *= tape ? .73 : .39
   spin.y *= grip
   spin.z *= grip
