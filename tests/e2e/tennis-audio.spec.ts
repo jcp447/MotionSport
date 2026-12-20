@@ -15,7 +15,7 @@ test('plays English in the Spanish UI and keeps the second bounce visual',async 
   await page.addInitScript(useOfflineSink=>{
     // Let this serve bounce twice so the same point call is tested in every run.
     Math.random = () => .025
-    // Headless Firefox in Linux can leave its hardware clock suspended even
+    // Headless Firefox and WebKit can lose the Linux audio device even
     // after a trusted click. Use its native offline renderer for that project.
     if (useOfflineSink) {
       class TestAudioSink extends OfflineAudioContext {
@@ -42,7 +42,7 @@ test('plays English in the Spanish UI and keeps the second bounce visual',async 
       }
       Reflect.apply(start,this,arguments)
     }
-  },browserName==='firefox')
+  },browserName!=='chromium')
   await page.goto('./')
   await page.getByRole('button',{name:'Tenis',exact:true}).click()
   const voiceFile = page.waitForResponse(response=>response.url().endsWith('/audio/tennis-en.mp3'))
@@ -50,7 +50,12 @@ test('plays English in the Spanish UI and keeps the second bounce visual',async 
   expect((await voiceFile).ok()).toBe(true)
   await expect.poll(()=>page.evaluate(()=>window.tennisSounds.some(s=>s.kind==='voice' && s.offset===0))).toBe(true)
   await page.getByRole('button',{name:'Saque',exact:true}).click()
-  await expect(page.getByTestId('tennis-bounce-call').getByText('2nd Bounce',{exact:true})).toBeVisible()
+  // Sample every rendered frame. Backoff polling can skip the whole brief call.
+  await page.waitForFunction(()=>{
+    const label=document.querySelector<HTMLElement>('[data-testid="tennis-bounce-call"] [data-label="doubleBounce"]')
+    return label?.textContent==='2nd Bounce' && label.getClientRects().length>0 &&
+      getComputedStyle(label).visibility==='visible'
+  },undefined,{polling:'raf',timeout:12000})
   await expect.poll(async()=>page.evaluate(()=>window.tennisSounds.filter(s=>s.kind==='effect').length)).toBeGreaterThanOrEqual(4)
   const point = voice['score-1-0'][0]
   await expect.poll(()=>page.evaluate(expected=>window.tennisSounds.filter(s=>s.kind==='voice').map(event=>event.offset).includes(expected),point)).toBe(true).catch(async error=>{
@@ -63,7 +68,7 @@ test('plays English in the Spanish UI and keeps the second bounce visual',async 
   await expect(page.getByRole('slider',{name:'Locutor'})).toHaveValue('0')
   await expect(page.getByRole('slider',{name:'Efectos'})).toHaveValue('78')
   await expect(page.getByRole('slider',{name:'Ambiente'})).toHaveValue('19')
-  if (browserName==='firefox') {
+  if (browserName!=='chromium') {
     const peak = await page.evaluate(async ()=>{
       const sample = (await window.tennisAudioSink!.startRendering()).getChannelData(0)
       return sample.reduce((peak,value)=>Math.max(peak,Math.abs(value)),0)
