@@ -1021,3 +1021,9 @@ Las locuciones inglesas de MotionSport se sintetizaron localmente con Piper y el
 - Bruce Burbank, «bowling pins mono.aif», recortes alrededor de 0,232 y 0,674 s. [Grabación y licencia](https://freesound.org/people/Bruce%20Burbank/sounds/151203/)
 - Rvgerxini, «Single bowling pin knock.mp3», recortes alrededor de 0,028 y 1,272 s. [Grabación y licencia](https://freesound.org/people/Rvgerxini/sounds/499788/)
 - [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+
+## Seguimiento corporal opcional
+
+- [MediaPipe Tasks Vision 0.10.32](https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.32), Google LLC, Apache 2.0. El proceso de compilación envuelve la distribución CommonJS para su uso en un worker clásico y sirve las dos variantes de WebAssembly sin cambios.
+- [Pose Landmarker Lite, float16, versión 1](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task), Google. [Ficha y licencia Apache 2.0](https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite). Modelo sin modificar.
+- [Texto de la licencia](downloads/body/LICENSE.txt).

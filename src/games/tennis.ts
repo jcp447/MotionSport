@@ -1,3 +1,4 @@
+import { fuseArm } from '../motion/body'
 import { makeOpponentPicker } from './courtRoster'
 import { robotPose, robotReach, type RobotPlan, type RobotStroke } from './tennisRobot'
 import { firstServeBounce, reboundFromNet, reboundInStadium, resetFadeSeconds, sweepTennisNet, tennisCallSeconds, tennisServiceLine as serviceLine, type NetContact } from './tennisCourt'
@@ -420,7 +421,7 @@ export function createGame(config: GameConfig): GameEngine {
       g.pose = pose ?? undefined
       if (!pose) { g.current = undefined; g.restingY = undefined; avatars[i].arm = undefined; continue }
       const p = avatars[i]
-      p.arm = solveArm(pose, TENNIS_RACKET, i===hitter && (phase==='ready'||phase==='toss'))
+      p.arm = fuseArm(solveArm(pose, TENNIS_RACKET, i===hitter && (phase==='ready'||phase==='toss')),config.body?.get(i),.40,[.338,.306])
       g.current = worldRacket(p.arm, p, p.yaw!)
       if (g.previous && now>swingAt[i]+215 && (phase === 'ready' || phase === 'toss' || phase === 'flight')) {
         const speed = g.previous.rotation.angleTo(g.current.rotation)*120
@@ -571,7 +572,9 @@ export function createGame(config: GameConfig): GameEngine {
       if (!earlier || seconds <= .004 || seconds >= .081) continue
       const old = worldRacket(solveArm(earlier, TENNIS_RACKET, serving), avatars[i], avatars[i].yaw!)
       const was = hit.string.clone().applyQuaternion(old.rotation).add(old.center)
-      hit.velocity.copy(hit.string).applyQuaternion(g.current.rotation).add(g.current.center).sub(was).divideScalar(seconds)
+      // Camera translation is position assistance, never a source of impact energy.
+      const measured=config.body?.get(i)?worldRacket(solveArm(g.pose,TENNIS_RACKET,serving),avatars[i],avatars[i].yaw!):g.current
+      hit.velocity.copy(hit.string).applyQuaternion(measured.rotation).add(measured.center).sub(was).divideScalar(seconds)
       if (serving && (now-lastOverheadPreparation > 950 || hit.point.y < 1.99 || hit.velocity.z*forward < .25)) continue
       if (serving ? hit.velocity.length() < .72 : !playingStroke(hit.velocity, seconds, hit.normal, forward, assisted)) continue
       if (!serving && g.stroke.oscillating(g.pose.time)) continue
@@ -733,6 +736,7 @@ export function createGame(config: GameConfig): GameEngine {
       const players = avatars.map(({ flash: _flash, ...p }, player) => {
         const g = grips[player], pose = g.enabled ? g.timeline.sample(clock) : null
         p.faceKey = name(player)
+        p.body=config.body?.get(player)
         p.expression = phase === 'finished' && score.winner !== null
           ? (sideOf(player) === score.winner ? 'celebrate' : 'defeat')
           : pointWinner !== undefined ? (sideOf(player) === pointWinner ? 'happy' : 'frustrated')
@@ -740,7 +744,7 @@ export function createGame(config: GameConfig): GameEngine {
               : phase === 'flight' || phase === 'toss' ? 'focus' : 'ready'
         if (!pose) { p.arm = undefined; return p }
         // The measured arm is already solved if there was no prediction on this frame.
-        p.arm = pose === g.pose && p.arm ? p.arm : solveArm(pose, TENNIS_RACKET, player===hitter && (phase==='ready'||phase==='toss'))
+        p.arm = pose === g.pose && p.arm ? p.arm : fuseArm(solveArm(pose, TENNIS_RACKET, player===hitter && (phase==='ready'||phase==='toss')),p.body,.40,[.338,.306])
         if (human(player)) controllers.push({ player, pose, racket: p.arm.rotation })
         return p
       })

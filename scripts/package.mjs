@@ -10,7 +10,7 @@ for (const item of await readdir(distribution, { recursive: true, withFileTypes:
   if (!item.isFile()) continue;
   const path = join(item.parentPath, item.name);
   const name = relative(distribution, path).split('\\').join('/');
-  if (!name.startsWith('downloads/')) entries[name] = await readFile(path);
+  if (!name.startsWith('downloads/') || name.startsWith('downloads/body/')) entries[name] = await readFile(path);
 }
 for (const needed of ['index.html', 'sw.js', 'manifest.webmanifest']) {
   if (!(needed in entries)) throw new Error('Missing build file: ' + needed);

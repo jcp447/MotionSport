@@ -27,6 +27,7 @@ export interface Player {
   character?: Appearance;
 }
 export interface GameConfig {
+  body?: import("../motion/body").BodyFusion;
   sport: SportId;
   players: Player[];
   difficulty: Difficulty;
@@ -47,6 +48,7 @@ export interface Action {
   loft?: number;
 }
 export interface Entity {
+  body?: import("../motion/body").BodyPose;
   id: string;
   kind: "ball" | "player" | "pin" | "shuttle" | "target" | "flag";
   x: number;

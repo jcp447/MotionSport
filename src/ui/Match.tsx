@@ -1,3 +1,4 @@
+import { useBodyCamera } from './BodyCamera'
 import { BaseballPresentation } from '../render/baseballPresentation'
 import { AvatarPortrait } from './AvatarPortrait'
 import { isPoseSport, volleyballSlot } from '../core/volleyball'
@@ -22,6 +23,8 @@ import type { TennisMix } from "../audio/tennisMix";
 import { TennisAudioControls } from "./TennisAudioControls";
 
 interface Props {
+  cameraEnabled:boolean;
+  setCamera:(enabled:boolean)=>void;
   config: GameConfig;
   lang: Lang;
   room: HostRoom;
@@ -34,6 +37,7 @@ interface Props {
   next?: () => void;
 }
 export function Match({
+  cameraEnabled,setCamera,
   config,
   lang,
   room,
@@ -65,9 +69,10 @@ export function Match({
   })) : config.players.map((player,index)=>({side:index,name:player.name,color:player.color}));
   const [frame, setFrame] = useState<GameFrame>(),
     [error, setError] = useState(false),
-    [paused, setPaused] = useState(false),
+    [paused, setPaused] = useState(cameraEnabled),
     [fps, setFps] = useState(0),
     [details, setDetails] = useState(false);
+  const camera = useBodyCamera(config,lang,!!frame?.finished,paused,details,cameraEnabled,setCamera)
   const [power, setPower] = useState(0.67),
     [aim, setAim] = useState(0),
     [spin, setSpin] = useState(0),
@@ -102,7 +107,7 @@ export function Match({
     tennisFade = useRef<HTMLDivElement>(null),
     bowlingFade = useRef<HTMLDivElement>(null),
     handler = useRef<(i: number, a: Action) => void>(() => {}),
-    pause = useRef(false),
+    pause = useRef(paused),
     replaying = useRef(false),
     split = useRef(splitCourt),
     diagnostics = useRef(false),
@@ -127,9 +132,9 @@ export function Match({
   useEffect(() => {
     let cancelled = false,
       cleanup = () => {};
-    room.setGame(config.sport, "playing", config.players.map(p => p.id));
+    room.setGame(config.sport, pause.current?"paused":"playing", config.players.map(p => p.id));
     void (async () => {
-      const engine = await loadGame(config);
+      const engine = await loadGame({...config,body:camera.body});
       if (cancelled) {
         engine.dispose?.();
         return;
@@ -186,6 +191,7 @@ export function Match({
       );
       const offPose = room.onPose((id, pose) => {
         const index = config.players.findIndex(p => p.id === id);
+        if(index>=0)camera.body.phone(index,pose,performance.now())
         if (index >= 0 && (!pose || (!done && !pause.current))) {
           engine.track?.(index, pose, performance.now());
         }
@@ -193,6 +199,7 @@ export function Match({
       const presentation = config.sport==='baseball' ? new BaseballPresentation() : undefined
       const read = () => {
         const raw=engine.frame(diagnostics.current)
+        camera.entities.current=raw.entities
         return presentation?.show(raw) ?? raw
       }
       setFrame(read());
@@ -203,6 +210,7 @@ export function Match({
         const wallDt = (now - previous) / 1000;
         const dt = Math.min(0.05, wallDt);
         previous = now;
+        camera.body.step(now)
         if (!pause.current && !done) {
           // A slow draw should not put the ball on a different clock from the
           // racket. Tennis catches up in fixed substeps after a missed frame.
@@ -435,6 +443,7 @@ export function Match({
           ref={canvas}
           aria-label={t("Escenario deportivo", "Sports arena")}
         />
+        {camera.overlay}
         {bowling && <div ref={bowlingFade} className="bowling-reset-fade" aria-hidden="true" data-testid="bowling-reset-fade"/>}
         {(advanced || config.sport === "baseball") && <div ref={tennisFade} className={config.sport==="baseball"?"baseball-curtain":"tennis-reset-fade"} aria-hidden="true"/>}
         {frame?.tennis?.presentation && <TennisScoreboard score={frame.tennis.presentation}
@@ -540,6 +549,7 @@ export function Match({
           ))}
         </ul>
       )}
+      {camera.diagnostics}
       {details && !replay && frame?.bowling && <BowlingDiagnostics data={frame.bowling} lang={lang}/>}
       {details && !replay && frame?.volleyball && <VolleyballDiagnostics data={frame.volleyball} entities={frame.entities} lang={lang}/>}
       {details && !replay && frame?.tennis && <TennisDiagnostics data={frame.tennis} peers={room.getSnapshot()} players={config.players} lang={lang}/>}
@@ -672,6 +682,7 @@ export function Match({
           close={() => setPaused(false)}
         >
           <div className="stack">
+            {camera.settings}
             {(advanced || bowling || config.sport === "baseball") && <TennisAudioControls lang={lang} mix={tennisMix} change={setTennisMix} bowling={bowling}/>}
             <button className="btn dark full" onClick={() => setPaused(false)}>
               <Play size={16} />

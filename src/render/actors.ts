@@ -242,6 +242,35 @@ export class Athlete extends THREE.Group {
   }
 
   update(e: Entity, dt: number, time: number, won: boolean, braced = !!e.action) {
+    const body=e.volleyballDive||won?undefined:e.body
+    if(this.sport==='bowling'||this.sport==='tennis'){
+      this.arms[0].position.set(-.272,1.29,.005)
+      this.arms[1].position.set(.272,1.29,.005)
+    }
+    const bend=body&&!e.airborne?body.crouch*body.weight:0
+    this.animate(bend>(e.crouch??0)?{...e,crouch:bend}:e,dt,time,won,braced)
+    if(!body)return
+    const weight=body.weight
+    // Keep feet on the locomotion solver. Pivot the torso around the pelvis.
+    const pivot=new THREE.Vector3(0,.763,0)
+    const before=pivot.clone().applyQuaternion(this.trunk.quaternion)
+    this.trunk.rotation.y+=weight*(.58*body.turn+.22*body.hipTurn)*(e.baseballBat?.55:1)
+    this.trunk.rotation.x+=body.lean*weight*(e.bowlingLean?.55:.82)
+    this.trunk.rotation.z+=body.tilt*weight
+    this.trunk.position.add(before.sub(pivot.applyQuaternion(this.trunk.quaternion)))
+    this.head.rotation.y-=weight*body.turn*.32
+    if(this.sport!=='bowling'&&this.sport!=='tennis')return
+    const free=(e.arm?.hand??body.hand)==='right'?'left':'right'
+    const side=free==='left'?1:-1
+    const node=this.arms[side===1?1:0]
+    // The fallback hand mesh has an offset relative to its shoulder pivot.
+    const offset=new THREE.Vector3(side*.19,-.41,.231).applyQuaternion(node.quaternion)
+    const reach=new THREE.Vector3().copy(body[free]).clampLength(0,.64)
+      .applyAxisAngle(up,tennisCourtYaw(e)-this.rotation.y).applyQuaternion(this.trunk.quaternion.clone().invert())
+    node.position.addScaledVector(reach.sub(offset),weight*body.confidence[free])
+  }
+
+  private animate(e:Entity,dt:number,time:number,won:boolean,braced:boolean){
     const action = e.action ?? ''
     const mood: TennisExpression = won || action==='bowl-celebrate' || action==='baseball-celebrate' ? 'celebrate' :
       action.includes('defeat') ? 'defeat' : e.expression??(action==='recoil'?'surprised':action?'focus':'ready')

@@ -1,3 +1,4 @@
+import { fuseArm } from '../motion/body'
 import { pathRuling, occupy, advanceAward, automaticSteal, infieldFly, pitchCall, strikeZone, winningRuns, type PitchEvent } from './baseballRules'
 import { Quaternion, Vector3 } from 'three'
 import type { Action, BaseballFrame, BaseballSound, Entity, GameConfig, GameEngine, GameFrame } from '../core/types'
@@ -444,6 +445,12 @@ export function createGame(config: GameConfig): GameEngine {
     return battingHands[human] ?? 'right'
   }
   function batterX() { return batterHand() === 'right' ? -.69 : .69 }
+  function throwingHands(pose:MotionPose|undefined,prepared:boolean,follow:number){
+    const hands=pitcherHands(pose,prepared,follow)
+    const body=config.body?.get(slots[opposite(batter)].human)
+    if(body)for(const [i,arm] of hands.entries())hands[i]=fuseArm(arm,body,arm.hand===body.hand?.32:.88,armLinks,true)
+    return hands
+  }
   function livePitcher() {
     const human = slots[opposite(batter)].human
     const pose = phase === 'ready' ? timelines[human]?.sample(nowMs) ?? undefined : releasePose
@@ -512,6 +519,15 @@ export function createGame(config: GameConfig): GameEngine {
     const display = pose ?? timelines[human]?.sample(nowMs)
     currentBat = trackedBat(display ?? { q: readyBatRotation, omega: { x: 0, y: 0, z: 0 },
       acceleration: { x: 0, y: 0, z: 0 }, time: nowMs, epoch: 0, hand: batterHand() }, !!display && human >= 0)
+    const body=config.body?.get(human)
+    if(body && display){
+      // Move the shared handle before fitting both hands. Fade to IMU alone
+      // before the pitch reaches the sweep so camera jitter cannot drive a hit.
+      const blend=phase==='pitch'?1-smooth((time/length-.18)/.40):1
+      const wrist=currentBat.hands.find(h=>h.hand===display.hand)!
+      const shift=vector(fuseArm(wrist,body,.36*blend,armLinks).wrist).sub(wrist.wrist)
+      for(const point of [currentBat.base,currentBat.sweet,currentBat.tip])point.add(shift)
+    }
     if (pose && phase === 'pitch') currentBat = assistBatTowardPitch(currentBat)
     if (!pose) lastMiss = human >= 0 ? 'stale-pose' : undefined
     gripAngle=placeGrip(currentBat,gripAngle)
@@ -1023,7 +1039,7 @@ export function createGame(config: GameConfig): GameEngine {
       } else {
         const { pose, prepared } = livePitcher()
         if (pose) {
-          const hand = pitcherHands(pose, prepared, 0)[pose.hand === 'left' ? 0 : 1].wrist
+          const hand = throwingHands(pose, prepared, 0)[pose.hand === 'left' ? 0 : 1].wrist
           Object.assign(ball, { x: hand.x, y: hand.y, z: moundZ + hand.z })
         }
       }
@@ -1192,6 +1208,7 @@ export function createGame(config: GameConfig): GameEngine {
       // calibrated plate frame, independent of the stance and torso turn.
       batterEntity.yaw = Math.PI + (batterHand()==='right' ? -1 : 1)*1.43
       batterEntity.crouch = .075 + .55*clamp(1.20-currentBat.hands[0].shoulder.y,0,.2)
+      batterEntity.body=config.body?.get(slots[batter].human)
       batterEntity.hands = currentBat.hands
       batterEntity.baseballBat = { turn, position: plain(currentBat.base), rotation: {
         x: currentBat.rotation.x, y: currentBat.rotation.y, z: currentBat.rotation.z, w: currentBat.rotation.w,
@@ -1200,10 +1217,11 @@ export function createGame(config: GameConfig): GameEngine {
     const { pose: pitchingPose, prepared } = livePitcher()
     const pitcherEntity = avatar('pitcher', slots[pitcher], 0, moundZ,
       finished ? outcome(pitcher) : pitchPose > 0 ? 'pitch' : prepared ? 'pitch-windup' : '')
-    if (pitchingPose && phase === 'ready') pitcherEntity.hands = pitcherHands(pitchingPose, prepared, 0)
+    if (!finished) pitcherEntity.body=config.body?.get(slots[pitcher].human)
+    if (pitchingPose && phase === 'ready') pitcherEntity.hands = throwingHands(pitchingPose, prepared, 0)
     if (pitchPose > 0) {
       const follow = smooth(1 - pitchPose / .66)
-      const hands = pitcherHands(pitchingPose, false, follow)
+      const hands = throwingHands(pitchingPose, false, follow)
       const hand = hands[pitchingPose?.hand === 'left' ? 0 : 1]
       const wrist = new Vector3(0, 1.36, .38).lerp(hand.wrist, follow)
       hand.wrist = hand.center = plain(wrist)

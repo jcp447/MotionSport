@@ -176,16 +176,18 @@ export function solveTennisLegs(e: Entity,walk: TennisLocomotion) {
   const hips = ankles.map((_,i)=>new Vector3((i-.5)*.294,.763,0))
   const midX = (ankles[0].x+ankles[1].x)/2, midZ = (ankles[0].z+ankles[1].z)/2
   if (e.baseballBat?.turn) for (const hip of hips) hip.applyAxisAngle(new Vector3(0,1,0),e.baseballBat.turn*.36)
+  if(e.body&&!dive)for(const hip of hips)hip.applyAxisAngle(new Vector3(0,1,0),e.body.hipTurn*e.body.weight*.56)
   const spanX = ankles[1].x-ankles[0].x-(hips[1].x-hips[0].x), spanZ = ankles[1].z-ankles[0].z
   const halfSpan = Math.hypot(spanX,spanZ)*.5
   const transfer = (walk.support-.5)*.15
   const shift = new Vector3(-midX*.29+spanX*transfer,0,-midZ*.29+spanZ*transfer)
+  if(e.body&&!dive)shift.x+=e.body.shift*e.body.weight*.64
   shift.clampLength(0,Math.max(0,maxReach-.016-halfSpan))
   const offset = shift.add(new Vector3(midX,0,midZ))
   if (dive) offset.multiplyScalar(1-dive.extension)
   let hipHeight = .763+walk.height-(e.crouch ?? 0)+(dive?.lift??0)
   for (let i=0;i<2;i++) {
-    const horizontal = Math.hypot(hips[i].x+offset.x-ankles[i].x,offset.z-ankles[i].z)
+    const horizontal = Math.hypot(hips[i].x+offset.x-ankles[i].x,(e.body?hips[i].z:0)+offset.z-ankles[i].z)
     hipHeight = Math.min(hipHeight,ankles[i].y+Math.sqrt(Math.max(0,maxReach**2-horizontal**2)))
   }
   offset.y = hipHeight-.763

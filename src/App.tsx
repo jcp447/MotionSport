@@ -70,6 +70,7 @@ export default function App() {
   const [profile, setProfile] = useState(() =>
     readPref("profile", defaultProfile),
   );
+  const [camera,setCamera]=useState(false)
   const [low, setLow] = useState(() => readPref("low", false)),
     [audio, setAudio] = useState(() => readPref("audio", true)),
     [offline, setOffline] = useState(false);
@@ -331,7 +332,7 @@ export default function App() {
       ) : config ? (
         <Match
           key={config.sport}
-          {...{ config, lang, room, low, finish }}
+          {...{ config, lang, room, low, finish, cameraEnabled:camera, setCamera }}
           tennisMix={tennisMix}
           setTennisMix={setTennisMix}
           exit={home}
@@ -530,6 +531,11 @@ export default function App() {
                 onChange={(e) => setLow(e.target.checked)}
               />
             </label>
+            <label className="toggle-row">
+              {t("Cámara corporal en las partidas de esta sesión","Body camera for matches this session")}
+              <input type="checkbox" checked={camera} onChange={e=>setCamera(e.target.checked)}/>
+            </label>
+            <small>{t("Opcional. Procesamiento local sin grabación. Calibra en la pausa de la partida.","Optional. Local processing without recording. Calibrate in the pause menu.")}</small>
             <TennisAudioControls lang={lang} mix={tennisMix} change={setTennisMix}/>
           </div>
         </Modal>

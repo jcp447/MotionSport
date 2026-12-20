@@ -1,3 +1,4 @@
+import { fuseArm } from '../motion/body'
 import { makeOpponentPicker } from './courtRoster'
 import RAPIER from '@dimforge/rapier3d-compat'
 import type { Action, Entity, GameConfig, GameEngine, GameFrame, LocalText } from '../core/types'
@@ -414,7 +415,12 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     }
   }
 
-  function localArm() {return bowlingArm(aim[active].hand,swing,crouch,ready()?phone:undefined)}
+  function localArm() {
+    const body=config.body?.get(active)
+    const bend=Math.max(crouch,body?body.crouch*body.weight:0)
+    const arm=bowlingArm(aim[active].hand,swing,bend,ready()?phone:undefined)
+    return fuseArm(arm,body,.52,[.356,.324])
+  }
   function handInWorld() {
     const hand=localArm().center
     const offset=aim[active].hand==='right'?-.386:.386
@@ -455,7 +461,8 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
         action:phase==='finished'?reaction:phase==='result'?'bowl-'+(knocked>=8?'celebrate':knocked<3?'reset':'watch'):phase,
         expression:reaction==='tennis-victory'||reaction==='pointWon'?'happy':reaction==='tennis-defeat'||reaction==='pointLost'?'frustrated':
           reaction==='surprise'?'surprised':'focus',crouch:crouching,bowlingLean:phase==='result' ? 0 : lean,
-        arm:bowlingArm(aim[subject].hand,swing,crouching,ready()?phone:undefined)})
+        body:phase==='finished'||phase==='result'?undefined:config.body?.get(subject),
+        arm:phase==='finished'||phase==='result'?bowlingArm(aim[subject].hand,swing,crouching):localArm()})
       const pos=ball?.translation()
       const hand=handInWorld()
       if((pos || lineupVisible) && phase!=='finished') entities.push({id:'ball',kind:'ball',x:pos ? pos.x : hand.x,

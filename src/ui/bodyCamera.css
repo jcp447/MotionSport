@@ -1,0 +1,7 @@
+.camera-settings{display:grid;gap:.45rem;background:#edf3ee;padding:.8rem;border-radius:14px;color:#18362e}
+.camera-settings label{display:flex;align-items:center;gap:.55rem;font-weight:650}
+.camera-settings input{accent-color:#286149}
+.camera-settings canvas{width:100%;max-height:23vh;object-fit:contain;background:#142b25;border-radius:10px}
+.body-view{position:absolute;bottom:2%;z-index:4;pointer-events:none;color:white;text-align:center;font-size:clamp(10px,1vw,14px)}
+.body-view canvas{display:block;width:100%;max-height:28vh;object-fit:contain;background:#122d26;border-radius:10px;border:1px solid #ffffff85}
+.body-view span{display:inline-block;background:#142d27e8;padding:.35em .6em;border-radius:8px}
