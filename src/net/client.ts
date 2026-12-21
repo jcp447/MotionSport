@@ -95,7 +95,7 @@ export class ControllerLink {
           } else if (packet.t === 'volley-contact') {
             const {state,sport,status}=this.snapshot
             // Both sports use the existing contact packet on the ordered control channel.
-            if (!this.authorized || state!=='connected' || (sport!=='volleyball' && sport!=='baseball') ||
+            if (!this.authorized || state!=='connected' || (sport!=='volleyball' && sport!=='baseball' && sport!=='dance') ||
                 status!=='playing' || packet.seq<=this.lastContact) return
             this.lastContact=packet.seq
             this.contacts.forEach(fn=>fn(packet.pulse))

@@ -7,7 +7,7 @@ import './bodyCamera.css'
 const bones=[[0,7],[0,8],[11,12],[11,13],[12,14],[13,15],[14,16],[15,17],[16,18],[15,19],[16,20],
   [15,21],[16,22],[11,23],[12,24],[23,24],[23,25],[24,26],[25,27],[26,28],[27,29],[28,30],[29,31],[30,32]]
 const colors=['#dfff59','#54e7ff','#ff9bcf','#ffb651','#dab1ff','#92ffbd']
-function draw(canvas:HTMLCanvasElement,video:HTMLVideoElement,people:Detection[],ids:Map<Detection,number>,config:GameConfig){
+function draw(canvas:HTMLCanvasElement,video:HTMLVideoElement,people:Detection[],ids:Map<Detection,number>,config:Pick<GameConfig,'players'>){
   const ctx=canvas.getContext('2d')
   if(!ctx)return
   const w=480,h=Math.round(w*video.videoHeight/video.videoWidth)
@@ -53,7 +53,7 @@ function draw(canvas:HTMLCanvasElement,video:HTMLVideoElement,people:Detection[]
   }
 }
 
-function capture(body:BodyFusion,config:GameConfig,canvas:()=>HTMLCanvasElement|null,
+function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HTMLCanvasElement|null,
     report:(ms:number,hz:number)=>void,failed:()=>void){
   const video=document.createElement('video')
   video.muted=true
@@ -123,7 +123,7 @@ function capture(body:BodyFusion,config:GameConfig,canvas:()=>HTMLCanvasElement|
 }
 const fmt=(v?:Vec3)=>v?[v.x,v.y,v.z].map(x=>x.toFixed(2)).join(' '):'—'
 
-export function useBodyCamera(config:GameConfig,lang:Lang,finished:boolean,paused:boolean,details:boolean,enabled:boolean,setEnabled:(v:boolean)=>void,resume:()=>void,failed:()=>void){
+export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finished:boolean,paused:boolean,details:boolean,enabled:boolean,setEnabled:(v:boolean)=>void,resume:()=>void,failed:()=>void,handsFree=false){
   const t=(es:string,en:string)=>lang==='es'?es:en
   const [body]=useState(()=>new BodyFusion(config.players.length))
   const callbacks=useRef({resume,failed})
@@ -174,7 +174,7 @@ export function useBodyCamera(config:GameConfig,lang:Lang,finished:boolean,pause
   },[body,paused,enabled,calibrating])
   const next=stats?.next??0
   const prompt=countdown>0?t('Reanudando en ','Resuming in ')+countdown:body.lowerHands?t('Bajad las manos para volver a vincular','Lower hands to link again'):!stats?t('Iniciando cámara…','Starting camera…'):next>=0?
-    config.players[next]?.name+t(' · Levanta solo la mano del mando',' · Raise only your controller hand'):
+    config.players[next]?.name+(handsFree?t(' · Levanta una mano',' · Raise one hand'):t(' · Levanta solo la mano del mando',' · Raise only your controller hand')):
     t('Seguimiento activo','Tracking active')
   const preview=<canvas ref={view} aria-label={t('Postura en directo','Live body pose')}/>
   const settings=<div className="camera-settings">

@@ -1,4 +1,4 @@
 import { isPoseSport } from '../core/volleyball'
 
 export const supportsMotionTracking = (sport: string | null) =>
-  isPoseSport(sport) || sport === 'baseball'
+  isPoseSport(sport) || sport === 'baseball' || sport === 'dance'

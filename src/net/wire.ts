@@ -101,7 +101,7 @@ export function readPacket(raw: unknown): Packet | null {
         ? { t: 'profile', profile: normalizeProfile(p.profile.name, p.profile.color, p.profile.calibrated, p.profile.avatar, p.profile.character) } : null
       case 'game': return (p.bowlingReady===undefined || p.sport==='bowling' && typeof p.bowlingReady==='boolean')
         && (p.baseballRole===undefined || p.sport==='baseball' && ['batter','pitcher'].includes(p.baseballRole))
-        && (p.sport === null || ['tennis','bowling','golf','boxing','baseball','pingpong','badminton','volleyball'].includes(p.sport))
+        && (p.sport === null || ['tennis','bowling','golf','boxing','baseball','pingpong','badminton','volleyball','dance'].includes(p.sport))
         && typeof p.status === 'string' && p.status.length <= 120 && (p.poseRun === undefined || counter(p.poseRun)) ? p : null
       case 'pose': return counter(p.run) && counter(p.seq) && validPose(p.pose) ? p : null
       case 'pose-end': return counter(p.run) && counter(p.seq) ? p : null

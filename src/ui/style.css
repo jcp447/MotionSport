@@ -1407,3 +1407,5 @@ html:has(.game-shell[data-immersive=true]),body:has(.game-shell[data-immersive=t
   .nav-shell .camera-toggle{white-space:nowrap;font-size:13px;padding:5px}
 }
 .nav-shell .camera-toggle svg{display:block}
+.dance-card .card-art{display:grid;place-items:center;background:repeating-radial-gradient(ellipse at 50% 140%,#ffffff38 1px 2px,transparent 3px 13px),linear-gradient(125deg,#391383,#e6358e 70%,#ffb229)}
+.dance-card .card-art>span:first-child{color:#fff;font-size:clamp(50px,7vw,100px);transform:rotate(12deg);text-shadow:6px 6px #441681,-5px -5px #45eace}

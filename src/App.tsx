@@ -47,6 +47,8 @@ import { Modal } from "./ui/Modal";
 import { Setup } from "./ui/Setup";
 import { Help } from "./ui/Help";
 import { Match } from "./ui/Match";
+const Dance = lazy(()=>import('./dance/Dance'))
+const DanceHistory = lazy(()=>import('./dance/Dance').then(m=>({default:m.DanceHistory})))
 const Controller = lazy(() => import("./controller/Controller"));
 const Pairing = lazy(() =>
   import("./net/Pairing").then((m) => ({ default: m.HostPairing })),
@@ -89,6 +91,7 @@ export default function App() {
   const [tennisMix, setTennisMix] = useState(() => readPref("tennisMix",defaultTennisMix));
   const [room] = useState(() => new HostRoom()),
     peers = useSyncExternalStore(room.subscribe, room.getSnapshot);
+  const [dance,setDance]=useState(false)
   const [sport, select] = useState<Sport | null>(null),
     [config, setConfig] = useState<GameConfig | null>(null);
   const [cup, setCup] = useState<{
@@ -110,6 +113,7 @@ export default function App() {
     history.replaceState(null, "", "#controller");
   }
   function home() {
+    setDance(false)
     setMode(false);
     setConfig(null);
     setCup(null);
@@ -344,6 +348,8 @@ export default function App() {
         >
           <Controller lang={lang} onExit={home} />
         </Suspense>
+      ) : dance ? (
+        <Suspense fallback={<p>♫ …</p>}><Dance {...{lang,room,peers,camera}} profile={player} exit={home} pair={()=>setPanel("pair")}/></Suspense>
       ) : config ? (
         <Match
           key={config.sport}
@@ -393,6 +399,10 @@ export default function App() {
                 </div>
               </div>
               <div className="sport-grid">
+                {(category==="all"||category==="team")&&<button className="sport-card dance-card" onClick={()=>{setDance(true);window.scrollTo(0,0)}} aria-label={t("Baile","Dance")}>
+                  <div className="card-art"><span aria-hidden="true">♫</span><span className="sport-tag">Studio</span><span className="card-arrow"><ArrowUpRight size={20}/></span></div>
+                  <div className="card-copy"><h3>{t("Baile","Dance")}</h3><span><UsersRound size={15}/>1–4 {t("jugadores","players")}</span></div>
+                </button>}
                 {catalog
                   .filter((s) => category === "all" || category === s.category)
                   .map((s) => (
@@ -562,6 +572,7 @@ export default function App() {
           lang={lang}
           close={() => setPanel(null)}
         >
+          <Suspense fallback={null}><DanceHistory lang={lang}/></Suspense>
           <div className="stat-summary">
             <span>
               <Activity size={18} />
