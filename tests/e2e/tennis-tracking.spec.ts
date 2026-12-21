@@ -20,7 +20,10 @@ async function installSyntheticPhone(phone: Page) {
     return {
       flat: attitude(new Quaternion().setFromAxisAngle(new Vector3(0,1,0), deg*rad)),
       rally: attitude(raw(new Quaternion().setFromAxisAngle(new Vector3(0,1,0), deg*rad).multiply(new Quaternion().setFromAxisAngle(new Vector3(0,0,1), .2)))),
-      serve: attitude(raw(overheadPose(.87 + Math.max(0,deg)*rad/6))),
+      // A purely forward swing can meet the toss squarely with almost zero
+      // spin. Brush across the ball as well, since this test asserts spin.
+      serve: attitude(raw(overheadPose(.87 + Math.max(0,deg)*rad/6)
+        .premultiply(new Quaternion().setFromAxisAngle(new Vector3(0,1,0), .20*Math.max(0,deg)*rad)))),
     }
   })
   await phone.addInitScript((poses) => {
