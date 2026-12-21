@@ -415,9 +415,13 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     }
   }
 
+  function stance(){
+    const body=config.body?.get(active)
+    return body?crouch+(body.crouch-crouch)*body.weight*body.legs:crouch
+  }
   function localArm() {
     const body=config.body?.get(active)
-    const bend=Math.max(crouch,body?body.crouch*body.weight:0)
+    const bend=stance()
     const arm=bowlingArm(aim[active].hand,swing,bend,ready()?phone:undefined)
     return fuseArm(arm,body,.52,[.356,.324])
   }
@@ -452,7 +456,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
       const winner = score.filter(n=>n===score[best]).length===1?best:undefined
       const subject = phase==='finished' ? Math.max(0,config.players.findIndex(p=>p.id==='local')) : active
       const current = players[subject]
-      const crouching = phase==='result' || phase==='finished' ? 0 : crouch
+      const crouching = phase==='result' || phase==='finished' ? 0 : stance()
       const reaction = phase==='finished' ? winner===subject?'tennis-victory':winner===undefined?'ready':'tennis-defeat' :
         phase==='result' ? knocked>=8?'pointWon':knocked<3?'pointLost':'surprise':'concentrated'
       entities.push({id:'bowler'+subject,kind:'player',color:current.color,avatar:current.avatar,character:current.character,faceKey:current.name,
@@ -460,7 +464,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
         y:0,z:phase==='finished'?avatarStart:bodyZ,yaw:Math.PI-heading,
         action:phase==='finished'?reaction:phase==='result'?'bowl-'+(knocked>=8?'celebrate':knocked<3?'reset':'watch'):phase,
         expression:reaction==='tennis-victory'||reaction==='pointWon'?'happy':reaction==='tennis-defeat'||reaction==='pointLost'?'frustrated':
-          reaction==='surprise'?'surprised':'focus',crouch:crouching,bowlingLean:phase==='result' ? 0 : lean,
+          reaction==='surprise'?'surprised':'focus',crouch:crouching,bowlingLean:phase==='result' ? 0 : lean*(1-(config.body?.get(subject)?.weight??0)),
         body:phase==='finished'||phase==='result'?undefined:config.body?.get(subject),
         arm:phase==='finished'||phase==='result'?bowlingArm(aim[subject].hand,swing,crouching):localArm()})
       const pos=ball?.translation()

@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  Activity,
+  Activity, Camera,
   Monitor,
   ArrowUpRight,
   BookOpen,
@@ -70,7 +70,19 @@ export default function App() {
   const [profile, setProfile] = useState(() =>
     readPref("profile", defaultProfile),
   );
-  const [camera,setCamera]=useState(false)
+  const [camera,enableCamera]=useState(false)
+  const [cameraError,setCameraError]=useState(false)
+  const setCamera=(on:boolean)=>{
+    enableCamera(on)
+    setCameraError(false)
+    setPref('body-camera',on)
+  }
+  useEffect(()=>{
+    if(!readPref('body-camera',true)||!window.OffscreenCanvas||!window.createImageBitmap)return
+    navigator.mediaDevices?.enumerateDevices?.().then(devices=>{
+      if(devices.some(d=>d.kind==='videoinput')&&readPref('body-camera',true))enableCamera(true)
+    }).catch(()=>setCameraError(true))
+  },[])
   const [low, setLow] = useState(() => readPref("low", false)),
     [audio, setAudio] = useState(() => readPref("audio", true)),
     [offline, setOffline] = useState(false);
@@ -277,6 +289,7 @@ export default function App() {
           <button className="btn quiet" onClick={applyUpdate}>{t("Actualizar MotionSport", "Update MotionSport")}</button>
         </div>
       )}
+      {cameraError&&!mode&&<div role="status" className="racket-status">{t("Cámara no disponible. Puedes jugar con el móvil.","Camera unavailable. Phone controls remain active.")}</div>}
       {!mode && (
         <header className="site-header">
           <div className="nav-shell">
@@ -297,6 +310,8 @@ export default function App() {
               </nav>
             )}
             <div className="nav-actions">
+              {!config&&<button className="lang-btn camera-toggle" aria-pressed={camera}
+                onClick={()=>setCamera(!camera)}><Camera size={17}/>{t("Cámara","Camera")} {camera?"ON":"OFF"}</button>}
               <button
                 className="lang-btn"
                 onClick={() => setLang(lang === "es" ? "en" : "es")}
@@ -333,6 +348,7 @@ export default function App() {
         <Match
           key={config.sport}
           {...{ config, lang, room, low, finish, cameraEnabled:camera, setCamera }}
+          cameraFailed={()=>{enableCamera(false);setCameraError(true)}}
           tennisMix={tennisMix}
           setTennisMix={setTennisMix}
           exit={home}
@@ -532,7 +548,7 @@ export default function App() {
               />
             </label>
             <label className="toggle-row">
-              {t("Cámara corporal en las partidas de esta sesión","Body camera for matches this session")}
+              {t("Cámara corporal en las partidas","Body camera for matches")}
               <input type="checkbox" checked={camera} onChange={e=>setCamera(e.target.checked)}/>
             </label>
             <small>{t("Opcional. Procesamiento local sin grabación. Calibra en la pausa de la partida.","Optional. Local processing without recording. Calibrate in the pause menu.")}</small>

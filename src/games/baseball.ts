@@ -65,13 +65,13 @@ function pitchRotation(pose: MotionPose) {
   return new Quaternion().copy(pose.q).normalize()
 }
 
-function pitchGesture(pose: MotionPose): Action {
-  const strength = clamp((-pose.acceleration.y-.65)/17 + vector(pose.omega).length()/45)
+function pitchGesture(meanDown:number): Action {
+  const strength = Math.tanh(Math.max(0,meanDown-.95)/12)
   return {kind:'pitch',power:.06 + strength*.94,aim:0,spin:0}
 }
 
 function pitcherHands(pose: MotionPose | undefined, prepared: boolean, follow: number): [ArmPose, ArmPose] {
-  const side = pose?.hand === 'left' ? -1 : 1
+  const side = pose?.hand === 'left' ? 1 : -1
   const rotation = pose ? pitchRotation(pose) : new Quaternion()
   const delta = pose ? rotation.clone().multiply(pitchNeutral[pose.hand]) : rotation
   const dominantReach = (prepared ? new Vector3(side * .32, .39, -.22)
@@ -82,11 +82,11 @@ function pitcherHands(pose: MotionPose | undefined, prepared: boolean, follow: n
     // Keep the throwing wrist outside the shoulder/head contour at any tilt.
     if(handSide===side) reach.x=side*Math.hypot(.145,Math.max(0,side*reach.x))
     const { wrist, elbow } = solveArmReach(shoulder, reach, handSide, armLinks)
-    return { hand: handSide < 0 ? 'left' as const : 'right' as const, shoulder: plain(shoulder),
+    return { hand: handSide < 0 ? 'right' as const : 'left' as const, shoulder: plain(shoulder),
       wrist: plain(wrist), elbow: plain(elbow), center: plain(wrist),
       rotation: { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w } }
   })
-  return [hands[0], hands[1]]
+  return [hands[1], hands[0]]
 }
 
 export function baseballMagnusAcceleration(spin: Vec3, velocity: Vec3) {
@@ -163,7 +163,7 @@ function placeGrip(bat:BatFrame, previous:number|undefined) {
   const side=bat.pose.hand==='right'?-1:1
   const span=baseballBat.upperHand-baseballBat.lowerHand
   const wrap=(v:number)=>Math.atan2(Math.sin(v),Math.cos(v))
-  const preferred=Math.atan2(base.x,Math.max(.12,base.z))
+  const preferred=Math.atan2(base.x,base.z)
   const heading=Math.atan2(axis.x,axis.z)
   const horizontal=Math.hypot(axis.x,axis.z)
   const last=previous??preferred
@@ -321,7 +321,7 @@ export function createGame(config: GameConfig): GameEngine {
   let batterTechnique: 'swing' | 'bunt' | 'power' = 'swing'
   let batterAim = 0, batterLoft = 0, batterSpin = 0
   const startedDelivery = config.players.map(()=>false)
-  const delivery = config.players.map(()=>({last:-Infinity, impulse:0, locked:false}))
+  const delivery = config.players.map(()=>({last:-Infinity, impulse:0, duration:0, reason:"", locked:false}))
   const windupAt = config.players.map(() => -Infinity)
   let finished = false, winner: number | undefined
   let message = words('Al bate', 'Play ball')
@@ -448,7 +448,7 @@ export function createGame(config: GameConfig): GameEngine {
   function throwingHands(pose:MotionPose|undefined,prepared:boolean,follow:number){
     const hands=pitcherHands(pose,prepared,follow)
     const body=config.body?.get(slots[opposite(batter)].human)
-    if(body)for(const [i,arm] of hands.entries())hands[i]=fuseArm(arm,body,arm.hand===body.hand?.32:.88,armLinks,true)
+    if(body)for(const [i,arm] of hands.entries())hands[i]=fuseArm(arm,body,arm.hand===body.hand?.32:.88,armLinks)
     return hands
   }
   function livePitcher() {
@@ -472,7 +472,7 @@ export function createGame(config: GameConfig): GameEngine {
     const progress = 1 + (ball.z - plateZ) * baseballPitchScale / (plateZ - moundZ)
     const approach = clamp((progress - .54) / .30)
     const release = clamp((1.12 - progress) / .28)
-    const window = approach * release
+    const window = approach * release * (1-smooth((Math.abs(batPose.axis.y)-.68)/.24))
     if (angularSpeed < 1.2 || window <= 0) return batPose
     const path = pathFor(batPose)
     const start = vector(path.base), axis = vector(path.tip).sub(start)
@@ -480,7 +480,10 @@ export function createGame(config: GameConfig): GameEngine {
     const nearest = start.addScaledVector(axis, along)
     const correction = vector(ball).sub(nearest)
       .clampLength(0, Math.min(.57, (angularSpeed - 1.2) * .14) * window)
-    const low = clamp((1.3-ball.y)*2)*window
+    // Retain lateral timing assistance, but require a plausible swing plane.
+    const miss=Math.abs(nearest.y-ball.y)
+    correction.y*=1-smooth((miss-.30)/.26)
+    const low = clamp((1.3-ball.y)*2)*window*(1-smooth((miss-.30)/.26))
     const localShift = new Vector3(-correction.x + (batterHand()==="right"?-1:1)*.19*low, correction.y-.24*low, -correction.z*(1-.65*low))
     batPose.base.add(localShift)
     batPose.sweet.add(localShift)
@@ -525,7 +528,14 @@ export function createGame(config: GameConfig): GameEngine {
       // before the pitch reaches the sweep so camera jitter cannot drive a hit.
       const blend=phase==='pitch'?1-smooth((time/length-.18)/.40):1
       const wrist=currentBat.hands.find(h=>h.hand===display.hand)!
+      const reach=body[display.hand]
       const shift=vector(fuseArm(wrist,body,.36*blend,armLinks).wrist).sub(wrist.wrist)
+      const rear=clamp((-reach.z-.03)/.25)*body.weight*body.confidence[display.hand]*blend
+      if(rear>0){
+        const side=display.hand==='right'?-1:1
+        const wrap=new Vector3(side*.43,1.31+reach.y,reach.z).sub(currentBat.base)
+        shift.lerp(wrap,rear)
+      }
       for(const point of [currentBat.base,currentBat.sweet,currentBat.tip])point.add(shift)
     }
     if (pose && phase === 'pitch') currentBat = assistBatTowardPitch(currentBat)
@@ -705,7 +715,8 @@ export function createGame(config: GameConfig): GameEngine {
     const ballTravel = to.distanceTo(from)
     const batTravel = Math.max(before.base.distanceTo(after.base), before.tip.distanceTo(after.tip))
     const bound = ballTravel + batTravel + 1e-5
-    const radius = ballRadius + baseballBat.contactRadius + contactAssist
+    const slope=Math.abs(after.tip.y-after.base.y)/(baseballBat.tip-baseballBat.contactStart)
+    const radius = ballRadius + baseballBat.contactRadius + contactAssist*(1-smooth((slope-.68)/.24))
     const clearance = (fraction: number) => {
       const p = interpolate(from, to, fraction)
       const a = interpolate(before.base, after.base, fraction)
@@ -1353,7 +1364,7 @@ export function createGame(config: GameConfig): GameEngine {
         }
       }
       baseball.diagnostics = {
-        pitch: phase === 'ready' ? { stage: prepared ? 'windup' : 'ready', aim:0, loft:0, power:0, spin:0 }
+        pitch: phase === 'ready' ? { reason:delivery[slots[pitcher].human]?.reason, stage: prepared ? 'windup' : 'ready', aim:0, loft:0, power:0, spin:0 }
           : releasedPitch && { stage: 'released', aim: releasedPitch.aim, loft: releasedPitch.loft ?? 0,
             power: releasedPitch.power, spin: releasedPitch.spin, plate: plain(pitchAtPlate) },
         sensor: livePose ? { orientation: livePose.q, acceleration: livePose.acceleration, angularVelocity: livePose.omega } : undefined,
@@ -1426,19 +1437,23 @@ export function createGame(config: GameConfig): GameEngine {
         windupAt[index] = receivedMs
       if (receivedMs - windupAt[index] <= pitchWindupMs && pose.acceleration.z > 2.4 && pose.acceleration.z <= 3) startedDelivery[index] = true
       const down=-y
-      if(gesture.locked || down<.65 || down<.4*Math.hypot(x,z)) {
+      if(gesture.locked || (down<1.6 && Math.hypot(pose.omega.x,pose.omega.y,pose.omega.z)>5) || down<.95 || down<.58*Math.hypot(x,z)||dt<=0){
+        gesture.reason=gesture.locked?'locked':down<0?'windup':down<.95?'weak':'direction'
         gesture.impulse=0
         return
       }
-      if(!gesture.impulse) windupAt[index]=receivedMs
-      // At least two distinct samples. A light sustained stroke is valid.
+      if(!gesture.impulse){windupAt[index]=receivedMs;gesture.duration=0}
       const moving=gesture.impulse>0
-      gesture.impulse+=(down-.35)*dt
-      if (moving && gesture.impulse>=.055) {
+      gesture.duration+=dt
+      gesture.impulse+=down*dt
+      gesture.reason='accumulating'
+      if(moving && gesture.duration>=.019 && gesture.impulse>=.088){
+        const mean=gesture.impulse/gesture.duration
+        gesture.reason='released'
         gesture.locked=true
         gesture.impulse=0
         startedDelivery[index] = false
-        pitch(pitchGesture(pose),pose)
+        pitch(pitchGesture(mean),pose)
         windupAt[index] = -Infinity
       }
     }

@@ -2,9 +2,9 @@
 
 ## Uso
 
-1. Empareja y calibra los teléfonos como de costumbre. En la consola, activa **Cámara corporal** en Ajustes o **Seguimiento corporal con cámara** en la pausa. Acepta el permiso de vídeo. El audio de la cámara no se solicita.
-2. Encuadra a todos de frente, sin solapar los torsos, con las manos y los pies visibles. Cuando aparezca tu nombre, levanta únicamente la mano del mando por encima del hombro durante medio segundo. Espera al siguiente nombre. Si aún no llega la señal del móvil, la mano levantada sirve como referencia inicial.
-3. Reanuda. En la pausa puedes ocultar la imagen, moverla entre las esquinas inferiores, cambiar su tamaño, recalibrar o apagar la cámara. El indicador permanece visible al ocultar el vídeo. Los puntos rojos y las líneas a trazos indican incertidumbre. Los jugadores asignados tienen nombre y color. Las poses grises no controlan personajes.
+1. Empareja y calibra los teléfonos como de costumbre. En la consola, comprueba **Cámara ON** en la barra superior o **Seguimiento corporal con cámara** en la pausa. Acepta el permiso de vídeo. El audio de la cámara no se solicita.
+2. Encuadra a todos de frente, sin solapar los torsos, con las manos, las caderas y las rodillas visibles. Los pies pueden quedar fuera del encuadre. Cuando aparezca tu nombre, levanta únicamente la mano del mando por encima del hombro durante medio segundo. Espera al siguiente nombre. Si aún no llega la señal del móvil, la mano levantada sirve como referencia inicial.
+3. Mantén la postura hasta que termine la cuenta atrás de dos segundos. La partida se reanuda automáticamente. En la pausa puedes ocultar la imagen, moverla entre las esquinas inferiores, cambiar su tamaño, recalibrar o apagar la cámara. El indicador permanece visible al ocultar el vídeo. Los puntos rojos y las líneas a trazos indican incertidumbre. Los jugadores asignados tienen nombre y color. Las poses grises no controlan personajes.
 4. Si aparece una petición tras un cruce, separaos, bajad las manos y repetid la señal por turnos. El teléfono sigue funcionando durante este proceso. Si la persona vinculada es incorrecta, pulsa **Recalibrar**. Evita que otras personas hagan la señal durante la asociación.
 
 ## Elección y límites
@@ -18,7 +18,7 @@ Esta comparación se basa en las interfaces y documentación. Falta medir precis
 
 ## Integración
 
-El worker clásico en `downloads/body/` ejecuta la inferencia local. Usa vídeo frontal de 640 × 480 como objetivo inicial, una sola imagen en curso y cadencia adaptativa. La vista está reflejada, las medidas anatómicas se calculan antes de ese reflejo. Los datos no se envían a otros dispositivos. Las imágenes no entran en la repetición. Se libera el flujo al terminar, ocultar la página o abandonar la partida. El permiso de uso de la aplicación dura esta sesión. El navegador gestiona su propio permiso de cámara.
+El worker clásico en `downloads/body/` ejecuta la inferencia local. Usa vídeo frontal de 640 × 480 como objetivo inicial, una sola imagen en curso y cadencia adaptativa. La vista está reflejada, las medidas anatómicas se calculan antes de ese reflejo. Los datos no se envían a otros dispositivos. Las imágenes no entran en la repetición. Se libera el flujo al terminar, ocultar la página o abandonar la partida. La preferencia ON/OFF se guarda localmente. El navegador gestiona su propio permiso de cámara.
 
 La consola necesita HTTPS o localhost, cámara accesible, WebAssembly, Worker, ImageBitmap y OffscreenCanvas con soporte gráfico. Los recursos opcionales se sirven desde el propio origen y se incluyen en el ZIP de distribución. No forman parte de la precarga mínima sin conexión. Si no están disponibles o falla la captura se puede jugar con el móvil.
 

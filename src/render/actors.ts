@@ -247,18 +247,23 @@ export class Athlete extends THREE.Group {
       this.arms[0].position.set(-.272,1.29,.005)
       this.arms[1].position.set(.272,1.29,.005)
     }
-    const bend=body&&!e.airborne?body.crouch*body.weight:0
+    const bend=body&&!e.airborne&&this.sport!=='bowling'?body.crouch*body.weight:0
+    this.head.rotation.y=0
     this.animate(bend>(e.crouch??0)?{...e,crouch:bend}:e,dt,time,won,braced)
     if(!body)return
     const weight=body.weight
     // Keep feet on the locomotion solver. Pivot the torso around the pelvis.
     const pivot=new THREE.Vector3(0,.763,0)
     const before=pivot.clone().applyQuaternion(this.trunk.quaternion)
-    this.trunk.rotation.y+=weight*(.58*body.turn+.22*body.hipTurn)*(e.baseballBat?.55:1)
+    const yaw=body.hipTurn+.88*(body.turn-body.hipTurn)
+    const delta=yaw+tennisCourtYaw(e)-this.rotation.y-this.trunk.rotation.y
+    this.trunk.rotation.y+=weight*Math.atan2(Math.sin(delta),Math.cos(delta))
     this.trunk.rotation.x+=body.lean*weight*(e.bowlingLean?.55:.82)
     this.trunk.rotation.z+=body.tilt*weight
     this.trunk.position.add(before.sub(pivot.applyQuaternion(this.trunk.quaternion)))
-    this.head.rotation.y-=weight*body.turn*.32
+    this.head.rotation.y=THREE.MathUtils.lerp(this.head.rotation.y,body.head,weight)
+    this.head.rotation.x+=weight*body.pitch
+    this.head.rotation.z+=weight*body.roll
     if(this.sport!=='bowling'&&this.sport!=='tennis')return
     const free=(e.arm?.hand??body.hand)==='right'?'left':'right'
     const side=free==='left'?1:-1

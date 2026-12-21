@@ -123,9 +123,13 @@ function capture(body:BodyFusion,config:GameConfig,canvas:()=>HTMLCanvasElement|
 }
 const fmt=(v?:Vec3)=>v?[v.x,v.y,v.z].map(x=>x.toFixed(2)).join(' '):'—'
 
-export function useBodyCamera(config:GameConfig,lang:Lang,finished:boolean,paused:boolean,details:boolean,enabled:boolean,setEnabled:(v:boolean)=>void){
+export function useBodyCamera(config:GameConfig,lang:Lang,finished:boolean,paused:boolean,details:boolean,enabled:boolean,setEnabled:(v:boolean)=>void,resume:()=>void,failed:()=>void){
   const t=(es:string,en:string)=>lang==='es'?es:en
   const [body]=useState(()=>new BodyFusion(config.players.length))
+  const callbacks=useRef({resume,failed})
+  callbacks.current={resume,failed}
+  const [calibrating,calibrate]=useState(enabled)
+  const [countdown,count]=useState(0)
   const [error,setError]=useState(false)
   const [show,setShow]=useState(true),[left,setLeft]=useState(false),[size,setSize]=useState(21)
   const [stats,setStats]=useState<{ms:number;hz:number;next:number}>()
@@ -140,8 +144,8 @@ export function useBodyCamera(config:GameConfig,lang:Lang,finished:boolean,pause
         at=performance.now()
         setStats({ms,hz,next:body.next})
       }
-    },()=>{setEnabled(false);setError(true)})
-    const leave=()=>{stop();setEnabled(false)}
+    },()=>{callbacks.current.failed();callbacks.current.resume();setError(true)})
+    const leave=()=>{stop();callbacks.current.failed()}
     const hidden=()=>{if(document.hidden)leave()}
     document.addEventListener('visibilitychange',hidden)
     window.addEventListener('pagehide',leave)
@@ -152,22 +156,38 @@ export function useBodyCamera(config:GameConfig,lang:Lang,finished:boolean,pause
     }
   },[body,config,enabled,finished])
 
+  useEffect(()=>{
+    if(!paused||!enabled){calibrate(false);count(0);return}
+    if(!calibrating)return
+    let since=0
+    const id=window.setInterval(()=>{
+      const now=performance.now()
+      const stable=body.next===-1&&[...body.tracks.values()].every(t=>!t.lost&&now-t.at<390&&
+        Math.abs(t.vx)<.00025&&Math.abs(t.center.y-t.calibration.origin.y)<.06&&Math.abs(t.center.x-t.calibration.origin.x)<.09)
+      if(!stable){since=0;count(0);return}
+      since ||= now
+      const left=Math.ceil((2000-now+since)/1000)
+      count(left)
+      if(left<=0){calibrate(false);callbacks.current.resume()}
+    },100)
+    return ()=>clearInterval(id)
+  },[body,paused,enabled,calibrating])
   const next=stats?.next??0
-  const prompt=body.lowerHands?t('Bajad las manos para volver a vincular','Lower hands to link again'):!stats?t('Iniciando cámara…','Starting camera…'):next>=0?
+  const prompt=countdown>0?t('Reanudando en ','Resuming in ')+countdown:body.lowerHands?t('Bajad las manos para volver a vincular','Lower hands to link again'):!stats?t('Iniciando cámara…','Starting camera…'):next>=0?
     config.players[next]?.name+t(' · Levanta solo la mano del mando',' · Raise only your controller hand'):
     t('Seguimiento activo','Tracking active')
   const preview=<canvas ref={view} aria-label={t('Postura en directo','Live body pose')}/>
   const settings=<div className="camera-settings">
     <label><input type="checkbox" checked={enabled} onChange={e=>{
-      setStats(undefined);setError(false);setEnabled(e.target.checked)
+      setStats(undefined);setError(false);calibrate(e.target.checked);setEnabled(e.target.checked)
     }}/>{t('Seguimiento corporal con cámara','Camera body tracking')}</label>
-    <small>{t('Solo en esta consola, sin grabar. Colócate de frente y muestra los pies.','Local only, no recording. Face the camera with your feet in view.')}</small>
+    <small>{t('Solo en esta consola, sin grabar. Colócate de frente y muestra las rodillas si puedes.','Local only, no recording. Face the camera with your knees in view if possible.')}</small>
     {enabled&&<>
       {paused&&preview}<b>{prompt}</b>
       <label><input type="checkbox" checked={show} onChange={()=>setShow(!show)}/>{t('Ver minicámara','Show camera')}</label>
       <label><input type="checkbox" checked={left} onChange={()=>setLeft(!left)}/>{t('Esquina izquierda','Left corner')}</label>
       <label>{t('Tamaño','Size')} <input type="range" min="14" max="33" value={size} onChange={e=>setSize(+e.target.value)}/></label>
-      <button className="btn quiet" onClick={()=>{body.clear();setStats(undefined)}}>{t('Recalibrar','Recalibrate')}</button>
+      <button className="btn quiet" onClick={()=>{body.clear();count(0);calibrate(true);setStats(undefined)}}>{t('Recalibrar','Recalibrate')}</button>
     </>}
     {error&&<small role="alert">{t('Cámara no disponible. Revisa permisos y compatibilidad. Puedes seguir con el mando.','Camera unavailable. Check permissions and compatibility. Controller still works.')}</small>}
   </div>
@@ -181,9 +201,10 @@ export function useBodyCamera(config:GameConfig,lang:Lang,finished:boolean,pause
       const v=tr.value,q=body.phones.get(i)?.pose.q
       const e=entities.current.find(e=>e.body===v)
       const hand=e?.arm??e?.hands?.find(a=>a.hand===v.hand)
-      const f=hand&&{x:(hand.wrist.x-hand.shoulder.x)*(e?.id==='pitcher'?-1:1),y:hand.wrist.y-hand.shoulder.y,z:hand.wrist.z-hand.shoulder.z}
+      const f=hand&&{x:(hand.wrist.x-hand.shoulder.x),y:hand.wrist.y-hand.shoulder.y,z:hand.wrist.z-hand.shoulder.z}
       const measure=v[v.hand]
       return <div key={i}>{config.players[i].name} · {tr.lost?'⚠':'●'} · {v.hand} · q {fmt(q)} {q?.w.toFixed(2)}
+        <br/>Yaw / pitch / roll ° {[v.turn,v.lean,v.tilt].map(x=>Math.round(x*180/Math.PI)).join(' / ')} · {t('Flexión','Bend')} {Math.round(v.crouch*100)} cm · {tr.reason}
         <br/>L {fmt(v.left)} · R {fmt(v.right)} · {t('Distancia relativa','Relative range')} ×{v.range.toFixed(2)}
         <br/>{t('Alcance fusionado','Fused reach')} {fmt(f)} · Δ {f?Math.hypot(f.x-measure.x,f.y-measure.y,f.z-measure.z).toFixed(2):'—'} m
         <br/>{t('Confianza por punto','Joint confidence')} {tr.points.map((p,j)=>j+'·'+Math.round(p.visibility*100)+'%').join(' ')}</div>

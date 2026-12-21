@@ -119,3 +119,98 @@ it('maps a squat, weight transfer and torso twist without requiring a physical j
   expect(b.get(0)?.turn).toBeGreaterThan(.5)
   expect(b.get(0)?.shift).toBeGreaterThan(.08)
 })
+
+it('unwraps profile, back and full rotation, holds a low confidence turn',()=>{
+  const b=calibrated()
+  for(let n=1;n<=40;n++){
+    const d=person(.5),angle=n*Math.PI/20
+    for(const p of d.world){
+      p.z=p.x*Math.sin(angle)
+      p.x*=Math.cos(angle)
+    }
+    d.world[0].x=.12*Math.sin(angle)
+    d.world[0].z=-.12*Math.cos(angle)
+    const at=650+80*n
+    b.ingest([d],at)
+    b.step(at)
+    expect(b.tracks.get(0)!.target.turn).toBeCloseTo(angle)
+    expect(b.get(0)!.head).toBeCloseTo(0)
+  }
+  const bad=person(.5)
+  bad.image[11].visibility=.1
+  b.ingest([bad],3900)
+  expect(b.tracks.get(0)!.target.turn).toBeCloseTo(2*Math.PI)
+})
+it('uses visible thighs and pelvis for a partial squat and consumes only a real rise once',()=>{
+  const b=calibrated()
+  for(const [t,dy] of [[700,.04],[750,.06],[800,.02],[850,0],[900,-.04]]){
+    const d=person(.5)
+    for(const v of d.image)v.y+=dy
+    for(const i of [27,28])d.image[i].visibility=0
+    b.ingest([d],t)
+    b.step(t)
+    if(t===750)expect(b.tracks.get(0)!.target.crouch).toBeGreaterThan(.09)
+    if(t<900)expect(b.takeJump(0,t)).toBe(false)
+  }
+  expect(b.takeJump(0,900)).toBe(true)
+  expect(b.takeJump(0,901)).toBe(false)
+})
+it('rejects wrist-only motion and weak drift, keeps handedness and intermediate pitch speeds',async()=>{
+  const players=['batter','pitcher'].map(id=>({id,name:id,color:'#abcdef'}))
+  for(const hand of ['right','left'] as const){
+    const speeds=[]
+    for(const strength of [2.4,4,6,8,11,15]){
+      const game=await loadGame({sport:'baseball',mode:'quick',difficulty:'normal',doubles:false,players})
+      for(let t=0;t<=200;t+=10){
+        const pose=phone(t,hand)
+        pose.acceleration.y=-1.4
+        pose.omega.z=10
+        game.track!(1,pose,t)
+        game.step(.01,t)
+      }
+      const frame=game.frame()
+      expect(frame.baseball!.phase).toBe('ready')
+      const arm=frame.entities.find(e=>e.id==='pitcher')!.hands!.find(a=>a.hand===hand)!
+      expect(Math.sign(arm.shoulder.x)).toBe(hand==='right'?-1:1)
+      for(let t=210;t<=270;t+=10){
+        const pose=phone(t,hand)
+        pose.acceleration.y=-strength
+        game.track!(1,pose,t)
+      }
+      expect(game.frame().baseball!.phase).toBe('pitch')
+      speeds.push(game.frame(true).baseball!.diagnostics!.pitch!.power)
+    }
+    expect(new Set(speeds).size).toBe(6)
+    expect(speeds).toEqual([...speeds].sort((a,b)=>a-b))
+  }
+})
+
+it('wraps the grip behind the trunk and follows observed bowling knee bend',async()=>{
+  const body=calibrated()
+  const config={mode:'quick' as const,difficulty:'normal' as const,doubles:false,players:[{id:'p',color:'#abcdef',name:'P'}],body}
+  const pose=body.get(0)!
+  pose.right.set(-.25,.25,-.42)
+  const game=await loadGame({...config,sport:'baseball'})
+  for(let t=660;t<1100;t+=10){game.track!(0,phone(t),t);game.step(.01,t)}
+  expect(game.frame().entities.find(e=>e.id==='batter')!.baseballBat!.position.z).toBeLessThan(0)
+  const bowling=await loadGame({...config,sport:'bowling'})
+  const bend=()=>bowling.frame().entities.find(e=>e.body)!.crouch!
+  pose.crouch=0
+  const standing=bend()
+  pose.crouch=.24
+  expect(bend()).toBeGreaterThan(standing+.15)
+})
+
+it('routes a camera jump and a simultaneous phone press to a single jump serve',async()=>{
+  const body=calibrated()
+  const game=await loadGame({sport:'volleyball',mode:'quick',difficulty:'normal',doubles:false,players:[{id:'p',color:'#abcdef',name:'P'}],body})
+  body.tracks.get(0)!.jumpAt=660
+  game.step(.01,660)
+  const jump=()=>game.frame(true).volleyball!.diagnostics[0].jump
+  expect(jump()).toMatchObject({kind:'serve',result:'accepted'})
+  const first=jump()
+  game.act(0,{kind:'jump',power:0,aim:0,spin:0})
+  game.step(.01,670)
+  expect(jump()).toEqual(first)
+  expect(body.takeJump(0,670)).toBe(false)
+})

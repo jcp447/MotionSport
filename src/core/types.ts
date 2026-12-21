@@ -129,7 +129,7 @@ export interface BaseballFrame {
     outgoing?: Vec3;
   };
   diagnostics?: {
-    pitch?: { stage: 'ready' | 'windup' | 'released'; aim: number; loft: number; power: number; spin: number; plate?: Vec3 };
+    pitch?: { reason?:string; stage: 'ready' | 'windup' | 'released'; aim: number; loft: number; power: number; spin: number; plate?: Vec3 };
     sensor?: { orientation: Quat; acceleration: Vec3; angularVelocity: Vec3 };
     bat?: { start: Vec3; end: Vec3; speed: number; sweetSpot: Vec3 };
     ball?: { position: Vec3; velocity: Vec3; magnus?: Vec3; predictedContact?: Vec3; trajectory?: Vec3[] };

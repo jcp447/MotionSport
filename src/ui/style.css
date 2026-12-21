@@ -1400,3 +1400,10 @@ html:has(.game-shell[data-immersive=true]),body:has(.game-shell[data-immersive=t
 .game-shell[data-immersive=true] .game-tools button {background:#102f30cf;color:white;border:0;min-height:40px}
 .game-shell[data-immersive=true] :is(.touch-panel,.match-end) {position:absolute;bottom:72px;left:50%;transform:translateX(-50%);width:min(94%,760px);max-height:65%;overflow:auto;background:white;z-index:5}
 .baseball-curtain {position:absolute;inset:0;pointer-events:none;background:#081d1c;z-index:8}
+
+.camera-toggle[aria-pressed=true]{background:#e2fa8b;color:#152e23;border-radius:12px}
+@media(max-width:540px){
+  .nav-shell:has(.camera-toggle) .brand strong{display:none}
+  .nav-shell .camera-toggle{white-space:nowrap;font-size:13px;padding:5px}
+}
+.nav-shell .camera-toggle svg{display:block}

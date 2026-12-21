@@ -25,42 +25,68 @@ function raised(d:Detection,hand:Hand){
   return p[i+4].visibility>.68 && p[i+4].y<p[i].y-.36*torso(d).h
 }
 function yaw(p:Joint[],i:number){
-  return Math.atan2(p[i].z-p[i+1].z,Math.max(.05,p[i].x-p[i+1].x))
+  return Math.atan2(p[i].z-p[i+1].z,p[i].x-p[i+1].x)
 }
+const wrap=(angle:number)=>Math.atan2(Math.sin(angle),Math.cos(angle))
 function calibration(d:Detection,hand:Hand){
   const p=d.world,neck=midpoint(p[11],p[12]),hip=midpoint(p[23],p[24])
   const arm=(i:number)=>clamp(vec(p[i]).distanceTo(p[i+2])+vec(p[i+2]).distanceTo(p[i+4]),.36,.88)
   const height=neck.distanceTo(hip)*1.45+[23,24].reduce((s,i)=>s+(vec(p[i]).distanceTo(p[i+2])+vec(p[i+2]).distanceTo(p[i+4]))/2,0)
-  return {hand,origin:torso(d),height,shoulders:yaw(p,11),hips:yaw(p,23),lean:hip.z-neck.z,
+  return {hand,hipY:(d.image[23].y+d.image[24].y)/2,origin:torso(d),height,shoulders:yaw(p,11),hips:yaw(p,23),lean:hip.z-neck.z,
     left:arm(11),right:arm(12)}
 }
 type Calibration=ReturnType<typeof calibration>
 export interface BodyPose {
   left:Vector3; right:Vector3; confidence:Record<Hand,number>
-  shift:number; turn:number; hipTurn:number; lean:number; tilt:number; crouch:number; weight:number
+  head:number; pitch:number; roll:number; legs:number; shift:number; turn:number; hipTurn:number; lean:number; tilt:number; crouch:number; weight:number
   hand:Hand; rapid:number; range:number
 }
-function reconstruct(d:Detection,c:Calibration):BodyPose {
+function reconstruct(d:Detection,c:Calibration,old?:BodyPose):BodyPose {
   const p=d.world,neck=midpoint(p[11],p[12]),hip=midpoint(p[23],p[24])
   // Unmirrored front camera. Avatar +X is anatomical left, +Z faces the console.
   function reach(i:number,length:number){
     const v=vec(p[i+4]).sub(p[i])
     return v.set(v.x,-v.y,-v.z).multiplyScalar(.65/length).clampLength(0,.69)
   }
-  function knee(i:number){
-    const a=vec(p[i]).sub(p[i+2]),b=vec(p[i+2]).sub(p[i+4])
-    return strength(Math.min(p[i+2].visibility,p[i+4].visibility))*clamp((Math.PI-a.angleTo(b)-.16)/1.35)
+  const follow=(i:number,zero:number,last:number)=>{
+    const diff=wrap(yaw(p,i)-zero-last)
+    const span=Math.hypot(p[i].x-p[i+1].x,p[i].z-p[i+1].z)
+    if(span<.10||Math.min(p[i].visibility,p[i+1].visibility,d.image[i].visibility,d.image[i+1].visibility)<.55||Math.abs(diff)>1.65)return last
+    return last+diff
   }
+  const hips=follow(23,c.hips,old?.hipTurn??0)
+  const shoulders=follow(11,c.shoulders,old?.turn??0)
+  const turn=hips+clamp(wrap(shoulders-hips),-.95,.95)
+  // Rotate spine into the player's frame before separating forward and lateral bends.
+  const spine=neck.clone().sub(hip)
+  const depth=hip.z-neck.z-c.lean
+  const forward=spine.x*Math.sin(turn)+depth*Math.cos(turn)
+  const lateral=spine.x*Math.cos(turn)-depth*Math.sin(turn)
+  const face=vec(p[0]).sub(midpoint(p[7],p[8]))
+  const visible=Math.min(p[0].visibility,p[7].visibility,p[8].visibility)>.6&&face.length()>.035
+  const head=visible?clamp(wrap(Math.atan2(face.x,-face.z)-turn),-.98,.98):0
+  const pitch=visible?clamp(Math.atan2(face.y,Math.hypot(face.x,face.z)),-.5,.5):0
+  const roll=visible?clamp(Math.atan2(p[8].y-p[7].y,vec(p[7]).distanceTo(p[8])),-.38,.38):0
+  const seen=(i:number)=>d.image[i].y<.99&&Math.min(p[i].visibility,d.image[i].visibility)>.54
+  const bends:number[]=[]
+  const drop=clamp(((d.image[23].y+d.image[24].y)/2-c.hipY)/c.origin.h*.53,0,.29)
+  for(const i of [23,24]){
+    if(!seen(i+2))continue
+    const a=vec(p[i]).sub(p[i+2]),b=vec(p[i+2]).sub(p[i+4])
+    if(seen(i+4))bends.push(.29*clamp((Math.PI-a.angleTo(b)-.16)/1.35))
+    else bends.push(.65*drop+.35*.29*clamp((a.angleTo(new Vector3(0,-1,0))-.12)/1.1))
+  }
+  const crouch=bends.length?bends.reduce((a,b)=>a+b)/bends.length:old?.crouch??0
   return {hand:c.hand,rapid:0,weight:1,range:c.origin.h/torso(d).h,
     left:reach(11,c.left),right:reach(12,c.right),
     confidence:{left:strength(p[15].visibility),right:strength(p[16].visibility)},
     shift:clamp(hip.x-(p[27].x+p[28].x)*.5,-.13,.13)*strength(Math.min(p[27].visibility,p[28].visibility)),
-    turn:clamp(yaw(p,11)-c.shoulders,-1,1),hipTurn:clamp(yaw(p,23)-c.hips,-.6,.6),
-    lean:clamp((hip.z-neck.z-c.lean)*1.7,-.18,.52),tilt:clamp((hip.x-neck.x)*1.6,-.32,.32),
-    crouch:.145*(knee(23)+knee(24))}
+    turn,hipTurn:hips,head,pitch,roll,legs:bends.length/2,
+    lean:clamp(Math.atan2(forward,-spine.y),-.35,.72),tilt:clamp(Math.atan2(-lateral,-spine.y),-.48,.48),crouch}
 }
 interface Track {
   points:Joint[]; world:Joint[]
+  jumpAt?:number; loaded?:number; rise?:number; reason?:string
   at:number; center:ReturnType<typeof torso>; vx:number; calibration:Calibration
   target:BodyPose; value:BodyPose; lost:boolean; locked:boolean
 }
@@ -80,6 +106,7 @@ export class BodyFusion {
   }
   clear(){
     this.tracks.clear()
+    this.consumed.clear()
     this.capture=-Infinity
     this.pending=undefined
     this.lowerHands=false
@@ -121,11 +148,25 @@ export class BodyFusion {
       }
       const id=players[0],t=this.tracks.get(id)!,center=torso(d)
       t.vx=.45*t.vx+.55*(center.x-t.center.x)/Math.max(16,at-t.at)
+      const gap=at-t.at
+      const origin=t.calibration.origin
+      const rise=(origin.y-center.y)/origin.h
+      const velocity=(rise-(t.rise??rise))*1000/Math.max(1,gap)
+      t.rise=rise
+      if(gap>220||Math.abs(center.h/origin.h-1)>.25)t.loaded=undefined
+      else if(t.target.crouch>.075&&rise<-.05&&t.target.legs)t.loaded=at
+      const hipRise=(t.calibration.hipY-(d.image[23].y+d.image[24].y)/2)/origin.h
+      if(t.loaded!==undefined && at-t.loaded<650 && velocity>.85 && Math.min(hipRise,rise)>.12 && at-(t.jumpAt??-Infinity)>1000){
+        t.jumpAt=at
+        t.loaded=undefined
+      }
+      t.reason=at-(t.jumpAt??-Infinity)<400?'jump':!t.target.legs?'knees hidden':
+        at-(t.loaded??-Infinity)<650?'loading':'grounded'
       t.points=d.image
       t.world=d.world
       t.center=center
       t.at=at
-      t.target=reconstruct(d,t.calibration)
+      t.target=reconstruct(d,t.calibration,t.target)
       if(t.lost)this.recoveries++
       t.lost=false
       ids.set(d,id)
@@ -175,9 +216,17 @@ export class BodyFusion {
         v.confidence[h]+=(goal.confidence[h]-v.confidence[h])*a
         if(goal.confidence[h]>0)v[h].lerp(goal[h],a*goal.confidence[h])
       }
-      for(const k of ['shift','turn','hipTurn','lean','tilt','crouch','range'] as const)v[k]+=(goal[k]-v[k])*a
+      for(const k of ['head','pitch','roll','legs','shift','turn','hipTurn','lean','tilt','crouch','range'] as const)v[k]+=(goal[k]-v[k])*a
     }
   }
+  takeJump(id:number,now:number){
+    const t=this.tracks.get(id)
+    if(!t||t.locked||t.lost||t.jumpAt===undefined||now-t.jumpAt>340)return false
+    if(this.consumed.get(id)===t.jumpAt)return false
+    this.consumed.set(id,t.jumpAt)
+    return true
+  }
+  private consumed=new Map<number,number>()
   get(id:number){
     const pose=this.tracks.get(id)?.value
     return pose && pose.weight>.01?pose:undefined

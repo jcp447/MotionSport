@@ -23,6 +23,7 @@ import type { TennisMix } from "../audio/tennisMix";
 import { TennisAudioControls } from "./TennisAudioControls";
 
 interface Props {
+  cameraFailed:()=>void;
   cameraEnabled:boolean;
   setCamera:(enabled:boolean)=>void;
   config: GameConfig;
@@ -37,7 +38,7 @@ interface Props {
   next?: () => void;
 }
 export function Match({
-  cameraEnabled,setCamera,
+  cameraEnabled,setCamera,cameraFailed,
   config,
   lang,
   room,
@@ -72,7 +73,7 @@ export function Match({
     [paused, setPaused] = useState(cameraEnabled),
     [fps, setFps] = useState(0),
     [details, setDetails] = useState(false);
-  const camera = useBodyCamera(config,lang,!!frame?.finished,paused,details,cameraEnabled,setCamera)
+  const camera = useBodyCamera(config,lang,!!frame?.finished,paused,details,cameraEnabled,setCamera,()=>setPaused(false),cameraFailed)
   const [power, setPower] = useState(0.67),
     [aim, setAim] = useState(0),
     [spin, setSpin] = useState(0),
@@ -211,6 +212,9 @@ export function Match({
         const dt = Math.min(0.05, wallDt);
         previous = now;
         camera.body.step(now)
+        if(beach&&pause.current)config.players.forEach((_,index)=>{
+          camera.body.takeJump(index,now)
+        })
         if (!pause.current && !done) {
           // A slow draw should not put the ball on a different clock from the
           // racket. Tennis catches up in fixed substeps after a missed frame.
@@ -560,7 +564,7 @@ export function Match({
             const pitch = frame.baseball.diagnostics.pitch;
             const stage = pitch.stage === "windup" ? t("Preparación", "Windup") : pitch.stage === "released" ? t("Liberado", "Released") : t("En espera", "Ready");
             return <span data-testid="baseball-pitch-diagnostics" data-stage={pitch.stage}>
-              {stage} · {t("Dirección", "Aim")} {pitch.aim.toFixed(2)} · {t("Altura", "Loft")} {pitch.loft.toFixed(2)} · {t("Potencia", "Power")} {pitch.power.toFixed(2)} · {t("Giro", "Spin")} {pitch.spin.toFixed(2)}
+              {stage} {pitch.reason} · {t("Dirección", "Aim")} {pitch.aim.toFixed(2)} · {t("Altura", "Loft")} {pitch.loft.toFixed(2)} · {t("Potencia", "Power")} {pitch.power.toFixed(2)} · {t("Giro", "Spin")} {pitch.spin.toFixed(2)}
             </span>;
           })()}
           <span>

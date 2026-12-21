@@ -1,3 +1,4 @@
+import { solveArmReach } from '../motion/arm'
 import { fuseArm } from '../motion/body'
 import { Quaternion, Vector3 } from 'three'
 import type { Action, Entity, GameConfig, GameEngine, GameFrame } from '../core/types'
@@ -228,7 +229,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
     }
     const kind=cue(), a=defending, b=defending+2
     prediction=nextTouch??forecast(kind,defending)
-    attackPrediction=defending===attacking && touches>0 ? (kind==='spike' ? prediction : forecast('spike',defending)) : undefined
+    attackPrediction=(defending===attacking && touches>0 || players[receiver]?.attackJump) ? (kind==='spike' ? prediction : forecast('spike',defending)) : undefined
     if (touches && attacking===defending && last>=0) receiver=partner(last)
     else if (prediction) {
       const at=prediction.at
@@ -545,7 +546,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
       const at=prediction.at
       const kind=recovery?.player===i ? 'receive' : p.plan?.kind ?? (p.attackJump?'spike':cue())
       attackApproach=p.attackJump||isVolleyAttack(kind)
-      aerialApproach=p.attackJump || !p.plan&&(kind==='spike'||p.jumpIntent!==undefined&&!!attackPrediction&&ownTouches()>0)
+      aerialApproach=p.attackJump || !p.plan&&(kind==='spike'||p.jumpIntent!==undefined&&!!attackPrediction)
       if (aerialApproach) {
         // Establish the takeoff lane before the swing. Following the live
         // wrist here pulls a human under the ball as they wind up.
@@ -672,6 +673,15 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
     const p=players[i]
     const intent=p.jumpIntent
     if (intent===undefined) return
+    // A high return can be attacked directly. Keep the low reception route
+    // until the human explicitly requests a jump, including on first touch.
+    if(phase==='rally'&&i===receiver&&slots[i].human>=0&&p.role==='receive'&&!p.dive&&recovery?.player!==i){
+      const high=forecast('spike',defending)
+      if(high&&high.at.y>1.98&&Math.abs(high.at.z)<depth*.60){
+        attackPrediction=high
+        p.role='attack'
+      }
+    }
     const role=p.role
     const plannedSet=touches===2 && impact?.kind==='set' &&
       slots[impact.player].human<0 && partner(impact.player)===i && slots[i].human>=0
@@ -749,6 +759,15 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
       }
       p.lastSample=sample.time; p.hand=sample.hand
       const play=phase==='rally', serving=phase==='serve'&&i===server
+      const chooseStroke=()=>{
+        const pose=config.body?.get(slots[i].human)
+        const height=ball.position.y-p.y
+        if(!pose&&gesture.lift&&!gesture.attack&&height<1.65)return 'receive' as const
+        if(!pose||gesture.attack)return volleyballIntent(gesture,height)
+        const weight=pose.weight*Math.min(pose.confidence.left,pose.confidence.right)
+        const level=1.42+(pose.left.y+pose.right.y)*.5
+        return volleyballIntent(gesture,height+(level-height)*weight*.68)
+      }
       const liftEdge=gesture.lift && !p.liftHeld
       if (gesture.lift) p.liftHeld=true
       else if (gesture.acceleration.y<2.8) p.liftHeld=false
@@ -805,7 +824,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
           note(p,'attack',jumpServe?'jumpServe':'spike','rejected','notForward')
         }
       } else if (liftEdge && play && !p.usedStroke && p.role!=='block') {
-        const kind=p.role==='receive' ? 'receive' : volleyballIntent(gesture,ball.position.y-p.y)
+        const kind=p.dive?'receive':chooseStroke()
         if (p.plan?.motion && p.role==='receive') {
           p.plan.kind=kind; p.plan.input='lift'; p.plan.until=p.plan.since+volleyballTuning.receptionWindow
           note(p,'lift',kind,'accepted')
@@ -826,7 +845,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
         } else if (play && p.expected!=='block' && gesture.push && !gesture.lift) {
           p.strokeHeld=true
           const input=gesture.attack?'attack':'push'
-          const kind=p.dive ? 'receive' : volleyballIntent(gesture,ball.position.y-p.y)
+          const kind=p.dive ? 'receive' : chooseStroke()
           if (!p.dive?.spent && (p.dive || i===receiver || ball.position.distanceTo(movement.set(p.x,1.5+p.y,p.z))<2.1))
             measuredPlan(i,kind,input,gesture)
           else note(p,input,kind,'rejected','outOfReach')
@@ -925,6 +944,17 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
         return fuseArm(arm,body,amount,volleyballBody.links)
       }
       p.hands=[blend(p.hands[0]),blend(p.hands[1])]
+      if(kind==='set'||kind==='receive'){
+        const [a,b]=p.hands
+        const dy=clamp((a.wrist.y-b.wrist.y)*.42,-.07,.07)
+        for(const arm of p.hands){
+          const reach=new Vector3().copy(arm.wrist).sub(arm.shoulder)
+          reach.y+=arm===a?-dy:dy
+          const solved=solveArmReach(new Vector3().copy(arm.shoulder),reach,Math.sign(arm.shoulder.x),volleyballBody.links)
+          arm.center=new Vector3().copy(arm.center).sub(arm.wrist).add(solved.wrist)
+          Object.assign(arm,solved)
+        }
+      }
     }
     if (p.y>0) p.peakFingertip=Math.max(p.peakFingertip??0,p.y+volleyballFingertip(dominantArm(p),movement).y)
     p.surfaceActive=false
@@ -1144,6 +1174,9 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
   reset(); say('start')
   return {
     step(dt,nowMs) {
+      if(config.body&&nowMs!==undefined)config.players.forEach((_,index)=>{
+        if(config.body!.takeJump(index,nowMs))this.act(index,{kind:'jump',power:0,aim:0,spin:0})
+      })
       if (!Number.isFinite(dt) || dt<=0) return
       remainder+=Math.min(.125,dt)
       const end=nowMs ?? (clock+remainder)*1000
@@ -1175,7 +1208,7 @@ export function createGame(config: GameConfig, ballSpeed:number = volleyballTuni
       const p=players[i]
       if (!p || slots[i].human!==index || phase==='point' || phase==='finished') return
       if (a.kind==='jump') {
-        if (p.jumpIntent!==undefined || p.serveJumpAt!==undefined || p.loading>0 || p.y>0) return
+        if (clock-p.takeoff<.65 || p.jumpIntent!==undefined || p.serveJumpAt!==undefined || p.loading>0 || p.y>0) return
         const pressedAt=Math.round(clock*1000)
         if (phase==='serve' && i===server && p.landing===0) {
           p.jumpPress={pressedAt,kind:'serve',result:'accepted'}

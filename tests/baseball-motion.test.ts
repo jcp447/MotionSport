@@ -32,14 +32,21 @@ function sample(time: number, hand: MotionPose['hand'], angle: number, angularSp
   }
 }
 
-function runTimedSwing(variant: number, center = .885, afterContact?: (engine: GameEngine) => void, powerSwing = false, pitchPower = .55) {
+function runTimedSwing(variant: number, center = .885, afterContact?: (engine: GameEngine) => void, powerSwing = false, pitchPower = .55, plane?: number) {
   const engine: GameEngine = createGame(config)
   let now = 0
   const hand: MotionPose['hand'] = variant % 2 ? 'left' : 'right'
   const tilt = [0, .16, -.16, .50][variant % 4]
   const post = (angle: number, omega = 0) => {
     now += dt * 1000
-    engine.track!(0, sample(now, hand, angle, omega, tilt), now)
+    const pose=sample(now, hand, angle, omega, tilt)
+    if(plane!==undefined){
+      // Device +Y runs along the bat. Elevate it relative to the horizontal before yaw.
+      pose.q=new Quaternion().setFromAxisAngle(new Vector3(0,1,0),angle)
+        .multiply(new Quaternion().setFromAxisAngle(new Vector3(0,0,1),Math.PI/2-plane))
+        .multiply(stringsToPhone(hand))
+    }
+    engine.track!(0,pose,now)
     engine.step(dt, now)
   }
   post(-.45)
@@ -584,4 +591,9 @@ it('resolves ground hits through triples and supports different home run arcs',(
   console.info('Power swings',results,Math.min(...peaks),Math.max(...peaks))
   for(const key of ['single','double','triple','out','homeRun'])expect(results[key]).toBeGreaterThan(0)
   expect(Math.max(...peaks)-Math.min(...peaks)).toBeGreaterThan(2)
+})
+
+it('requires a reachable swing plane even with good timing',()=>{
+  expect(runTimedSwing(0)).toBeDefined()
+  for(const tilt of [-1.25,1.25])expect(runTimedSwing(0,.885,undefined,false,.55,tilt)).toBeUndefined()
 })

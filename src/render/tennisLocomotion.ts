@@ -176,7 +176,7 @@ export function solveTennisLegs(e: Entity,walk: TennisLocomotion) {
   const hips = ankles.map((_,i)=>new Vector3((i-.5)*.294,.763,0))
   const midX = (ankles[0].x+ankles[1].x)/2, midZ = (ankles[0].z+ankles[1].z)/2
   if (e.baseballBat?.turn) for (const hip of hips) hip.applyAxisAngle(new Vector3(0,1,0),e.baseballBat.turn*.36)
-  if(e.body&&!dive)for(const hip of hips)hip.applyAxisAngle(new Vector3(0,1,0),e.body.hipTurn*e.body.weight*.56)
+  if(e.body&&!dive)for(const hip of hips)hip.applyAxisAngle(new Vector3(0,1,0),Math.atan2(Math.sin(e.body.hipTurn),Math.cos(e.body.hipTurn))*e.body.weight)
   const spanX = ankles[1].x-ankles[0].x-(hips[1].x-hips[0].x), spanZ = ankles[1].z-ankles[0].z
   const halfSpan = Math.hypot(spanX,spanZ)*.5
   const transfer = (walk.support-.5)*.15
