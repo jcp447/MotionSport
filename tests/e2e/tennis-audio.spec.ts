@@ -12,9 +12,12 @@ declare global {
 }
 
 test('plays English in the Spanish UI and keeps the second bounce visual',async ({page,browserName},info)=>{
+  // Keep the software-rendered court small on headless runners.
+  await page.setViewportSize({width:800,height:720})
   await page.addInitScript(useOfflineSink=>{
     // Let this serve bounce twice so the same point call is tested in every run.
     Math.random = () => .025
+    localStorage.setItem('ms-low','true')
     // Headless Firefox and WebKit can lose the Linux audio device even
     // after a trusted click. Use its native offline renderer for that project.
     if (useOfflineSink) {
@@ -49,13 +52,22 @@ test('plays English in the Spanish UI and keeps the second bounce visual',async 
   await page.getByRole('button',{name:'Comenzar partida'}).click()
   expect((await voiceFile).ok()).toBe(true)
   await expect.poll(()=>page.evaluate(()=>window.tennisSounds.some(s=>s.kind==='voice' && s.offset===0))).toBe(true)
+  // The marker is transient and the browser may finish dispatching the
+  // click late. Latch actual visibility in the page before initiating play.
+  const marker = page.getByTestId('tennis-bounce-call')
+  await marker.evaluate(node=>{
+    const observer=new MutationObserver(()=>{
+      const label=node.querySelector<HTMLElement>('[data-label="doubleBounce"]')
+      if(label?.textContent==='2nd Bounce' && label.getClientRects().length>0 &&
+        getComputedStyle(label).visibility==='visible'){
+        observer.disconnect()
+        node.setAttribute('data-bounce-seen','true')
+      }
+    })
+    observer.observe(node,{attributes:true,attributeFilter:['hidden','data-call']})
+  })
   await page.getByRole('button',{name:'Saque',exact:true}).click()
-  // Sample every rendered frame. Backoff polling can skip the whole brief call.
-  await page.waitForFunction(()=>{
-    const label=document.querySelector<HTMLElement>('[data-testid="tennis-bounce-call"] [data-label="doubleBounce"]')
-    return label?.textContent==='2nd Bounce' && label.getClientRects().length>0 &&
-      getComputedStyle(label).visibility==='visible'
-  },undefined,{polling:'raf',timeout:12000})
+  await expect(marker).toHaveAttribute('data-bounce-seen','true',{timeout:25000})
   await expect.poll(async()=>page.evaluate(()=>window.tennisSounds.filter(s=>s.kind==='effect').length)).toBeGreaterThanOrEqual(4)
   const point = voice['score-1-0'][0]
   await expect.poll(()=>page.evaluate(expected=>window.tennisSounds.filter(s=>s.kind==='voice').map(event=>event.offset).includes(expected),point)).toBe(true).catch(async error=>{
