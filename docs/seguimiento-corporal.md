@@ -29,3 +29,9 @@ En tenis se mueve la misma superficie que se dibuja y la velocidad de impacto pr
 ## Validación física pendiente
 
 En Diagnóstico, compara los alcances L/R con el alcance fusionado y su diferencia Δ en metros. Revisa la confianza por índice de MediaPipe, el cuaternión, la frecuencia, el tiempo de captura a respuesta y las pérdidas. Prueba diestros y zurdos, oclusiones, cruces, pantalla dividida y completa, cámaras de baja frecuencia y permisos denegados. Compara los mismos movimientos con y sin cámara en Android e iPhone. Comprueba especialmente los saques, la altura al soltar la bola, los bloqueos asimétricos, los remates y la sincronización del bate.
+
+## Latencia y estabilidad
+
+En Diagnóstico, compara las actualizaciones del juego, los fotogramas de vídeo observados por el navegador, los dibujos de la minicámara y las poses aceptadas por segundo. La inferencia mide solo el modelo. La latencia incluye la preparación y el regreso desde el worker. Si el navegador no ofrece la hora de captura, se estima desde la presentación del vídeo y puede faltar el retraso interno de la cámara. La edad de la última muestra sigue creciendo si no se reciben resultados válidos.
+
+Se procesa una sola imagen a la vez. Los descartes incluyen imágenes omitidas por ritmo, trabajo en curso o antigüedad superior a 250 ms. Es normal que suban si la cámara es más rápida que el modelo. El ancho objetivo baja de 640 a 512, 384 y 320 píxeles bajo carga. El navegador puede elegir otra resolución de captura. Para comparar la CPU predeterminada con WebGL en un dispositivo compatible, abre la consola con `?bodyGPU=1`. Se vuelve a CPU si la GPU falla o supera 230 ms en dos inferencias consecutivas.

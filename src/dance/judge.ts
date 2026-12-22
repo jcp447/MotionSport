@@ -13,7 +13,7 @@ export function readBody(body: BodyFusion, i: number, now: number, seconds: numb
   const tr = body.tracks.get(i),
     mobile = body.phones.get(i)
   if (tr && !tr.lost && !tr.locked && now - tr.at < 450) {
-    const p = tr.target,
+    const p = tr.value,
       w = tr.world,
       c = tr.calibration.origin
     const conf = (...ids: number[]) =>

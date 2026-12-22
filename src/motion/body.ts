@@ -90,7 +90,21 @@ interface Track {
   at:number; center:ReturnType<typeof torso>; vx:number; calibration:Calibration
   target:BodyPose; value:BodyPose; lost:boolean; locked:boolean
 }
+// Render-rate correction. Ignore tiny residuals; traverse a large change
+// immediately, without buffering a second sample behind the phone.
+function gain(delta:number,noise:number,dt:number){
+  const excess=Math.abs(delta)/noise-1
+  if(excess<=0)return 0
+  const fast=clamp(excess/8)
+  return (1-Math.exp(-dt*(1/85+fast/13)))*Math.min(1,excess)
+}
+const bands={head:.032,pitch:.028,roll:.025,legs:.005,shift:.009,turn:.028,hipTurn:.032,
+  lean:.023,tilt:.017,crouch:.009,range:.012}
+const axes=Object.keys(bands) as Array<keyof typeof bands>
 export class BodyFusion {
+  gameHz=0
+  private frames=0
+  private since=0
   tracks=new Map<number,Track>()
   phones=new Map<number,{pose:MotionPose;at:number}>()
   lowerHands=false
@@ -108,6 +122,7 @@ export class BodyFusion {
     this.tracks.clear()
     this.consumed.clear()
     this.capture=-Infinity
+    this.frames=this.since=this.gameHz=0
     this.pending=undefined
     this.lowerHands=false
     this.losses=this.recoveries=0
@@ -202,6 +217,13 @@ export class BodyFusion {
   }
   // Both sources use the console monotonic clock. Never delay a phone sample to wait for video.
   step(now:number){
+    if(!this.since)this.since=now
+    this.frames++
+    if(now-this.since>=650){
+      this.gameHz=this.frames*1000/(now-this.since)
+      this.frames=0
+      this.since=now
+    }
     const dt=clamp(now-this.last,1,50)
     this.last=now
     const a=1-Math.exp(-dt/58)
@@ -211,12 +233,25 @@ export class BodyFusion {
       const sample=this.phones.get(id)
       const phone=sample&&now-sample.at<220?sample.pose:undefined
       if(phone)v.hand=phone.hand
-      v.rapid=phone?clamp(Math.max(vec(phone.omega).length()/9,vec(phone.acceleration).length()/15)):0
+      const effort=phone?clamp(Math.max(vec(phone.omega).length()/9,vec(phone.acceleration).length()/15)):0
+      // Fast takeover, slower release prevents alternating weights at packet boundaries.
+      const speed=clamp((effort-.08)/.92)
+      v.rapid+=(speed-v.rapid)*(speed>v.rapid?1:1-Math.exp(-dt/72))
       for(const h of hands){
-        v.confidence[h]+=(goal.confidence[h]-v.confidence[h])*a
-        if(goal.confidence[h]>0)v[h].lerp(goal[h],a*goal.confidence[h])
+        const confidence=goal.confidence[h]
+        const target=confidence>.84?1:confidence<.20?0:confidence
+        if(Math.abs(target-v.confidence[h])>.06||target===0||target===1)
+          v.confidence[h]+=(target-v.confidence[h])*a
+        if(target===0)continue
+        for(const key of ['x','y','z'] as const){
+          const delta=goal[h][key]-v[h][key]
+          v[h][key]+=delta*gain(delta,key==='z'?.021:.012,dt)*Math.min(target,v.confidence[h])
+        }
       }
-      for(const k of ['head','pitch','roll','legs','shift','turn','hipTurn','lean','tilt','crouch','range'] as const)v[k]+=(goal[k]-v[k])*a
+      for(const k of axes){
+        const delta=goal[k]-v[k]
+        v[k]+=delta*gain(delta,bands[k],dt)
+      }
     }
   }
   takeJump(id:number,now:number){

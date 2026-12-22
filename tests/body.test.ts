@@ -1,3 +1,4 @@
+import {CameraBudget} from '../src/motion/cameraBudget'
 import {expect,it} from 'vitest'
 import {Vector3} from 'three'
 import {BodyFusion,fuseArm,type Detection} from '../src/motion/body'
@@ -213,4 +214,60 @@ it('routes a camera jump and a simultaneous phone press to a single jump serve',
   game.step(.01,670)
   expect(jump()).toEqual(first)
   expect(body.takeJump(0,670)).toBe(false)
+})
+
+it('measures wrist jitter and step response at 30 Hz inference and 60 Hz render',()=>{
+  const b=calibrated()
+  const rest=b.get(0)!.right.x
+  const offsets:number[]=[]
+  let response=Infinity,slow=0
+  for(let i=0;i<240;i++){
+    const t=700+i*1000/60
+    if(i%2===0){
+      const d=person(.5)
+      d.world[16].x+=i<120?.009*Math.sin(i*1.72):i<180?(i-120)*.001:.31
+      b.ingest([d],t)
+    }
+    b.step(t)
+    const x=b.get(0)!.right.x-rest
+    if(i<120)offsets.push(x)
+    if(i===179)slow=x
+    if(i>=180&&x>.28)response=Math.min(response,(i-180)*1000/60)
+  }
+  const rms=1000*Math.sqrt(offsets.reduce((sum,x)=>sum+x*x,0)/offsets.length)
+  console.info({rms,response,slow})
+  expect(slow).toBeGreaterThan(.04)
+  expect(rms).toBeLessThan(.75)
+  expect(response).toBeLessThan(40)
+})
+
+it('limits inference to one active image, drops busy frames and restores resolution after recovery',()=>{
+  const budget=new CameraBudget()
+  for(let i=0;i<24;i++){
+    expect(budget.begin(i*100)).toBe(true)
+    expect(budget.begin(i*100+33)).toBe(false)
+    expect(budget.begin(i*100+66)).toBe(false)
+    budget.finish(i*100+85,60)
+  }
+  expect(budget.dropped).toBe(48)
+  expect(budget.width).toBe(320)
+  for(let i=0;i<400;i++){
+    const t=2500+i*1000/30
+    if(budget.begin(t))budget.finish(t+12,60)
+  }
+  expect(budget.width).toBe(640)
+  for(let i=0;i<30;i++){
+    const t=16000+i*1000/30
+    expect(budget.begin(t)).toBe(true)
+    budget.finish(t+15,60)
+  }
+})
+
+it('ignores a cold start once but downscales on persistent stale results',()=>{
+  const budget=new CameraBudget()
+  for(let i=0;i<7;i++){
+    expect(budget.begin(i*500)).toBe(true)
+    budget.finish(i*500+350,60)
+    expect(budget.width).toBe(i===6?512:640)
+  }
 })

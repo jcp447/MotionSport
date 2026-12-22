@@ -3,6 +3,7 @@ import {BodyFusion,type Detection} from '../motion/body'
 import type {GameConfig,Lang,Entity} from '../core/types'
 import type {Vec3} from '../motion/types'
 import './bodyCamera.css'
+import {CameraBudget} from '../motion/cameraBudget'
 
 const bones=[[0,7],[0,8],[11,12],[11,13],[12,14],[13,15],[14,16],[15,17],[16,18],[15,19],[16,20],
   [15,21],[16,22],[11,23],[12,24],[23,24],[23,25],[24,26],[25,27],[26,28],[27,29],[28,30],[29,31],[30,32]]
@@ -53,16 +54,27 @@ function draw(canvas:HTMLCanvasElement,video:HTMLVideoElement,people:Detection[]
   }
 }
 
+interface Metrics {
+  ms:number;hz:number;capture:number;preview:number;inference:number;dropped:number
+  resolution:string;last:number;delegate:string;hardwareTime:boolean
+}
 function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HTMLCanvasElement|null,
-    report:(ms:number,hz:number)=>void,failed:()=>void){
+    report:(metrics:Metrics)=>void,failed:()=>void){
   const video=document.createElement('video')
   video.muted=true
   video.playsInline=true
   let worker:Worker|undefined,stream:MediaStream|undefined,stopped=false,raf=0,timer=0
-  let busy=false,last=-Infinity,lastVideo=-1,period=60,previous=0,slow=0,stalls=0
+  const budget=new CameraBudget()
+  let videoFrame=0,lastVideo=-1,lastPaint=-Infinity,ready=false,stalls=0
+  let people:Detection[]=[],ids=new Map<Detection,number>()
+  let started=performance.now(),frames=0,poses=0,paints=0,changing=false
+  const metrics:Metrics={ms:0,hz:0,capture:0,preview:0,inference:0,dropped:0,
+    resolution:'',last:0,delegate:'CPU',hardwareTime:false}
   function stop(){
     stopped=true
+    clearInterval(monitor)
     cancelAnimationFrame(raf)
+    if(videoFrame)video.cancelVideoFrameCallback(videoFrame)
     clearTimeout(timer)
     worker?.terminate()
     stream?.getTracks().forEach(t=>t.stop())
@@ -72,51 +84,107 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
   function fail(){
     if(!stopped){console.warn("Body camera unavailable");stop();failed()}
   }
-  function tick(){
-    const now=performance.now()
+  function schedule(){
+    if(typeof video.requestVideoFrameCallback==='function')
+      videoFrame=video.requestVideoFrameCallback(tick)
+    else raf=requestAnimationFrame(tick)
+  }
+  function tick(_:number,meta?:VideoFrameCallbackMetadata){
     if(stopped)return
-    raf=requestAnimationFrame(tick)
-    if(busy||now-last<period||video.readyState<2||video.currentTime===lastVideo)return
-    busy=true
-    last=now
-    timer=window.setTimeout(fail,6000)
-    lastVideo=video.currentTime
-    createImageBitmap(video).then(image=>{
+    schedule()
+    const media=meta?.mediaTime??video.currentTime
+    if(video.readyState<2||media===lastVideo||!video.videoWidth)return
+    lastVideo=media
+    const now=performance.now()
+    const stamp=meta?.captureTime
+    metrics.hardwareTime=stamp!==undefined&&stamp>0&&stamp<=now
+    const at=metrics.hardwareTime?stamp!:Math.min(meta?.presentationTime??now,now)
+    frames++
+    // Always draw live video. Overlay only recently accepted landmarks.
+    const view=canvas()
+    if(view&&now-lastPaint>=30){
+      draw(view,video,now-metrics.last<250?people:[],ids,config)
+      paints++
+      lastPaint=now
+    }
+    if(!ready)return
+    if(now-at>250){budget.dropped++;return}
+    if(!budget.begin(now))return
+    timer=window.setTimeout(fail,metrics.delegate==='GPU'?16000:6000)
+    const w=Math.min(video.videoWidth,budget.width)
+    const h=Math.round(w*video.videoHeight/video.videoWidth)
+    const bitmap=w===video.videoWidth?createImageBitmap(video):
+      createImageBitmap(video,{resizeWidth:w,resizeHeight:h,resizeQuality:'low'})
+    bitmap.then(image=>{
       if(stopped){image.close();return}
-      worker!.postMessage({image,time:now},[image])
+      if(performance.now()-at>250){
+        image.close()
+        clearTimeout(timer)
+        budget.dropped++
+        budget.finish(performance.now(),body.gameHz)
+        return
+      }
+      metrics.resolution=video.videoWidth+'×'+video.videoHeight+' → '+image.width+'×'+image.height
+      worker!.postMessage({image,time:at},[image])
     }).catch(fail)
   }
+  const monitor=window.setInterval(()=>{
+    if(stopped)return
+    const now=performance.now(),elapsed=now-started
+    if(elapsed>=950){
+      metrics.capture=frames*1000/elapsed
+      metrics.preview=paints*1000/elapsed
+      metrics.hz=poses*1000/elapsed
+      started=now
+      frames=poses=paints=0
+    }
+    if(ready)report({...metrics,dropped:budget.dropped})
+  },250)
   async function start(){
     if(!window.isSecureContext||!window.OffscreenCanvas||!window.createImageBitmap)throw Error()
-    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:24,max:30}},audio:false})
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:30,max:30}},audio:false})
     if(stopped){stop();return}
     const track=stream.getVideoTracks()[0]
     track.onended=fail
     video.srcObject=stream
     await video.play()
     if(stopped)return
+    schedule()
     worker=new Worker(new URL(import.meta.env.BASE_URL+'downloads/body/pose.js',location.origin))
     worker.onerror=fail
     timer=window.setTimeout(fail,45000)
     worker.onmessage=({data})=>{
       if(stopped||data.error)return fail()
-      if(data.ready){clearTimeout(timer);raf=requestAnimationFrame(tick);return}
-      const now=performance.now(),ms=now-data.time
       clearTimeout(timer)
-      busy=false
-      const hz=previous?1000/(now-previous):0
-      previous=now
-      period=Math.min(300,Math.max(50,period*.76+ms*.34))
-      if(ms>170&&++slow===5)track.applyConstraints({width:{ideal:424},height:{ideal:318},frameRate:15}).catch(()=>{})
-      stalls=ms>520?stalls+1:0
-      if(stalls>12)return fail()
-      const people:Detection[]=data.people
-      const ids=body.ingest(people,data.time)
-      const view=canvas()
-      if(view&&video.videoWidth)draw(view,video,people,ids,config)
-      report(ms,hz)
+      if(data.ready){
+        if(budget.busy)budget.dropped++
+        budget.busy=false
+        ready=true
+        metrics.delegate=data.delegate??'CPU'
+        return
+      }
+      const now=performance.now()
+      const old=budget.width
+      budget.finish(now,body.gameHz)
+      metrics.ms=now-data.time
+      metrics.inference=data.inference??metrics.ms
+      if(old!==budget.width&&!changing&&track.applyConstraints){
+        changing=true
+        track.applyConstraints({width:{ideal:budget.width},height:{ideal:budget.width*.75},
+          frameRate:{ideal:30,max:30}}).catch(()=>{}).finally(()=>{changing=false})
+      }
+      if(metrics.ms>250||data.time<=metrics.last){
+        budget.dropped++
+        if(++stalls>16)fail()
+        return
+      }
+      stalls=0
+      poses++
+      metrics.last=data.time
+      people=data.people
+      ids=body.ingest(people,data.time)
     }
-    worker.postMessage({players:body.count})
+    worker.postMessage({players:body.count,gpu:new URLSearchParams(location.search).get('bodyGPU')==='1'})
   }
   start().catch(fail)
   return stop
@@ -132,18 +200,14 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
   const [countdown,count]=useState(0)
   const [error,setError]=useState(false)
   const [show,setShow]=useState(true),[left,setLeft]=useState(false),[size,setSize]=useState(21)
-  const [stats,setStats]=useState<{ms:number;hz:number;next:number}>()
+  const [stats,setStats]=useState<Metrics & {next:number}>()
   const view=useRef<HTMLCanvasElement>(null)
   const entities=useRef<Entity[]>([])
   useEffect(()=>{
     if(!enabled||finished)return
     setStats(undefined)
-    let at=0
-    const stop=capture(body,config,()=>view.current,(ms,hz)=>{
-      if(performance.now()-at>230){
-        at=performance.now()
-        setStats({ms,hz,next:body.next})
-      }
+    const stop=capture(body,config,()=>view.current,metrics=>{
+      setStats({...metrics,next:body.next})
     },()=>{callbacks.current.failed();callbacks.current.resume();setError(true)})
     const leave=()=>{stop();callbacks.current.failed()}
     const hidden=()=>{if(document.hidden)leave()}
@@ -196,7 +260,9 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
     {(next>=0||!show)&&<span>{show?prompt:t('● Cámara','● Camera')}</span>}
   </div>
   const diagnostics=enabled&&details&&stats&&<div className="game-diagnostics">
-    <strong>{prompt} · {stats.ms.toFixed(0)} ms · {stats.hz.toFixed(1)} Hz · {t('Pérdidas / recuperaciones','Losses / recoveries')} {body.losses}/{body.recoveries}</strong>
+    <strong>{prompt} · Pose Lite {stats.delegate} · {stats.resolution}
+      <br/>FPS {t('juego / cámara / vista / pose','game / camera / preview / pose')} {[body.gameHz,stats.capture,stats.preview,stats.hz].map(n=>n.toFixed(1)).join(' / ')}
+      <br/>{t('Inferencia','Inference')} {stats.inference.toFixed(1)} ms · {t('Latencia','Latency')} {stats.hardwareTime?'':'≈'}{stats.ms.toFixed()} ms · {t('Edad','Age')} {stats.last?(performance.now()-stats.last).toFixed():'—'} ms · {t('Descartados','Dropped')} {stats.dropped} · {t('Pérdidas / recuperaciones','Losses / recoveries')} {body.losses}/{body.recoveries}</strong>
     {[...body.tracks].map(([i,tr])=>{
       const v=tr.value,q=body.phones.get(i)?.pose.q
       const e=entities.current.find(e=>e.body===v)
@@ -205,7 +271,8 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
       const measure=v[v.hand]
       return <div key={i}>{config.players[i].name} · {tr.lost?'⚠':'●'} · {v.hand} · q {fmt(q)} {q?.w.toFixed(2)}
         <br/>Yaw / pitch / roll ° {[v.turn,v.lean,v.tilt].map(x=>Math.round(x*180/Math.PI)).join(' / ')} · {t('Flexión','Bend')} {Math.round(v.crouch*100)} cm · {tr.reason}
-        <br/>L {fmt(v.left)} · R {fmt(v.right)} · {t('Distancia relativa','Relative range')} ×{v.range.toFixed(2)}
+        <br/>{t('Sin filtrar','Raw')} L {fmt(tr.target.left)} · R {fmt(tr.target.right)}
+        <br/>{t('Filtrado','Filtered')} L {fmt(v.left)} · R {fmt(v.right)} · {t('Distancia relativa','Relative range')} ×{v.range.toFixed(2)}
         <br/>{t('Alcance fusionado','Fused reach')} {fmt(f)} · Δ {f?Math.hypot(f.x-measure.x,f.y-measure.y,f.z-measure.z).toFixed(2):'—'} m
         <br/>{t('Confianza por punto','Joint confidence')} {tr.points.map((p,j)=>j+'·'+Math.round(p.visibility*100)+'%').join(' ')}</div>
     })}
