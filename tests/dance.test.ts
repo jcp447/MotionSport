@@ -134,3 +134,84 @@ it('retains four camera associations in reversed input order, ignores hidden joi
   expect(readBody(body, 1, 2300, 2.3).camera).toBeDefined()
   expect(body.recoveries).toBe(1)
 })
+
+it('matches every cast member to their own reference and keeps fixed bone lengths through edits', () => {
+  for (const song of songs) {
+    for (const role of song.roles.keys()) {
+      const moves = chart(song, 2, role)
+      const { at } = moves[0]
+      let last = at(0),
+        distance = 0
+      for (let i = 0; i < song.beats * 30; i++) {
+        const f = at((i * 2) / song.bpm)
+        f.sides.forEach((s, j) => {
+          if (
+            Math.abs(s.a.distanceTo(s.elbow) - 0.332) > 1e-6 ||
+            Math.abs(s.ankle.distanceTo(s.knee) - 0.438) > 1e-6
+          )
+            throw Error('bone length')
+          distance = Math.max(
+            distance,
+            s.hand.distanceTo(last.sides[j].hand),
+            s.toe.distanceTo(last.sides[j].toe),
+          )
+        })
+        last = f
+      }
+      expect(distance).toBeLessThan(0.21)
+      for (const m of moves) {
+        expect(m.target).toEqual(poseAt(moves, m.end))
+        expect(m.middle).toEqual(poseAt(moves, (m.start + m.end) / 2))
+      }
+    }
+  }
+})
+
+it('projects mirrored dance captures through BodyFusion and scores the selected part above the opposite one', () => {
+  const body = new BodyFusion(1)
+  const tracks = [0, 1].map((role) => chart(songs[1], 1, role))
+  const judges = tracks.map((m) => new Judge(m, 'camera', 1))
+  for (let i = -21; i < 30 * duration(songs[1]); i++) {
+    const t = i / 30,
+      now = 1000 + t * 1000
+    const f = tracks[1][0].at(t)
+    const points = Array.from({ length: 33 }, () => new Vector3())
+    points[0] = f.head.clone().addScaledVector(f.face, 0.09)
+    f.sides.forEach((s, j) => {
+      const k = 1 - j,
+        side = j ? -1 : 1
+      points[7 + k] = f.head.clone().addScaledVector(f.across, 0.075 * side)
+      points[11 + k] = s.a
+      points[13 + k] = s.elbow
+      points[15 + k] = s.wrist
+      points[23 + k] = s.joint
+      points[25 + k] = s.knee
+      points[27 + k] = s.ankle
+      if (i < 0) {
+        points[11 + k] = new Vector3(0.18 * side, 1.42, 0)
+        points[13 + k] = new Vector3(0.18 * side, 1.42 + 0.33 * side, 0)
+        points[15 + k] = new Vector3(0.18 * side, 1.42 + 0.65 * side, 0)
+        points[23 + k] = new Vector3(0.095 * side, 0.89, 0)
+        points[25 + k] = new Vector3(0.095 * side, 0.46, 0)
+        points[27 + k] = new Vector3(0.095 * side, 0.02, 0)
+      }
+    })
+    const world = points.map((p) => ({ x: -p.x, y: -p.y, z: -p.z, visibility: 1 }))
+    const image = world.map((p) => ({ ...p, x: 0.5 + p.x * 0.35, y: 0.94 + p.y * 0.35 }))
+    body.ingest([{ image, world }], now)
+    body.step(now)
+    const sample = readBody(body, 0, now, t).camera
+    if (sample)
+      for (const j of judges) {
+        j.add('camera', sample)
+        j.advance(t)
+      }
+  }
+  judges.forEach((j) => j.advance(Infinity))
+  console.info(
+    'Projected duo accuracy',
+    judges.map((j) => j.accuracy),
+  )
+  expect(judges[1].accuracy).toBeGreaterThan(75)
+  expect(judges[1].accuracy).toBeGreaterThan(judges[0].accuracy + 15)
+})

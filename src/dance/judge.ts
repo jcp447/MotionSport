@@ -2,7 +2,6 @@ import { Vector3, Quaternion } from 'three'
 import { stringsToPhone } from '../motion/grip'
 import type { BodyFusion } from '../motion/body'
 import type { Mode, Move } from './chart'
-import { home } from './chart'
 
 const unit = (x: number) => Math.min(1, Math.max(0, x))
 const wrap = (x: number) => Math.atan2(Math.sin(x), Math.cos(x))
@@ -32,6 +31,20 @@ export function readBody(body: BodyFusion, i: number, now: number, seconds: numb
     const feet = conf(27, 28),
       knees = Math.max(conf(25), conf(26))
     const elbow = (j: number) => Math.atan2(w[j].y - w[j + 2].y, Math.abs(w[j + 2].x - w[j].x) + 0.06)
+    const point = (j: number) => new Vector3().copy(w[j])
+    const bend = (j: number) =>
+      Math.min(
+        0.29,
+        (Math.max(
+          0,
+          point(j + 2)
+            .sub(point(j))
+            .angleTo(point(j + 4).sub(point(j + 2))) - 0.16,
+        ) *
+          0.29) /
+          1.35,
+      )
+    const legScale = 0.87 / Math.max(0.5, tr.calibration.height - 0.5 * 1.45)
     sources.camera = {
       t: seconds - (now - tr.at) / 1000,
       v: [
@@ -43,12 +56,14 @@ export function readBody(body: BodyFusion, i: number, now: number, seconds: numb
         p.crouch,
         p.turn,
         p.tilt,
-        Math.max(0, lift),
-        Math.max(0, -lift),
+        Math.max(0, lift) * legScale,
+        Math.max(0, -lift) * legScale,
         p.hipTurn,
         p.head,
         elbow(12),
         elbow(11),
+        bend(24),
+        bend(23),
       ],
       confidence: [
         right,
@@ -65,6 +80,8 @@ export function readBody(body: BodyFusion, i: number, now: number, seconds: numb
         conf(0, 7, 8),
         conf(12, 14),
         conf(11, 13),
+        conf(24, 26, 28),
+        conf(23, 25, 27),
       ],
     }
   }
@@ -90,22 +107,15 @@ export function readBody(body: BodyFusion, i: number, now: number, seconds: numb
   }
   return sources
 }
-const expand = (p: number[]) => [
-  ...p,
-  p[6] * 0.7,
-  -p[6] * 0.42,
-  Math.atan2(p[1] - 0.12, Math.abs(p[0]) + 0.15),
-  Math.atan2(p[3] - 0.12, Math.abs(p[2]) + 0.15),
-]
-const scale = [0.52, 0.52, 0.52, 0.52, 0.36, 0.25, 1.1, 0.38, 0.32, 0.32, 1, 1, 1.35, 1.35]
+const scale = [0.52, 0.52, 0.52, 0.52, 0.36, 0.25, 1.1, 0.38, 0.32, 0.32, 1, 1, 1.35, 1.35, 0.27, 0.27]
 const difference = (a: number, b: number, j: number) => (j === 6 || j >= 10 ? wrap(a - b) : a - b)
-function evaluate(stream: Sample[], move: Move, previous: number[], level: number) {
+function evaluate(stream: Sample[], move: Move, level: number) {
   const start = stream.reduce<Sample | undefined>(
     (best, s) => (!best || Math.abs(s.t - move.start) < Math.abs(best.t - move.start) ? s : best),
     undefined,
   )
-  const from = expand(previous),
-    to = expand(move.pose)
+  const from = move.from,
+    to = move.target
   const phone = stream[0]?.energy !== undefined
   const peak = Math.max(
     0,
@@ -141,7 +151,8 @@ function evaluate(stream: Sample[], move: Move, previous: number[], level: numbe
         const relevance = w * Math.abs(delta)
         if (middle.t > start!.t && middle.t < s.t && middle.confidence[j] > 0.3) {
           const partial = difference(middle.v[j], start!.v[j], j) / scale[j]
-          path += relevance * unit(1.2 - Math.abs(partial - delta * 0.5))
+          path +=
+            relevance * unit(1.2 - Math.abs(partial - difference(move.middle[j], from[j], j) / scale[j]))
           pathWeight += relevance
         }
         expected += relevance
@@ -191,9 +202,9 @@ export class Judge {
     while (this.index < this.moves.length) {
       const m = this.moves[this.index]
       if (t < m.end + m.tolerance + 0.16) break
-      const prev = this.moves[this.index - 1]?.pose ?? home
-      const cam = evaluate(this.streams.camera, m, prev, this.level)
-      const phone = evaluate(this.streams.phone, m, prev, this.level)
+
+      const cam = evaluate(this.streams.camera, m, this.level)
+      const phone = evaluate(this.streams.phone, m, this.level)
       const value =
         this.mode === 'hybrid'
           ? cam < 0

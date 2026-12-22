@@ -5,10 +5,12 @@ import type { HostRoom, PeerInfo } from '../net/host'
 import { characterCatalog as cast } from '../characters/catalog'
 import { AvatarPortrait } from '../ui/AvatarPortrait'
 import { useBodyCamera } from '../ui/BodyCamera'
-import { songs, chart, duration, url, poseAt, type Song, type Mode } from './chart'
+import { songs, chart, duration, url, type Song, type Mode } from './chart'
 import { Judge, readBody } from './judge'
 import { best, history, ranking, save, type Result } from './history'
 import { stage } from './stage'
+import { hook, accents, names as guides, type Frame } from './capture'
+import { Backdrop } from './Backdrop'
 import './dance.css'
 
 type Props = {
@@ -20,7 +22,15 @@ type Props = {
   exit: () => void
   pair: () => void
 }
-type Setup = { players: Player[]; song: Song; mode: Mode; level: number; audio: HTMLAudioElement }
+type Setup = {
+  roles: number[]
+  size: number
+  players: Player[]
+  song: Song
+  mode: Mode
+  level: number
+  audio: HTMLAudioElement
+}
 const colors = ['#dfff59', '#54e7ff', '#ff9bcf', '#ffb651']
 const levels = (es: boolean) =>
   es ? ['Fácil', 'Normal', 'Difícil', 'Experto'] : ['Easy', 'Normal', 'Hard', 'Expert']
@@ -68,7 +78,8 @@ export function DanceHistory({ lang }: { lang: Lang }) {
       </summary>
       {rounds.map((r) => (
         <p key={r.at}>
-          <b>{r.title}</b> · {levels(es)[r.level]} · {modes(es)[r.mode]} · {new Date(r.at).toLocaleDateString()}
+          <b>{r.title}</b> · {levels(es)[r.level]} · {modes(es)[r.mode]} ·{' '}
+          {new Date(r.at).toLocaleDateString()}
           {r.results.map((a, i) => (
             <span key={i}>
               <br />
@@ -85,6 +96,10 @@ export default function Dance(props: Props) {
   const es = lang === 'es'
   const [song, choose] = useState(songs[0]),
     [level, setLevel] = useState(0)
+  const [assign, setAssign] = useState([-1, -1, -1, -1])
+  const [limit, setLimit] = useState(4)
+  const size = Math.min(limit, song.roles.length)
+  const roles = assign.map((r, i) => (r < 0 ? i : r) % size)
   const [selection, select] = useState<Mode>()
   const [count, setCount] = useState(1),
     [filter, setFilter] = useState(-1),
@@ -127,7 +142,7 @@ export default function Dance(props: Props) {
       audio.pause()
       audio.currentTime = 0
     }
-    start({ song, level, players, mode, audio })
+    start({ roles, size, song, level, players, mode, audio })
   }
   if (session)
     return (
@@ -209,7 +224,8 @@ export default function Dance(props: Props) {
               <div>
                 {s.artist} · {time(duration(s))} · {s.bpm} BPM
                 <br />
-                {namesOf[s.difficulty]} · 1 {es ? 'guía' : 'coach'} · 1–4 {es ? 'jugadores' : 'players'}
+                {namesOf[s.difficulty]} · {s.roles.length} {es ? 'en escena' : 'on stage'} · 1–4{' '}
+                {es ? 'jugadores' : 'players'}
               </div>
             </button>
             <footer>
@@ -277,6 +293,18 @@ export default function Dance(props: Props) {
           {es ? 'Bailar' : 'Dance'} · {song.title}
         </button>
       </section>
+      {song.roles.length > 1 && (
+        <label>
+          {es ? 'Bailarines en escena ' : 'Performers '}
+          <select value={size} onChange={(e) => setLimit(+e.target.value)}>
+            {song.roles.map((_, j) => (
+              <option key={j} value={j + 1}>
+                {j + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="d-roster">
         {players.map((p, i) => (
           <div key={i} style={{ borderColor: p.color }}>
@@ -300,6 +328,18 @@ export default function Dance(props: Props) {
               {cast.map((c, k) => (
                 <option value={k} key={c.id}>
                   {c.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={(es ? 'Guía ' : 'Coach ') + (i + 1)}
+              value={roles[i]}
+              style={{ color: accents[song.roles[roles[i]]] }}
+              onChange={(e) => setAssign(assign.map((r, j) => (i === j ? +e.target.value : r)))}
+            >
+              {song.roles.slice(0, size).map((id, j) => (
+                <option key={id} value={j}>
+                  {j + 1} · {guides[id]}
                 </option>
               ))}
             </select>
@@ -334,50 +374,65 @@ export default function Dance(props: Props) {
   )
 }
 
-function Icon({ v }: { v: number[] }) {
-  const [r, y, l, h, x, b, a, z, k, j] = v
-  const hip = 40 + 18 * x,
-    top = hip + 22 * z,
-    base = 50 + b * 31
+function Icon({ f, prev }: { f: Frame; prev: Frame }) {
+  const xy = (v: Frame['hip']) => [42 + 32 * (v.x - f.hip.x), 78 - v.y * 32].join(',')
+  const walk = f.hip.x - prev.hip.x
+  const angle = (a: Frame) => Math.atan2(a.across.z, a.across.x)
+  const turn = Math.atan2(Math.sin(angle(f) - angle(prev)), Math.cos(angle(f) - angle(prev)))
   return (
     <svg
-      viewBox="0 0 80 82"
-      aria-hidden="true"
+      viewBox="0 0 84 84"
       fill="none"
       stroke="currentColor"
-      strokeWidth="4.6"
       strokeLinecap="round"
       strokeLinejoin="round"
+      aria-hidden="true"
     >
-      <circle cx={top} cy={base - 31} r="5" fill="currentColor" />
-      <path
-        d={`M${top} ${base - 21} L${hip} ${base} M${top - 6 - 32 * l} ${base - 20 - 32 * h} L${top - 6} ${base - 20} H${top + 6} L${top + 6 + 32 * r} ${base - 20 - 32 * y}
-    M${hip - 10} ${73 - j * 48} l${-b * 19} -10 L${hip} ${base} L${hip + 10 + b * 19} ${63 - k * 48} L${hip + 10} ${73 - k * 48}`}
-      />
-      {Math.abs(a) > 0.4 && (
+      <circle cx={42 + 32 * (f.head.x - f.hip.x)} cy={78 - f.head.y * 32} r="4.3" fill="currentColor" />
+      <polyline strokeWidth="9" points={[f.hip, f.shoulder].map(xy).join(' ')} />
+      {f.sides.map((s, i) => (
+        <g key={i} strokeWidth="4.5">
+          <polyline points={[f.shoulder, s.a, s.elbow, s.hand].map(xy).join(' ')} />
+          <polyline points={[f.hip, s.joint, s.knee, s.ankle, s.toe].map(xy).join(' ')} />
+          <circle cx={42 + 32 * (s.hand.x - f.hip.x)} cy={78 - s.hand.y * 32} r="2" stroke="var(--gold)" />
+        </g>
+      ))}
+      {Math.abs(walk) > 0.09 && (
         <path
-          strokeWidth="2.5"
-          transform={a < 0 ? 'translate(80 0) scale(-1 1)' : ''}
-          d="M25 42 Q45 50 61 39 l-7 -1 m7 1 l-1 7"
+          strokeWidth="3"
+          transform={walk < 0 ? 'translate(84) scale(-1 1)' : ''}
+          d="M56 64h21l-5 -5m5 5l-5 5"
         />
       )}
-      {Math.abs(x) > 0.18 && (
+      {Math.abs(turn) > 0.54 && (
         <path
-          strokeWidth="2.5"
-          transform={x < 0 ? 'translate(80 0) scale(-1 1)' : ''}
-          d="M61 57 h13 l-4 -4 m4 4 l-4 4"
+          strokeWidth="3"
+          stroke="var(--gold)"
+          transform={turn > 0 ? 'translate(84) scale(-1 1)' : ''}
+          d="M21 39Q35 55 65 39l-8 -2m8 2l-3 8"
         />
       )}
     </svg>
   )
 }
 
-function Show({ config, room, lang, leave }: { config: Setup; room: HostRoom; lang: Lang; leave: () => void }) {
+function Show({
+  config,
+  room,
+  lang,
+  leave,
+}: {
+  config: Setup
+  room: HostRoom
+  lang: Lang
+  leave: () => void
+}) {
   const { players, song, level, mode, audio } = config
   const es = lang === 'es',
     beat = 60 / song.bpm
-  const [moves] = useState(() => chart(song, level))
-  const [judges] = useState(() => players.map(() => new Judge(moves, mode, level)))
+  const [tracks] = useState(() => Array.from({ length: config.size }, (_, i) => chart(song, level, i)))
+  const moves = tracks[config.roles[0]]
+  const [judges] = useState(() => players.map((_, i) => new Judge(tracks[config.roles[i]], mode, level)))
   const [results, finish] = useState<Result[]>(),
     [paused, pause] = useState(mode !== 'phone')
   const [camera, enable] = useState(mode !== 'phone'),
@@ -434,7 +489,7 @@ function Show({ config, room, lang, leave }: { config: Setup; room: HostRoom; la
   const end = useRef(false)
   useEffect(() => {
     try {
-      rig.current = stage(canvas.current!, song, moves, cast[song.coach].character)
+      rig.current = stage(canvas.current!, song, tracks)
       rig.current.draw(0)
     } catch {
       fallback(true)
@@ -545,7 +600,8 @@ function Show({ config, room, lang, leave }: { config: Setup; room: HostRoom; la
     return () => cancelAnimationFrame(raf)
   }, [paused, results, config, body, room, record, camera])
   const beats = timeNow / beat
-  const next = moves.filter((m) => m.end > timeNow).slice(0, 3)
+  const startCue = moves.findIndex((m) => m.end > timeNow)
+  const next = startCue < 0 ? [] : moves.slice(startCue, startCue + 3)
   const special = next.find((m) => m.special)
   function download() {
     const data = JSON.stringify({ song, moves, samples: samples.current }, null, 2)
@@ -558,25 +614,23 @@ function Show({ config, room, lang, leave }: { config: Setup; room: HostRoom; la
   return (
     <div
       ref={screen}
-      className={'dance show ' + song.id + (Math.floor((beats - 4) / 8) % 4 === 3 ? ' chorus' : '')}
+      className={'dance show cast-' + tracks.length + ' ' + song.id + (hook(beats) ? ' chorus' : '')}
       style={{ ...theme(song), '--pulse': 1 - (beats % 1), '--spin': beats * 3 + 'deg' } as CSSProperties}
     >
-      <div className="d-halo" />
+      <Backdrop song={song} />
       <div className="d-rays" />
       <div className="d-floor" />
-      <div className="d-eq">
-        {Array.from({ length: 44 }, (_, i) => (
-          <i
-            key={i}
-            style={{ height: 10 + 14 * (1 + Math.sin(i * 0.65 + beats * 2)) + 18 * (1 - (beats % 1)) + '%' }}
-          />
+      <div className="spotlights">
+        {[-1, 1].map((s) => (
+          <i key={s} style={{ transform: 'rotate(' + s * (24 + 13 * Math.sin(beats * 0.53)) + 'deg)' }} />
         ))}
       </div>
-      <div className="d-deck" />
       <canvas ref={canvas} className="d-coach" />
       {flat && (
         <div className="d-flat">
-          <Icon v={poseAt(moves, timeNow)} />
+          {tracks.map(([m], i) => (
+            <Icon key={i} f={m.at(timeNow)} prev={m.at(timeNow - 0.3)} />
+          ))}
         </div>
       )}
       <div className="d-hud">
@@ -588,12 +642,16 @@ function Show({ config, room, lang, leave }: { config: Setup; room: HostRoom; la
               <div>
                 <small>
                   {present[i] === false ? '⚠ ' : ''}
-                  {p.name}
+                  {p.name} · {guides[song.roles[config.roles[i]]]}
                 </small>
                 <b>
                   {j.points} <small>×{j.multiplier}</small>
                 </b>
-                <em key={j.index}>
+                <small className="d-stars">
+                  {'★'.repeat(j.stars)}
+                  {'☆'.repeat(5 - j.stars)}
+                </small>
+                <em key={j.index} className={j.rating}>
                   {j.rating} {j.combo > 1 ? '· ' + j.combo : ''}
                 </em>
               </div>
@@ -622,11 +680,27 @@ function Show({ config, room, lang, leave }: { config: Setup; room: HostRoom; la
       </div>
       <div className="d-cues">
         {special && <strong>★ ×2 · {Math.ceil((special.end - timeNow) / beat)}</strong>}
-        {next.map((m) => (
-          <div key={m.end} className={m.special ? 'bonus' : ''}>
-            <Icon v={m.pose} />
-          </div>
-        ))}
+        {[...new Set(config.roles.slice(0, players.length))].map((role) => {
+          const id = song.roles[role],
+            steps = tracks[role].slice(startCue, startCue + next.length)
+          return (
+            <section key={role} style={{ color: accents[id] }}>
+              <b>
+                {role + 1} · {guides[id]}
+              </b>
+              {steps.map((m) => (
+                <div key={m.end} className={m.special ? 'bonus' : ''}>
+                  <Icon f={m.at(m.end)} prev={m.at(m.start)} />
+                  <i
+                    style={{
+                      transform: 'scaleX(' + Math.max(0, (timeNow - m.start) / (m.end - m.start)) + ')',
+                    }}
+                  />
+                </div>
+              ))}
+            </section>
+          )
+        })}
       </div>
       {!paused && beats < 4 && <b className="d-count">{Math.ceil(4 - beats)}</b>}
       <footer className="d-time">
@@ -648,7 +722,9 @@ function Show({ config, room, lang, leave }: { config: Setup; room: HostRoom; la
                   : 'Camera unavailable. Check permissions or switch modes.'}
               </p>
             )}
-            {blocked && <p>{es ? 'Pulsa reanudar para activar el audio.' : 'Press resume to enable audio.'}</p>}
+            {blocked && (
+              <p>{es ? 'Pulsa reanudar para activar el audio.' : 'Press resume to enable audio.'}</p>
+            )}
             {camera && (
               <details onToggle={(e) => inspect(e.currentTarget.open)}>
                 <summary>{es ? 'Diagnóstico y edición local' : 'Diagnostics & local editing'}</summary>

@@ -198,10 +198,8 @@
   background: radial-gradient(ellipse at 50% 70%, var(--neon), var(--ink) 56%, #120c2b);
 }
 .d-rays,
-.d-halo,
+.backline,
 .d-floor,
-.d-deck,
-.d-eq,
 .d-coach,
 .d-flat {
   position: absolute;
@@ -216,63 +214,20 @@
   transform: translate(-50%, -50%) rotate(var(--spin));
   opacity: calc(0.07 + 0.1 * var(--pulse));
 }
-.d-halo {
-  top: 43%;
-  left: 50%;
-  height: min(64vh, 66vw);
-  aspect-ratio: 1;
-  border: 5px solid var(--neon);
-  box-shadow:
-    0 0 30px var(--neon),
-    inset 0 0 30px var(--neon);
-  border-radius: 50%;
-  transform: translate(-50%, -50%) scale(calc(1 + 0.035 * var(--pulse)));
-}
-.metro .d-halo {
-  border-radius: 18%;
-  rotate: 0deg;
-  transform: translate(-50%, -50%) rotate(45deg);
-}
-.nova .d-halo {
-  border: 10px double var(--gold);
-  background: repeating-linear-gradient(transparent 0 7%, #ffea5733 7% 9%);
-}
 .d-floor {
-  bottom: -23%;
+  top: 71%;
+  transform-origin: top;
   height: 58%;
   width: 180%;
   left: -40%;
   background:
-    linear-gradient(90deg, #fff3 1px, transparent 1px), linear-gradient(#fff3 1px, transparent 1px),
+    linear-gradient(90deg, #fff3 1px, transparent 2px), linear-gradient(#fff3 1px, transparent 2px),
     linear-gradient(var(--ink), #110e27);
   background-size:
     8% 15%,
     8% 15%,
     100% 100%;
-  transform: perspective(50vh) rotateX(56deg);
-}
-.d-deck {
-  width: 55%;
-  left: 22.5%;
-  bottom: 9%;
-  height: 12%;
-  border-radius: 50%;
-  border: 3px solid var(--gold);
-  background: radial-gradient(#0009, var(--ink));
-  box-shadow: 0 0 25px var(--neon);
-}
-.d-eq {
-  inset: 16% 0 30%;
-  display: flex;
-  align-items: end;
-  gap: 0.45%;
-  mask-image: linear-gradient(90deg, #000, transparent 40% 60%, #000);
-}
-.d-eq i {
-  flex: 1;
-  background: linear-gradient(var(--gold), var(--neon));
-  border-radius: 8px;
-  opacity: 0.73;
+  transform: perspective(90vh) rotateX(46deg);
 }
 .d-coach {
   inset: 0;
@@ -340,7 +295,7 @@
 }
 .d-cues {
   position: absolute;
-  bottom: 6%;
+  bottom: 4.5%;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -503,4 +458,205 @@
   .results section {
     animation: none;
   }
+}
+.d-roster > div {
+  flex-wrap: wrap;
+}
+.d-roster select,
+.d-roster input {
+  max-width: 32vw;
+}
+.backline,
+.spotlights {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.d-sun {
+  transform-origin: 800px 410px;
+  transform: scale(calc(1 + 0.022 * var(--pulse)));
+  opacity: 0.87;
+}
+.spotlights {
+  display: flex;
+  justify-content: space-between;
+  mix-blend-mode: screen;
+  opacity: calc(0.21 + var(--pulse) * 0.12);
+}
+.spotlights i {
+  width: 24%;
+  height: 86%;
+  transform-origin: 50% 0;
+  background: linear-gradient(white, var(--neon), transparent);
+  clip-path: polygon(47% 0, 53% 0, 100% 100%, 0 100%);
+}
+.chorus .spotlights {
+  opacity: 0.55;
+}
+.d-floor {
+  box-shadow: 0 -4px 20px var(--neon);
+  border-top: 5px solid white;
+}
+.d-coach {
+  mask-image: linear-gradient(black 84%, transparent 99%);
+}
+.d-hud .PERFECT {
+  color: #ffeb72;
+  text-shadow: 0 0 10px #ff5f15;
+}
+.d-hud .GREAT {
+  color: #52fff6;
+}
+.d-hud .d-stars {
+  color: #ffd86a;
+  font-size: 12px;
+}
+.d-cues section {
+  display: flex;
+  align-items: end;
+  gap: 4px;
+  position: relative;
+}
+.d-cues b {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  font: 700 clamp(10px, 1.6vh, 18px) 'DM Sans';
+  text-shadow: 0 1px 5px #000;
+  white-space: nowrap;
+}
+.d-cues div {
+  position: relative;
+  width: min(8vh, 6vw);
+  overflow: hidden;
+  animation: dPop 0.18s ease-out;
+  border-radius: 22%;
+}
+.d-cues div:first-of-type {
+  width: min(10vh, 8vw);
+  border-color: currentColor;
+}
+.d-cues div i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  width: 100%;
+  background: currentColor;
+  transform-origin: left;
+}
+.d-flat {
+  display: flex;
+}
+@media (max-aspect-ratio: 1/1) {
+  .d-cues {
+    bottom: 14%;
+    flex-wrap: wrap;
+    width: 75%;
+    justify-content: center;
+    row-gap: 23px;
+  }
+  .d-cues div {
+    width: 10vw;
+  }
+  .d-cues div:first-of-type {
+    width: 13vw;
+  }
+  .d-hud {
+    flex-wrap: wrap;
+  }
+  .d-hud > div {
+    max-width: 28%;
+  }
+}
+.d-floor {
+  top: var(--deck, 70%);
+  height: 105%;
+}
+.d-sun {
+  filter: drop-shadow(0 0 32px var(--gold));
+}
+.d-cues b {
+  background: #0d0a28de;
+  padding: 2px 6px;
+  border-radius: 6px;
+  bottom: 104%;
+}
+.d-cues strong {
+  left: 50%;
+  bottom: 145%;
+  transform: translateX(-50%);
+  padding: 3px;
+  font-size: 12px;
+}
+.d-cues div {
+  animation: none;
+}
+.d-cues div:first-of-type svg {
+  animation: dPop 0.15s ease-out;
+}
+.d-hud em {
+  min-height: 1em;
+}
+.show .body-view {
+  max-width: 18%;
+}
+.show .body-view canvas {
+  max-height: 16vh;
+}
+.cast-4 .d-cues section div:last-child {
+  display: none;
+}
+.cast-4 .d-cues section div {
+  width: min(8vh, 6.6vw);
+}
+.cast-3 .d-cues section div {
+  width: min(8vh, 5.7vw);
+}
+.show .backline {
+  transition: filter 0.4s;
+}
+.show.chorus .backline {
+  filter: hue-rotate(-19deg) saturate(1.33);
+}
+@media (max-aspect-ratio: 1/1) {
+  .show .body-view {
+    max-width: 23%;
+  }
+  .d-cues strong {
+    bottom: 135%;
+  }
+  .cast-4 .d-cues section div,
+  .cast-3 .d-cues section div {
+    width: 7vw;
+  }
+  .cast-3 .d-cues section div:last-child {
+    display: none;
+  }
+  .cast-4 .d-cues {
+    width: 92%;
+  }
+  .show .body-view canvas {
+    max-height: 9vh;
+  }
+}
+.d-cues strong {
+  left: 100%;
+  bottom: 18%;
+  transform: none;
+  margin-left: 10px;
+  min-width: 72px;
+}
+@media (max-aspect-ratio: 1/1) {
+  .d-cues strong {
+    left: 50%;
+    bottom: 135%;
+    transform: translateX(-50%);
+    margin-left: 0;
+  }
+}
+.d-hud em {
+  animation-duration: 0.16s;
 }
