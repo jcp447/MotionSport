@@ -10,7 +10,7 @@ export const sportActions: Record<SportId, string[]> = {
   golf: ['swing', 'club', 'address', 'aimleft', 'aimright', 'drive', 'iron', 'putt'],
   boxing: ['jab', 'hook', 'uppercut', 'body', 'lowguard', 'block', 'dodge', 'advance', 'retreat'],
   baseball: ['swing', 'pitch', 'bunt', 'power'],
-  pingpong: ['serve', 'forehand', 'backhand', 'topspin', 'backspin'],
+  pingpong: ['serve', 'forehand', 'backhand', 'topspin', 'backspin', 'block', 'smash', 'drop'],
   badminton: ['serve', 'clear', 'drop', 'smash'],
   volleyball: ['serve','receive','set','spike','tip','underhand','overhand','float']
 }

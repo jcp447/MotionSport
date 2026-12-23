@@ -536,6 +536,9 @@ export function Match({
             ))}
           </div>
         )}
+        {frame?.table && <div className="table-call" data-point={frame.table.point}>
+          <strong>{frame.table.serving ? frame.status[lang] : frame.hint[lang]}</strong>
+        </div>}
         {frame?.golf&&<div className="links-meter">
           <strong>{frame.golf.club[lang]} · {frame.view==='flight'?t('Vuelo','Flight'):frame.golf.armed?t('Preparado','Armed'):t('Práctica','Practice')}</strong>
           <progress value={frame.golf.power} max={1}/>

@@ -69,8 +69,17 @@ El [informe de física de bolos](https://jcp447.github.io/MotionSport/downloads/
 | Boxeo | 1–2 | Directo, gancho, uppercut, esquiva, bloqueo, resistencia y vida. |
 | Béisbol | 1–2 | Entradas cortas, conteo de bolas y strikes, bases, carreras y eliminaciones. |
 | Ping-pong | 1–2 | Saque con doble bote, alternancia de servicio, efectos y puntos con ventaja de dos. |
-| Bádminton | 1–4 | Individuales o dobles, saque diagonal, dejada, despeje, remate y arrastre del volante. |
 | Voleibol | 1–4 | Voleibol de playa 2 contra 2 con manos controladas por movimiento, saques, recepción, colocación, saltos, remates y bloqueos. Partidos a 5, 10, 15 o 21 puntos. |
+
+### Boxeo, golf y ping-pong por movimiento
+
+Vincula un mando por persona y activa los sensores. Calibra cada móvil sobre una superficie plana con la parte superior hacia la consola. La cámara es opcional. Si juegas sin sensores, elige **Solo táctil**. En partida, el engranaje permite volver a la calibración. Despeja la zona, mantén el móvil bien sujeto y usa gestos cortos.
+
+- **Boxeo**. Golpea hacia delante para un directo, hacia un lado para un gancho y hacia arriba para un uppercut. Inclina el mando hacia abajo para atacar el cuerpo. Con cámara puedes usar la mano libre y esquivar inclinándote. Sin cámara, combina los botones de ataque, guardia alta y baja, pasos y esquiva. Si te derriban, pulsa repetidamente para levantarte durante la cuenta. Se disputan tres asaltos de 40 segundos y el tercero de los derribos causa un TKO. Los golpes limpios puntúan más que los bloqueados.
+- **Golf**. Cada partida recorre tres hoyos cortos en el mismo campo. Se juega por turnos. Usa las flechas de orientación y **Cambiar palo**. Ensaya un giro hacia atrás y vuelve a la posición inicial. Cuando estés listo pulsa **Preparar / práctica** y repite el gesto. Solo el siguiente swing preparado puede golpear. Los botones **Driver**, **Hierro** y **Putt** ejecutan el tiro táctil directamente. El agua y los límites añaden un golpe de penalización. El turno en ese hoyo termina si se alcanza el par más cinco.
+- **Ping-pong**. Saca con un gesto corto desde la orientación de calibración. La pelota debe botar primero en tu campo y luego en el contrario. Devuelve tras el bote. Orienta la cara para dirigir la bola y roza hacia arriba o abajo para cambiar el efecto. El servicio cambia cada dos puntos y, desde 10 iguales, en cada punto. Gana quien llegue a 11 con dos de ventaja.
+
+El entrenamiento reduce la duración a un asalto, un hoyo o un juego a cinco puntos. Los impactos usan síntesis local. Las voces en inglés y la vibración dependen del navegador y del equipo.
 
 ### Comparar dos mandos
 

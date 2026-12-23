@@ -85,7 +85,7 @@ export const sports: Sport[] = [
       "Cambia el efecto en cada devolución.",
       "Change the spin on each return.",
     ],
-    actions: ["swing", "serve", "forehand", "backhand", "topspin", "backspin"],
+    actions: ["swing", "serve", "forehand", "backhand", "topspin", "backspin", "block", "smash", "drop"],
   },
   {
     id: "badminton",

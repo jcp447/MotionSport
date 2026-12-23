@@ -87,6 +87,7 @@ export interface GameFrame {
   winner?: number;
   view?: "address" | "putt" | "flight" | "bat" | "field" | "pitcher" | "home-run" | "approach" | "deck";
   golf?: {armed:boolean;power:number;wind:number;bearing:number;angle:number;club:LocalText;card:number[][]};
+  table?: {serving:boolean;point:boolean;rally:number};
   ringside?: {hp:number;stamina:number;falls:number}[];
   event?: { player?:number; cue?:string; call?:string; id: number; kind: "hit" | "score" | "win" | "miss" };
   tennis?: TennisTelemetry;

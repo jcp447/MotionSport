@@ -1,3 +1,4 @@
+import {table} from '../core/table'
 import {grove} from '../core/linksCourse'
 import { baseballRadius } from '../core/baseballBat'
 import { baseballBat, baseballBatHandle, baseballBatBarrel } from '../core/baseballBat'
@@ -108,7 +109,7 @@ export class FlatView {
   }
   private court() {
     const c = this.ctx, { width: w, depth: d, court: color, net } = arenas[this.sport]
-    const y = this.sport === 'pingpong' ? 1 : 0
+    const y = this.sport === 'pingpong' ? table.top : 0
     const bounds = (width: number, depth: number) => {
       for (const sign of [-1,1]) {
         this.line([-width,y,sign*depth],[width,y,sign*depth],white)
@@ -238,6 +239,13 @@ export class FlatView {
     const wrist = world(arm.wrist)
     const offset = new Vector3()
     const facePoint = (x: number, y: number): V => world(offset.set(x, y, 0).applyQuaternion(arm.rotation).add(arm.center))
+    if(this.sport==='pingpong'){
+      const hand=this.project(...wrist)
+      this.line(facePoint(-.28,0),facePoint(0,0),'#ac6c36',Math.max(1,scale*.05))
+      this.oval(hand.x,hand.y,scale*.08,scale*.08,skin)
+      this.polygon(Array.from({length:20},(_,i)=>facePoint(table.rubber*Math.cos(i*Math.PI/10),table.rubber*.94*Math.sin(i*Math.PI/10))),e.z>0?ink:'#db4136')
+      return
+    }
     const faceEdge = facePoint(-TENNIS_RACKET.radiusX, 0)
     this.line(facePoint(-TENNIS_RACKET.gripToCenter-tennisHandleTail,0),faceEdge,ink,Math.max(1.5,scale*.06))
     const hand = this.project(...wrist)
@@ -413,7 +421,7 @@ export class FlatView {
         const color=e.color??kitColors[profile.shirt], skin=skinColors[profile.skin], lower=kitColors[profile.lower]
         const width=1+profile.build*.043, height=profile.height*.019
         const faceMood=e.expression??(e.action==='bowl-celebrate'?'celebrate':'ready')
-        const arm = this.sport === 'tennis' ? e.arm : undefined
+        const arm = this.sport === 'tennis' || this.sport === 'pingpong' ? e.arm : undefined
         if (this.tennisCamera) {
           const gait = this.footsteps.get(e.id)!
           const yaw = e.volleyballDive?.yaw??gait.yaw, cos = Math.cos(yaw), sin = Math.sin(yaw)
@@ -579,6 +587,10 @@ export class FlatView {
         this.polygon([[e.x,1.98,e.z],[e.x+.65,1.81,e.z],[e.x,1.63,e.z]],'#ee7a5e'); break
       }
       case 'target':
+        if(this.sport==='pingpong'){
+          this.oval(p.x,p.y,.055*scale,.03*scale,ink)
+          break
+        }
         if(this.sport==='golf'){
           const tee=e.id.startsWith('tee')
           this.oval(p.x,p.y,(tee?.10:.04)*scale,.04*scale,tee?ink:white)
@@ -620,7 +632,7 @@ export class FlatView {
           }
           break
         }
-        const ball = this.sport==='golf'?.09:this.sport==='volleyball'?.22:this.sport==='baseball'?baseballRadius:.14
+        const ball = this.sport==='pingpong'?table.ball:this.sport==='golf'?.09:this.sport==='volleyball'?.22:this.sport==='baseball'?baseballRadius:.14
         const color = this.sport === 'tennis' ? '#e2ff67' : this.sport === 'pingpong' ? '#ffad64' : white
         this.oval(p.x,p.y,Math.max(3,scale*ball),Math.max(3,scale*ball),color)
       }

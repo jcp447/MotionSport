@@ -149,7 +149,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
     if (pairing || document.hidden) return
     const sent = inGame && link.sendAction(action)
     setLast({ action, time: performance.now(), sent: !!sent })
-    if (prefs.vibration && sport!=='boxing' && sport!=='golf' && sport!=='volleyball' && sport!=='baseball') navigator.vibrate?.(sent ? 22 : 10)
+    if (prefs.vibration && sport!=='boxing' && sport!=='golf' && sport!=='pingpong' && sport!=='volleyball' && sport!=='baseball') navigator.vibrate?.(sent ? 22 : 10)
   }
   const bowlingTurn = !inGame || state.bowlingReady!==false && state.status==='playing'
   // Calibration must work before the host can authorize a pose stream.
@@ -171,6 +171,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
     }
     if(sport==='boxing') return true
     if(sport==='golf') return true
+    if(sport==='pingpong') return true
     return !tracked && (!volleyballPlaying || kind!=='spike')
   })
   useEffect(() => link.onContact(pulse=>{
@@ -385,7 +386,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
       </>}
       <section className="ctrl-controls">
         <header><span className="ctrl-game-icon"><Gamepad2 size={22}/></span><div><small>{inGame ? t('EN PARTIDA', 'IN GAME') : t('PRUEBA LOCAL', 'LOCAL PRACTICE')}</small><h2>{sportLabel}</h2></div></header>
-        {inGame ? <p>{t('Mira la tablet para seguir tu turno y el marcador.', 'Watch the tablet for your turn and the score.')}</p> : <label className="ctrl-field"><span>{t('Probar controles de', 'Try controls for')}</span><select value={practiceSport} onChange={e => setPracticeSport(e.target.value as SportId)}>{Object.entries(sportNames).filter(([id])=>["tennis","bowling","baseball","volleyball","boxing","golf"].includes(id)).map(([id, names]) => <option key={id} value={id}>{names[es ? 0 : 1]}</option>)}</select></label>}
+        {inGame ? <p>{t('Mira la tablet para seguir tu turno y el marcador.', 'Watch the tablet for your turn and the score.')}</p> : <label className="ctrl-field"><span>{t('Probar controles de', 'Try controls for')}</span><select value={practiceSport} onChange={e => setPracticeSport(e.target.value as SportId)}>{Object.entries(sportNames).filter(([id])=>["tennis","bowling","baseball","volleyball","boxing","golf","pingpong"].includes(id)).map(([id, names]) => <option key={id} value={id}>{names[es ? 0 : 1]}</option>)}</select></label>}
         {sport==='golf'&&<p>{t('Cambiar palo elige el siguiente. Pulsa Preparar antes del swing real y lleva el móvil atrás y adelante. Sin preparar, practica. Driver, Hierro y Putt golpean al tocar.','Cycle clubs, then arm before swinging back and through. Unarmed swings are practice. Driver, Iron and Putt hit on tap.')}</p>}
         {sport === 'boxing' && motion.active && <p>{t('Usa golpes cortos. Sin cámara, usa los botones para la segunda mano, la guardia y las esquivas.','Use short punches. Without a camera, use buttons for the other glove, guard and slips.')}</p>}
         {sport === 'bowling' && <BowlingAim lang={lang} disabled={!inGame||!bowlingTurn||holding} onAdjust={action=>{ if(inGame) link.sendAction(action) }}/>}
@@ -423,7 +424,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
           </details>
         </div>}
         {actionButtons.length > 0 && <div className="ctrl-actions">{actionButtons.map((kind, i) => <button key={kind} className={i === 0 ? 'primary-action' : ''} type="button" disabled={sport==='bowling'&&!bowlingTurn} onClick={() => sendTouch(kind)}>{i === 0 && <Zap size={18}/>} {actionName(kind, lang)}</button>)}</div>}
-        <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), ...(['toss','jump'].includes(last.action.kind) ? [] : [Math.round(last.action.power * 100) + '%']), last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : dancing?t('Apunta el extremo superior del teléfono en la dirección del brazo.','Point the top of your phone along your arm.'):tracked && sport==='baseball' ? t('El móvil sigue el movimiento del bate o de la mano de lanzamiento.', 'The phone tracks your bat or pitching hand.') : tracked && sport!=='boxing' && sport!=='golf' && sport!=='bowling' ? sport === 'volleyball' ? t('Las manos siguen la orientación del móvil.', 'The hands follow phone orientation.') : t('La raqueta sigue la orientación del móvil al calibrarse.', 'The racket follows phone orientation after calibration.') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
+        <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), ...(['toss','jump'].includes(last.action.kind) ? [] : [Math.round(last.action.power * 100) + '%']), last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : dancing?t('Apunta el extremo superior del teléfono en la dirección del brazo.','Point the top of your phone along your arm.'):tracked && sport==='pingpong' ? t('Saca con un gesto corto. Tras el bote, inclina la pala y roza hacia arriba o abajo para dar efecto.', 'Serve with a short stroke. After the bounce, tilt the paddle and brush up or down for spin.') : tracked && sport==='baseball' ? t('El móvil sigue el movimiento del bate o de la mano de lanzamiento.', 'The phone tracks your bat or pitching hand.') : tracked && sport!=='boxing' && sport!=='golf' && sport!=='bowling' ? sport === 'volleyball' ? t('Las manos siguen la orientación del móvil.', 'The hands follow phone orientation.') : t('La raqueta sigue la orientación del móvil al calibrarse.', 'The racket follows phone orientation after calibration.') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
         {!dancing && !tracked && (!inGame || sport!=='baseball' || !!state.baseballRole) && <Panel icon={<SlidersHorizontal/>} title={t('Ajustes de golpe', 'Shot controls')}>
           <Range label={t('Potencia táctil', 'Touch power')} value={power} min={.1} max={1} show={Math.round(power * 100) + '%'} change={setPower}/>
           {!baseballPitcher && <Range label={t('Dirección táctil', 'Touch direction')} value={aim} min={-1} max={1} show={aim.toFixed(2)} change={setAim}/>}

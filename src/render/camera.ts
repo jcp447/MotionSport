@@ -151,6 +151,10 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
       return { eye: [side * (1.38 - narrow * .73), 1.52 + narrow * .15, baseballPlateZ + 3.56 + narrow * .36],
         target: [-side * .62, .94, baseballPlateZ - baseballPitchDistance * .52], fov: 47 + narrow * 14 }
     }
+    case 'pingpong': {
+      const pan=clamp(x,-1,1)*.39
+      return {eye:[1.08+pan,2.66+portrait*.64,4.78+portrait*1.5],target:[pan,.99,z*.095],fov:41+portrait*15}
+    }
     case 'boxing': {
       const front = frame.entities.find(e => e.id === 'p0')
       const back = frame.entities.find(e => e.id === 'p1')

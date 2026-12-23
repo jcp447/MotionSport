@@ -1,3 +1,4 @@
+import {table as dimensions} from '../core/table'
 import {elevation,grove} from '../core/linksCourse'
 import { PlaneGeometry, CircleGeometry, Shape, ShapeGeometry } from 'three'
 import { bowlingLane } from '../core/bowling'
@@ -13,7 +14,7 @@ import { Shapes, seeded } from './shapes'
 export const arenas = {
   tennis: { width: 5.485, depth: 11.885, sky: '#294846', court: tennisPaint, under: '#80a998', net: 0.914 },
   badminton: { width: 3.05, depth: 6.7, sky: '#cce4d8', court: '#419381', under: '#75b3a5', net: 1.55 },
-  pingpong: { width: 2, depth: 3.5, sky: '#cce5db', court: '#3e8099', under: '#dca978', net: 0.48 },
+  pingpong: { width: dimensions.half, depth: dimensions.end, sky: '#b5e7ee', court: '#2766ac', under: '#6cad79', net: dimensions.net },
   volleyball: { width: beachCourt.width, depth: beachCourt.depth, sky: '#a4cdd1', court: '#e2ba81', under: '#e0b67c', net: beachCourt.net },
   bowling: { width: bowlingLane.halfWidth, depth: 10, sky: '#3a565a', court: '#d8ab73', under: '#395e60', net: 0 },
   golf: { width: 6, depth: 12, sky: '#c9ebe1', court: '#79af6e', under: '#94bc7c', net: 0 },
@@ -248,15 +249,25 @@ function stands(s: Shapes, people: Shapes, x: number, z: number, count: number, 
 function court(s: Shapes, sport: 'tennis' | 'badminton' | 'pingpong' | 'volleyball') {
   const { width: w, depth: d, court: color, net: h } = arenas[sport]
   const table = sport === 'pingpong'
-  const y = table ? 1 : 0
+  const y = table ? dimensions.top : 0
   if (table) {
-    s.box([0, -.055, 0], [10, .1, 13], '#d7a983')
-    s.box([0, .925, 0], [w * 2, .15, d * 2], color)
-    for (const x of [-1.52, 1.52]) {
-      for (const z of [-2.4, 2.4]) s.box([x, .46, z], [.13, .92, .13], ink)
-      s.box([x, .52, 0], [.1, .1, 4.9], pine)
+    s.box([0, -.055, 0], [10, .1, 13], '#5ab394')
+    s.box([0, y-.048, 0], [w * 2, .096, d * 2], ink)
+    s.box([0, y-.012, 0], [w * 2, .024, d * 2], color)
+    for (const sign of [-1,1]) {
+      const x=.72*sign
+      for (const z of [-1.25,1.25]) s.box([x,.43,z],[.074,.86,.074],ink)
+      s.box([x,.27,0],[.055,.052,2.52],pine)
+      s.box([0,y+.001,sign*(d-.012)],[w*2,.002,.024],white)
+      s.box([sign*(w-.012),y+.001,0],[.024,.002,d*2],white)
+      s.cylinder([sign*(w+.085),y+.094,0],.014,.016,h+.045,ink)
+      s.box([sign*4.6,.37,0],[.09,.75,9.5],'#19456d')
     }
-    stripe(s, 0, -d, 0, d, white, y + .014, .04)
+    s.box([0,y+.001,0],[.009,.002,d*2],white)
+    for(let i=-21;i<=21;i++)s.box([i*.048,y+h/2,0],[.004,h,.006],ink)
+    for(let i=1;i<5;i++)s.box([0,y+i*.04,0],[2*w+.17,.004,.006],ink)
+    s.box([0,y+h,0],[2*w+.17,.017,.017],white)
+    return
   } else {
     const margin = sport === 'tennis' ? 3.1 : 1.4
     if (sport === 'tennis') s.finish = 'hard'

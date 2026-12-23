@@ -79,7 +79,7 @@ it('respects wrist orientation, arm lengths, fast phone priority and independent
   const [r,l]=volleyballHands('block',0)
   expect(fuseArm(r,b.get(0),.9,[.365,.335]).wrist.y).toBeGreaterThan(fuseArm(l,b.get(0),.9,[.365,.335]).wrist.y+.6)
 })
-it.each(['tennis','bowling','volleyball','baseball'] as const)('drives the %s engine with and without camera input',async sport=>{
+it.each(['tennis','bowling','volleyball','baseball','pingpong'] as const)('drives the %s engine with and without camera input',async sport=>{
   const body=calibrated()
   const config={sport,mode:'quick' as const,difficulty:'normal' as const,doubles:false,players:[{id:'p',color:'#abcdef',name:'P'}]}
   const on=await loadGame({...config,body}),off=await loadGame(config)
@@ -270,4 +270,35 @@ it('ignores a cold start once but downscales on persistent stale results',()=>{
     budget.finish(i*500+350,60)
     expect(budget.width).toBe(i===6?512:640)
   }
+})
+
+it.each(['boxing','golf'] as const)('combines camera posture with the phone in %s without striking from rest',async sport=>{
+  const body=calibrated()
+  const config={sport,mode:'quick' as const,difficulty:'normal' as const,doubles:false,players:[{id:'p',color:'#abcdef',name:'P'}]}
+  const on=await loadGame({...config,body}),off=await loadGame(config)
+  const d=person(.5)
+  d.world[11].z=.24
+  d.world[12].z=-.24
+  for(let t=660;t<940;t+=10){
+    body.phone(0,phone(t),t)
+    if(t%50===0)body.ingest([d],t)
+    body.step(t)
+    for(const g of [on,off]){
+      g.track!(0,phone(t),t)
+      g.step(.01,t)
+    }
+  }
+  const athlete=on.frame().entities.find(e=>e.id==='p0')!
+  const original=off.frame().entities.find(e=>e.id==='p0')!
+  expect(athlete.body!.turn).toBeGreaterThan(.5)
+  if(sport==='boxing'){
+    expect(athlete.gloves![0].y).toBeGreaterThan(original.gloves![0].y+.1)
+    expect(on.frame().ringside![1].hp).toBe(100)
+  }else{
+    expect(Math.abs(athlete.clubAngle!)).toBeGreaterThan(Math.abs(original.clubAngle!)+.05)
+    expect(on.frame().scores[0].value).toBe('0')
+  }
+  body.clear()
+  on.step(.02,960)
+  expect(on.frame().entities.some(e=>e.body)).toBe(false)
 })

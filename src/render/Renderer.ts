@@ -199,6 +199,10 @@ export class Renderer {
         this.tennisShadows = new TennisShadows(this.sunDirection);
         this.scene.add(this.tennisShadows);
       }
+      if(sport==="pingpong"){
+        this.tennisShadows=new TennisShadows(this.sunDirection)
+        this.scene.add(this.tennisShadows)
+      }
       if (sport === "bowling") {
         this.bowlingEquipment=new BowlingEquipment();
         this.bowlingView=new BowlingLaneView(this.material,quality==="low");
