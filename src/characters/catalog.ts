@@ -36,7 +36,7 @@ const designs: readonly (readonly [string,string,Partial<Traits>])[] = [
   ['sira','Sira',{body:1,skin:5,head:3,hair:9,hairColor:3,eyes:7,mouth:7,freckles:1,shirt:3,height:-2}],
 ]
 export const characterCatalog = designs.map(([slug,name,values],i)=>{
-  const character=appearance({lower:8,footwear:i%3===0?7:values.shirt,trim:[7,8,3,11][i%4],pants:i%3,accessory:i%5===0?1:0,clothes:i%4,beardColor:values.hairColor??1,browColor:values.hairColor??1,...values},'ms-'+slug)
+  const character=appearance({lower:8,clothes:i%4,beardColor:values.hairColor??1,browColor:values.hairColor??1,...values},'ms-'+slug)
   return {id:character.id!,name,color:shirtColor(character),avatar:bodyType(character),character}
 })
 export type CatalogCharacter = typeof characterCatalog[number]
@@ -45,7 +45,7 @@ export function randomAppearance(): Appearance {
   const base=characterCatalog[randomInteger(characterCatalog.length)].character.d
   const traits:Partial<Traits>={}
   for(const [i,key] of (Object.keys(fields) as Field[]).entries()) traits[key]=base[i]
-  for(const key of ['body','head','skin','hair','hairColor','eyes','eyeColor','brows','nose','mouth','shirt','lower','clothes','footwear','sole','trim','pants','accessory'] as const) {
+  for(const key of ['body','head','skin','hair','hairColor','eyes','eyeColor','brows','nose','mouth','shirt','lower','clothes'] as const) {
     traits[key]=randomInteger(fields[key][1]+1)
   }
   traits.height=randomInteger(7)-3

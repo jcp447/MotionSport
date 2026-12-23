@@ -5,7 +5,7 @@ import type { TennisExpression } from '../core/tennisEvents'
 import { Shapes } from './shapes'
 
 /** Geometry in actor coordinates. Gameplay bones and contact surfaces live outside this group. */
-export const avatarHeadHeight = 1.529
+export const avatarHeadHeight = 1.65
 const headForms = [
   [.249,.308,.231,.50,.02,0], [.275,.285,.245,.47,.02,.025], [.224,.331,.222,.51,0,0],
   [.250,.317,.231,.32,0,-.015], [.269,.288,.238,.30,.015,0], [.252,.314,.227,.51,-.22,.01],
@@ -33,8 +33,38 @@ function headGeometry(p:Traits) {
   geometry.computeVertexNormals()
   return geometry
 }
+const xz:readonly [number,number][] = [[0,0],[.88,0],[.985,.022],[1,.074],[1,.92],[.971,.983],[.91,1],[0,1]]
+
+function torsoGeometry(bottom:number,top:number,length:number,depth:number,y:number) {
+  const points=xz.map(([r,t])=>new THREE.Vector2(r*THREE.MathUtils.lerp(bottom,top,t),t*length))
+  const g=new THREE.LatheGeometry(points,20)
+  g.scale(1,1,depth).translate(0,y,0)
+  return g
+}
+export function characterTorso(p:Traits,jersey:string,material:THREE.Material) {
+  const shape=new Shapes()
+  const mass=1+p.build*.049
+  const hip=.198*mass, shoulder=(p.body?.188:.207)*mass
+  const length=.594+p.height*.019
+  const y=.753
+  shape.geometry(torsoGeometry(hip+.045,shoulder,length,.77,y),jersey)
+  shape.geometry(torsoGeometry(hip*.96,hip*1.04,.11,.80,.715),kitColors[p.lower])
+  shape.cylinder([0,y+length-.006,0],.088,.097,.10,skinColors[p.skin],12)
+  if(p.clothes===1||p.clothes===2) {
+    const trim=new THREE.Color(jersey).lerp(new THREE.Color(p.clothes===1?'#ebe4d9':'#333740'),.59)
+    if(p.clothes===1) shape.cylinder([0,y+length-.012,0],.103,.122,.043,trim.getHex(),13)
+    else shape.geometry(torsoGeometry(hip+.047,hip+.041,.055,.78,y+.083),trim.getHex())
+  }
+  if(p.clothes===3) {
+    const trim=new THREE.Color(jersey).lerp(new THREE.Color('#faf3dc'),.66)
+    shape.orb([-.075,y+length*.71,.154*mass],[.035,.030,.009],trim.getHex(),9)
+    shape.orb([-.075,y+length*.71,.161*mass],[.016,.013,.008],jersey,8)
+  }
+  return shape.mesh(material)
+}
+
 function hairCap(p:Traits) {
-  const style=p.hair>=14?9:p.hair
+  const style=p.hair
   const [extra,edge,back,part]=[
     [0,0,0,0],[.010,.42,.71,.05],[.033,.27,.68,.17],[.053,.14,.67,.29],[.052,.23,.76,.14],
     [.075,.22,.75,.19],[.04,.28,1.08,.12],[.039,.26,1.35,.10],[.055,.23,1.34,.14],[.04,.27,.82,.16],
@@ -73,10 +103,6 @@ function characterHair(p:Traits,shapes:Shapes) {
   const tone=hairColors[p.hairColor]
   const h=headForms[p.head][1],w=headForms[p.head][0]
   shapes.geometry(hairCap(p),tone)
-  if(p.hair>=14)for(const x of p.hair===14?[-.194,.194]:[0]){
-    shapes.orb([x,.253,-.099],[.108,.06,.114],kitColors[p.trim],14)
-    shapes.orb([x,.311,-.118],[.142,.141,.15],tone,16)
-  }
   if(p.hair===5) {
     for(let i=0;i<8;i++) {
       const t=i*Math.PI/4
@@ -138,15 +164,6 @@ export class CharacterHead extends THREE.Group {
     }
     shapes.orb([0,ny,front(p,0,ny)-.010],[width,height,depth],skin,10)
     characterHair(p,shapes)
-    const accent=kitColors[p.trim]
-    if(p.accessory===1||p.accessory===2){
-      shapes.geometry(new THREE.CylinderGeometry(w+.036,w+.045,.061,30).scale(1,1,.95).translate(0,.116,0),accent)
-      if(p.accessory===2) shapes.orb([0,.092,.259],[.272,.023,.174],accent,20)
-    }
-    if(p.accessory===3)for(const side of [-1,1]){
-      shapes.orb([side*w,0,0],[.073,.107,.099],kitColors[p.lower],16)
-      shapes.orb([side*(w+.048),0,0],[.042,.081,.075],accent,16)
-    }
     this.add(shapes.mesh(material))
     if(typeof document!=='undefined') {
       const canvas=faceAtlas(p)
@@ -162,7 +179,7 @@ export class CharacterHead extends THREE.Group {
       this.add(graphics)
       this.show('ready',false)
     }
-    this.scale.set(.49,.47,.49-(h-.285)*.1)
+    this.scale.z=1-(h-.285)*.22
   }
 
   show(mood:TennisExpression,blink:boolean) {

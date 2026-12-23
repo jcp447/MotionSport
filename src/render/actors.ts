@@ -6,9 +6,9 @@ import * as THREE from 'three'
 import type { Entity, SportId } from '../core/types'
 import { Shapes } from './shapes'
 import type { ArmPose } from '../motion/types'
-import { TennisLocomotion, solveTennisLegs, tennisCourtYaw } from './tennisLocomotion'
-import {kit as sportKit} from './sportRig'
-import { CharacterHead } from './characterModel'
+import { TennisLocomotion, solveTennisLegs, thighLength, calfLength, tennisCourtYaw } from './tennisLocomotion'
+import { tennisFootGeometry } from './tennisFoot'
+import { CharacterHead, characterTorso } from './characterModel'
 import { fallbackAppearance } from '../characters/catalog'
 import { kitColors, readTraits, skinColors, type Appearance } from '../characters/profile'
 import type { TennisExpression } from '../core/tennisEvents'
@@ -57,7 +57,7 @@ const direction = new THREE.Vector3(), shoulderAnchor = new THREE.Vector3()
 
 /** The IK and collision plane are in actor space, independent of decorative torso motion. */
 class TrackedRacket extends THREE.Group {
-  readonly hand: THREE.Mesh
+  private hand: THREE.Mesh
   private racket: THREE.Mesh
 
   constructor(skinColor: string, material: THREE.Material, skinMaterial: THREE.Material) {
@@ -93,8 +93,7 @@ export class Athlete extends THREE.Group {
   private tracked?: TrackedRacket
   private fallbackRacket?: THREE.Mesh
   private bowlingHand?: THREE.Mesh
-  private links:ReturnType<ReturnType<typeof sportKit>['arm']>[]=[]
-  private matte = new THREE.MeshPhongMaterial({vertexColors:true,emissive:0x09080a,shininess:22,specular:0x353044})
+  private matte = new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x15141a})
   private appearance?: Appearance
   private teamColor?: string
   private identityKey?: string
@@ -125,16 +124,12 @@ export class Athlete extends THREE.Group {
     const p = readTraits(entity.character ?? fallbackAppearance(entity.faceKey ?? entity.id,entity.avatar))
     const jersey = entity.color ?? (entity.character ? kitColors[p.shirt] : kit[this.seed])
     const skin = skinColors[p.skin], lower = kitColors[p.lower]
-    const model=sportKit(p,jersey,this.matte)
-    this.trunk.add(model.torso)
+    this.trunk.add(characterTorso(p,jersey,this.matte))
     this.head = new CharacterHead(p,this.matte)
     this.trunk.add(this.head)
     this.add(this.trunk)
     const build = 1+p.build*.032
     for (const side of [-1, 1]) {
-      const link=model.arm(side)
-      this.links.push(link)
-      this.add(link.upper,link.fore,link.sleeve)
       const arm = new Shapes()
       arm.orb([side * .19, -.41, .231], [.075, .080, .083], skin, 14)
       if (sport === 'baseball' && side < 0 && entity.id !== 'batter') {
@@ -155,11 +150,7 @@ export class Athlete extends THREE.Group {
           arm.box([.55, -1.15, .48], [.19, .115, .165], dark)
         }
       }
-      const open = articulated && !(sport==='baseball' && side<0 && entity.id!=='batter') &&
-        !(sport==='tennis' && side>0 && !preview)
-      const node = open ? model.part('hand') : arm.mesh(this.matte)
-      if(open) node.geometry.scale(1.18,.169,1.3).rotateX(2.7).rotateY(side*.95)
-        .translate(side*.19,-.41,.231)
+      const node = arm.mesh(this.matte)
       node.name = side<0?'left-fallback-hand':'right-fallback-hand'
       node.position.set(side * .272, 1.29, .005)
       this.trunk.add(node)
@@ -180,10 +171,7 @@ export class Athlete extends THREE.Group {
       if (sport === 'volleyball' || sport === 'baseball' && (entity.id === 'batter' || entity.id === 'pitcher')) {
         const hand = new Shapes()
         const scale = sport === 'baseball' ? .78 : 1
-        hand.orb([0,.025,0],[.066*scale,.073*scale,.045*scale],skin,14)
-        for(let finger=0;finger<4;finger++)
-          hand.orb([(finger-1.5)*.029*scale,.09*scale,0],[.015*scale,.069*scale,.019*scale],skin,10)
-        hand.orb([-side*.061*scale,.05,.009],[.025,.046,.023],skin,10)
+        hand.orb([0,.045,0],[.102*scale,.124*scale,.054*scale],skin,14)
         const palm = hand.mesh(this.matte)
         palm.name = sport === 'baseball' ? 'baseball-floating-hand' : side<0?'volleyball-left-hand':'volleyball-right-hand'
         palm.scale.setScalar(sport === 'baseball' ? 1 : volleyballTuning.handScale)
@@ -193,10 +181,16 @@ export class Athlete extends THREE.Group {
       }
       const leg = new Shapes()
       if (articulated) {
-        const shin=model.part('shin')
+        leg.segment([0,.014,0],[0,-thighLength,0],.085*build,lower,.071*build,10)
+        const calf = new Shapes()
+        calf.orb([0,0,0],[.072*build,.077,.072*build],lower,10)
+        calf.segment([0,0,0],[0,-calfLength,0],.071*build,lower,.055*build,10)
+        const shin = calf.mesh(this.matte)
         this.calves.push(shin)
         this.add(shin)
-        const foot=model.part('shoe')
+        const shoe = new Shapes()
+        shoe.geometry(tennisFootGeometry(),lower)
+        const foot = shoe.mesh(this.matte)
         foot.name = 'tennis-foot'
         this.add(foot)
         this.tennisFeet.push(foot)
@@ -206,7 +200,7 @@ export class Athlete extends THREE.Group {
         leg.segment([side*.033,-.28,.04],[side*.053,-.62,-.01],.074*build,lower,.054*build,9)
         leg.orb([side*.054,-.704,.065],[.094*build,.069,.151],lower,12)
       }
-      const upper = articulated ? model.part('thigh') : leg.mesh(this.matte)
+      const upper = leg.mesh(this.matte)
       upper.position.set(side * .147, .79, 0)
       this.add(upper)
       this.legs.push(upper)
@@ -248,21 +242,6 @@ export class Athlete extends THREE.Group {
   }
 
   update(e: Entity, dt: number, time: number, won: boolean, braced = !!e.action) {
-    this.poseBody(e,dt,time,won,braced)
-    const wrist=direction
-    for(const [i,node] of this.arms.entries()){
-      const side=i===0?-1:1
-      const index=e.hands?.findIndex(h=>h.hand===(side<0?'right':'left'))??-1
-      if(index>=0&&this.volleyballHands[index])wrist.copy(this.volleyballHands[index].position)
-      else if(!node.visible&&this.tracked?.visible)wrist.copy(this.tracked.hand.position).applyQuaternion(this.tracked.quaternion)
-      else if(!node.visible&&this.bowlingHand)wrist.copy(this.bowlingHand.position)
-      else wrist.set(side*.19,-.41,.231).applyQuaternion(node.quaternion).add(node.position)
-        .applyQuaternion(this.trunk.quaternion).add(this.trunk.position)
-      this.links[i].follow(this.trunk,wrist)
-    }
-  }
-
-  private poseBody(e:Entity,dt:number,time:number,won:boolean,braced:boolean){
     const body=e.volleyballDive||won?undefined:e.body
     if(this.sport==='bowling'||this.sport==='tennis'){
       this.arms[0].position.set(-.272,1.29,.005)

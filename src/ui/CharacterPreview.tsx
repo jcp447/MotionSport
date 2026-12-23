@@ -71,8 +71,8 @@ export function CharacterPreview({character,name,lang}:{character:Appearance;nam
       actor.update(entity,dt,animated?now*.001:0,false)
       const delta=Math.atan2(Math.sin(view-angle),Math.cos(view-angle))
       angle=animated ? angle+delta*-Math.expm1(-dt*13) : view
-      targetY=THREE.MathUtils.damp(targetY,closeup?1.53:.89,animated?13:1000,dt)
-      distance=THREE.MathUtils.damp(distance,closeup?.89:3.19,animated?13:1000,dt)
+      targetY=THREE.MathUtils.damp(targetY,closeup?1.64:1.04,animated?13:1000,dt)
+      distance=THREE.MathUtils.damp(distance,closeup?1.48:3.72,animated?13:1000,dt)
       camera.position.set(Math.sin(angle)*distance,targetY+.19,Math.cos(angle)*distance)
       camera.lookAt(look.set(0,targetY,0))
       renderer.render(scene,camera)
