@@ -19,6 +19,11 @@ const groups:readonly (readonly [string,string,readonly Entry[]])[]=[
     ['height','Altura','Height'],['build','Corpulencia','Build'],['shirt','Camiseta','Shirt',kitColors],
     ['lower','Parte inferior','Lower body',kitColors],['clothes','Corte de la prenda','Sportswear',clothingOptions],
   ]],
+  ['Equipación y calzado','Kit & shoes',[
+    ['pants','Pantalones','Pants',options(['Ajustados','Slim'],['Holgados','Relaxed'],['Cortos','Shorts'])],
+    ['trim','Contraste','Accent',kitColors],['footwear','Zapatillas','Shoes',kitColors],['sole','Suela','Sole',kitColors],
+    ['accessory','Accesorio','Accessory',options(['Ninguno','None'],['Cinta','Headband'],['Visera','Visor'],['Auriculares','Headphones'])],
+  ]],
   ['Cabeza y pelo','Head & hair',[
     ['head','Forma de cabeza','Head shape',headOptions],['skin','Tono de piel','Skin tone',skinColors],
     ['jaw','Mandíbula','Jaw'],['cheeks','Mejillas','Cheeks'],['hair','Peinado','Hairstyle',hairOptions],

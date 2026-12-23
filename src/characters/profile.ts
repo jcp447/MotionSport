@@ -9,7 +9,7 @@ export const headOptions = options(['Ovalada','Oval'],['Redonda','Round'],['Alar
   ['Cuadrada','Soft square'],['Triangular','Triangle'],['Mandíbula ancha','Broad jaw'],['Barbilla estrecha','Narrow chin'],['Mejillas llenas','Full cheeks'])
 export const hairOptions = options(['Calva','Bald'],['Rapado','Buzz cut'],['Corto con raya','Short part'],['Flequillo de lado','Side fringe'],
   ['Ondulado corto','Short waves'],['Rizado','Curly'],['Media melena','Bob'],['Largo liso','Long straight'],['Largo ondulado','Long waves'],
-  ['Coleta','Ponytail'],['Entradas','Receding'],['Flequillo recto','Straight fringe'],['Raya central','Centre part'],['Peinado hacia atrás','Slicked back'])
+  ['Coleta','Ponytail'],['Entradas','Receding'],['Flequillo recto','Straight fringe'],['Raya central','Centre part'],['Peinado hacia atrás','Slicked back'],['Moños dobles','Twin buns'],['Moño alto','High bun'])
 export const eyeOptions = options(['Circulares','Round'],['Ovalados','Oval'],['Estrechos','Narrow'],['Curvados','Curved'],
   ['Horizontales','Horizontal'],['Angulares','Angled'],['Pequeños','Small'],['Amables','Kind'])
 export const browOptions = options(['Rectas','Straight'],['Arqueadas','Arched'],['Inclinadas','Slanted'],['Angulares','Angular'],['Cortas','Short'],['Largas','Long'])
@@ -20,7 +20,7 @@ export const glassesOptions = options(['Sin gafas','None'],['Redondas','Round'],
   ['Cuadradas','Square'],['Grandes','Large'],['Pequeñas','Small'])
 export const beardOptions = options(['Sin barba','None'],['Barba corta','Short beard'],['Barba completa','Full beard'],['Perilla','Goatee'],['Patillas','Sideburns'])
 export const moustacheOptions = options(['Sin bigote','None'],['Fino','Thin'],['Arqueado','Curved'],['Ancho','Wide'])
-export const clothingOptions = options(['Liso','Plain'],['Polo','Polo'],['Ribete deportivo','Sports trim'],['Emblema','Emblem'])
+export const clothingOptions = options(['Liso','Plain'],['Polo','Polo'],['Ribete deportivo','Sports trim'],['Emblema','Emblem'],['Chaqueta','Track jacket'],['Top de pista','Track top'])
 
 type FieldDefinition = readonly [min: number, max: number, fallback: number]
 const amount: FieldDefinition = [-4,4,0]
@@ -35,16 +35,17 @@ export const fields = {
   ears:[0,2,1], beard:index(beardOptions), moustache:index(moustacheOptions), glasses:index(glassesOptions),
   glassesColor:index(kitColors,8), freckles:[0,1,0], mole:[0,2,0], wrinkles:[0,1,0], makeup:[0,2,0],
   shirt:index(kitColors,2), lower:index(kitColors,8), clothes:index(clothingOptions),
-  detailSize:amount, detailY:amount, beardColor:index(hairColors,1), glassesSize:amount, glassesY:amount, lens:[0,3,0]
+  detailSize:amount, detailY:amount, beardColor:index(hairColors,1), glassesSize:amount, glassesY:amount, lens:[0,3,0],
+  footwear:index(kitColors,7), sole:index(kitColors,8), trim:index(kitColors,7), pants:[0,2,0], accessory:[0,3,0],
 } as const satisfies Record<string,FieldDefinition>
 export type Field = keyof typeof fields
 export type Traits = Record<Field,number>
 const keys = Object.keys(fields) as Field[]
 const fieldIndex = new Map(keys.map((key,i)=>[key,i]))
 
-export type Appearance = Readonly<{ v: 1; d: readonly number[]; id?: string }>
+export type Appearance = Readonly<{ v: 2; d: readonly number[]; id?: string }>
 export function appearance(values: Partial<Traits> = {}, id?: string): Appearance {
-  return {v:1,d:keys.map(key=>{
+  return {v:2,d:keys.map(key=>{
     const [min,max,fallback]=fields[key]
     const value=values[key]
     return typeof value==='number' && Number.isFinite(value) ? Math.min(max,Math.max(min,Math.round(value))) : fallback
@@ -59,11 +60,12 @@ export function updateTrait(profile: Appearance, field: Field, value: number): A
 export function normalizeAppearance(value: unknown): Appearance | undefined {
   if (!value || typeof value!=='object') return
   const p=value as {v?:unknown;d?:unknown;id?:unknown}
-  if(p.v!==1 || !Array.isArray(p.d) || p.d.length!==keys.length) return
+  const versionLength=p.v===1?keys.indexOf('footwear'):p.v===2?keys.length:0
+  if(!versionLength || !Array.isArray(p.d) || p.d.length!==versionLength) return
   const data=p.d
-  if(!keys.every((key,i)=>Number.isInteger(data[i])&&data[i]>=fields[key][0]&&data[i]<=fields[key][1])) return
+  if(!keys.slice(0,versionLength).every((key,i)=>Number.isInteger(data[i])&&data[i]>=fields[key][0]&&data[i]<=fields[key][1])) return
   if(p.id!==undefined&&(typeof p.id!=='string'||!/^ms-[a-z0-9-]{1,24}$/.test(p.id))) return
-  return {v:1,d:[...data],...(typeof p.id==='string' ? {id:p.id} : {})}
+  return {v:2,d:keys.map((key,i)=>data[i]??fields[key][2]),...(typeof p.id==='string' ? {id:p.id} : {})}
 }
 export function trait(profile: Appearance,key: Field) { return profile.d[fieldIndex.get(key)!] }
 export const shirtColor = (profile: Appearance) => kitColors[trait(profile,'shirt')]

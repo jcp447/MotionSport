@@ -88,6 +88,51 @@ it.each(['tennis','volleyball','bowling'] as const)('keeps every physical grip a
     const loc=(a:Athlete)=>a.getObjectByName(name)!.getWorldPosition(new Vector3())
     expect(loc(tiny).distanceTo(loc(tall))).toBeLessThan(1e-8)
   }
+  for(const actor of [tiny,tall]){
+    const forearms=actor.children.filter(n=>n.name==='kit-fore')
+    const upper=actor.children.filter(n=>n.name==='kit-upper')
+    expect(forearms).toHaveLength(2)
+    for(const [i,fore] of forearms.entries()){
+      expect(upper[i].position.distanceTo(fore.position)).toBeCloseTo(.365,6)
+      expect(fore.scale.y).toBeCloseTo(.345,6)
+    }
+    for(const name of names.filter(n=>n!=='tracked-racket')){
+      const grip=actor.getObjectByName(name)!.getWorldPosition(new Vector3())
+      expect(Math.min(...forearms.map(n=>n.localToWorld(new Vector3(0,1,0)).distanceTo(grip)))).toBeLessThan(1e-6)
+    }
+  }
   expect(tall.getObjectByName('character-head')!.position.y-tiny.getObjectByName('character-head')!.position.y).toBeGreaterThan(.1)
   tiny.disposeModel();tall.disposeModel();material.dispose()
+})
+
+it('migrates the v1 prefix and transmits new uniform choices without changing older traits',()=>{
+ const old=appearance({skin:5,height:-2,beard:2,lens:3},'ms-legacy')
+ const data=old.d.slice(0,Object.keys(fields).indexOf('footwear'))
+ const migrated=normalizeAppearance({v:1,d:data,id:old.id})!
+ expect(migrated.d.slice(0,data.length)).toEqual(data)
+ expect(migrated.id).toBe(old.id)
+ const edited=updateTrait(updateTrait(migrated,'accessory',3),'footwear',6)
+ expect(normalizeAppearance(JSON.parse(JSON.stringify(edited)))).toEqual(edited)
+})
+
+it('keeps both baseball grips and the bat fixed across body types',async()=>{
+  const game=await loadGame({...config,sport:'baseball'})
+  const material=new Material()
+  try {
+    const batter=game.frame().entities.find(e=>e.id==='batter')!
+    expect(batter.hands).toHaveLength(2)
+    const poses=[-4,4].map(size=>{
+      const actor=new Athlete('baseball',{...batter,character:appearance({height:size,build:size})},material)
+      actor.update(batter,1/60,.2,false)
+      actor.updateMatrixWorld(true)
+      const wrists=actor.children.filter(n=>n.name==='kit-fore').map(n=>n.localToWorld(new Vector3(0,1,0)))
+      const hands=actor.children.filter(n=>n.name==='baseball-floating-hand').map(n=>n.getWorldPosition(new Vector3()))
+      expect(hands).toHaveLength(2)
+      for(const grip of hands) expect(Math.min(...wrists.map(w=>w.distanceTo(grip)))).toBeLessThan(1e-6)
+      const bat=actor.getObjectByName('tracked-baseball-bat')!.matrixWorld.toArray()
+      actor.disposeModel()
+      return [...bat,...hands.flatMap(h=>h.toArray())]
+    })
+    expect(poses[0]).toEqual(poses[1])
+  } finally { game.dispose?.(); material.dispose() }
 })
