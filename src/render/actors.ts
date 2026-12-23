@@ -1,3 +1,4 @@
+import {elevation} from '../core/linksCourse'
 import { baseballRadius } from '../core/baseballBat'
 import { batScale, baseballBat, baseballBatBarrel, baseballBatHandle } from '../core/baseballBat'
 import { bowlingLane } from "../core/bowling"
@@ -146,8 +147,10 @@ export class Athlete extends THREE.Group {
       if (side > 0) {
         if (sport === 'badminton' || sport === 'pingpong') racket(arm, sport)
         if (sport === 'golf') {
-          arm.segment([.19, -.4, .235], [.51, -1.14, .44], .027, '#869c92', .016)
-          arm.box([.55, -1.15, .48], [.19, .115, .165], dark)
+          arm.segment([.19,-.46,.232],[.19,-1.23,.54],.017,'#9bafb4',.013)
+          arm.segment([.19,-.34,.20],[.19,-.60,.29],.031,dark)
+          arm.box([.19,-1.24,.55],[.09,.075,.19],dark)
+          arm.box([.19,-1.23,.555],[.098,.041,.17],'#c6d6d3')
         }
       }
       const node = arm.mesh(this.matte)
@@ -248,11 +251,28 @@ export class Athlete extends THREE.Group {
     }
     const bend=body&&!e.airborne&&this.sport!=='bowling'?body.crouch*body.weight:0
     this.head.rotation.y=0
+    if(e.clubAngle!==undefined)this.trunk.position.set(0,0,0)
     if(e.gloves){
       this.trunk.position.set(0,-(e.crouch??0),0)
       this.rotation.x=-(e.fall??0)*1.46
     }
     this.animate(bend>(e.crouch??0)?{...e,crouch:bend}:e,dt,time,won,braced)
+    if(e.clubAngle!==undefined){
+      const theta=e.clubAngle+(e.action==="bowl-celebrate"?1.5+.2*Math.sin(time*7):0)
+      this.trunk.rotation.set(.16+(body?.lean??0)*.35,theta*.34+((body?.turn??0)*.32+(body?.hipTurn??0)*.14)*(body?.weight??0),0)
+      const inv=this.trunk.quaternion.clone().invert()
+      const grip=direction.set(Math.sin(theta)*.33,.84+.33*(1-Math.cos(theta)),.27)
+      if(body){
+        const measured=new THREE.Vector3().addVectors(body.left,body.right).multiplyScalar(.5)
+        measured.y+=1.29
+        grip.lerp(measured,.38*body.weight*body.confidence.left*body.confidence.right*Math.min(1,Math.abs(theta)*2))
+      }
+      this.arms.forEach((node,i)=>{
+        node.quaternion.copy(inv).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),theta))
+        node.position.copy(grip).applyQuaternion(inv).sub(new THREE.Vector3(i?.19:-.19,i?-.41:-.46,.231).applyQuaternion(node.quaternion))
+      })
+      return
+    }
     if(e.gloves){
       this.legs.forEach((leg,i)=>{leg.rotation.z=(i?1:-1)*.18;leg.rotation.x=(i?1:-1)*(.18+(e.crouch??0))})
       this.position.y+=(e.fall??0)*.24
@@ -592,7 +612,16 @@ export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) 
     return mesh
   }
   const s = new Shapes()
-  if (e.kind === 'flag') {
+  if(e.kind==='target'&&sport==='golf'){
+    if(e.id.startsWith('tee'))s.box([0,0,0],[.18,.10,.22],'#176957')
+    else s.orb([0,0,0],[.041,.023,.041],cream)
+  }else if (e.kind === 'flag') {
+    if(sport==='golf'){
+      const disk=new THREE.RingGeometry(.001,2.45,64,16).rotateX(-Math.PI/2)
+      const v=disk.attributes.position
+      for(let i=0;i<v.count;i++)v.setY(i,elevation(e.x+v.getX(i),e.z+v.getZ(i))-e.y+.015)
+      s.geometry(disk,'#aadf72')
+    }
     s.cylinder([0, .022, 0], .21, .21, .025, dark, 18)
     s.segment([0, .03, 0], [0, 2.05, 0], .028, cream)
     s.box([.27, 1.84, 0], [.55, .29, .034], red)
@@ -604,7 +633,7 @@ export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) 
     s.cylinder([0, .085, 0], .13, .052, .20, cream, 10)
     s.loop([0, .18, 0], .122, .017, cream, [1, 1, 1], [-Math.PI / 2, 0, 0])
   } else {
-    const radius = ({ bowling: bowlingLane.ballRadius, tennis: tennisBallRadius, golf: .108, baseball: baseballRadius, pingpong: .108, volleyball: .245, badminton: .1, boxing: .1 })[sport]
+    const radius = ({ bowling: bowlingLane.ballRadius, tennis: tennisBallRadius, golf: .09, baseball: baseballRadius, pingpong: .108, volleyball: .245, badminton: .1, boxing: .1 })[sport]
     const color = ({ bowling: '#325e6c', tennis: tennisColors.lime, golf: '#fffce9', baseball: '#fff5db', volleyball: '#ffcb68', pingpong: '#ffb558', badminton: cream, boxing: red })[sport]
     s.orb([0, 0, 0], [radius, radius, radius], e.color ?? color, sport === 'baseball' ? 36 : 16)
     if (sport === 'baseball') {

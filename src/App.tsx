@@ -54,7 +54,7 @@ const Pairing = lazy(() =>
   import("./net/Pairing").then((m) => ({ default: m.HostPairing })),
 );
 const colors = ["#79a57f", "#c95f55", "#7179be", "#d28c36", "#36878a"];
-const playable = ["tennis","bowling","baseball","volleyball","boxing"] as const;
+const playable = ["tennis","bowling","baseball","volleyball","boxing","golf"] as const;
 const available = playable.map(id => getSport(id));
 const catalog = [...available, ...sports.filter(s => !available.includes(s))];
 

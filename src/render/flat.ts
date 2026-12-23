@@ -1,3 +1,4 @@
+import {grove} from '../core/linksCourse'
 import { baseballRadius } from '../core/baseballBat'
 import { baseballBat, baseballBatHandle, baseballBatBarrel } from '../core/baseballBat'
 import { bowlingLane,bowlingPinBands,bowlingPinProfile } from '../core/bowling'
@@ -144,6 +145,12 @@ export class FlatView {
       this.quad(2,-2,5,2,'#e6cb99')
       for (let i=0;i<5;i++) this.quad(-4.5,-13+i*5,4.5,-10.7+i*5,i%2 ? '#80b56c' : '#89bc75')
       this.quad(2,-2,5,2,'#e6cb99')
+      this.polygon(Array.from({length:36},(_,i):V=>[-2.85+1.94*Math.cos(i*Math.PI/18),.295,.4+1.62*Math.sin(i*Math.PI/18)]),'#41b6ce')
+      for(const [x,z] of grove) {
+        this.line([x,0,z],[x,2.1,z],'#895532',5)
+        const tree=this.project(x,2.15,z)
+        this.oval(tree.x,tree.y,tree.scale*.75,tree.scale*1.35,'#38674d')
+      }
     } else if (this.sport === 'baseball') {
       const { z: center, radiusX, radiusZ, innerX, innerZ } = baseballInfieldDirt
       const oval = (centerZ: number, rx: number, rz: number, color: string) => {
@@ -461,6 +468,22 @@ export class FlatView {
           const face={x:p.x,y:p.y-(avatarHeadHeight+height)*scale+bob}
           this.drawHead(face,scale,portrait,Math.cos(e.yaw??0),0,faceMood)
         }
+        if(e.gloves || e.clubAngle!==undefined){
+          const c=Math.cos(e.yaw??0),s=Math.sin(e.yaw??0)
+          const local=(x:number,y:number,z:number):V=>[e.x+c*x+s*z,e.y+y,e.z-s*x+c*z]
+          if(e.gloves) for(const g of e.gloves){
+            const glove=this.project(...local(g.x,g.y,g.z))
+            this.oval(glove.x,glove.y,scale*.14,scale*.14,e.id==='p0'?'#da4140':'#305fd0')
+          }else{
+            const a=e.clubAngle!,x=Math.sin(a),y=Math.cos(a)
+            const grip=local(.33*x,1.17-.33*y,.27),tip=local(1.16*x,1.17-1.16*y,.59)
+            const hand=this.project(...grip),club=this.project(...tip)
+            this.line(grip,tip,'#345053',2)
+            this.oval(hand.x,hand.y,.09*scale,.1*scale,skin)
+            this.oval(club.x,club.y,.095*scale,.045*scale,ink)
+          }
+          break
+        }
         if(this.sport==='bowling' && e.arm) {
           const yaw=tennisCourtYaw(e), c=Math.cos(yaw), s=Math.sin(yaw)
           const p=e.arm.wrist
@@ -555,7 +578,13 @@ export class FlatView {
         this.line([e.x,0,e.z],[e.x,2,e.z],white,2)
         this.polygon([[e.x,1.98,e.z],[e.x+.65,1.81,e.z],[e.x,1.63,e.z]],'#ee7a5e'); break
       }
-      case 'target': this.oval(p.x,p.y,.3*scale,.1*scale,white); break
+      case 'target':
+        if(this.sport==='golf'){
+          const tee=e.id.startsWith('tee')
+          this.oval(p.x,p.y,(tee?.10:.04)*scale,.04*scale,tee?ink:white)
+          break
+        }
+        this.oval(p.x,p.y,.3*scale,.1*scale,white); break
       default: {
         if (this.sport === 'volleyball' && e.kind==='ball') {
           const r=Math.max(2.4,scale*beachCourt.radius)
@@ -591,7 +620,7 @@ export class FlatView {
           }
           break
         }
-        const ball = this.sport==='volleyball'?.22:this.sport==='baseball'?baseballRadius:.14
+        const ball = this.sport==='golf'?.09:this.sport==='volleyball'?.22:this.sport==='baseball'?baseballRadius:.14
         const color = this.sport === 'tennis' ? '#e2ff67' : this.sport === 'pingpong' ? '#ffad64' : white
         this.oval(p.x,p.y,Math.max(3,scale*ball),Math.max(3,scale*ball),color)
       }

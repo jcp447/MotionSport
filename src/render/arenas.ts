@@ -1,4 +1,5 @@
-import { CircleGeometry, Shape, ShapeGeometry } from 'three'
+import {elevation,grove} from '../core/linksCourse'
+import { PlaneGeometry, CircleGeometry, Shape, ShapeGeometry } from 'three'
 import { bowlingLane } from '../core/bowling'
 import { baseballBaseRoute, baseballBoard, baseballFenceHalfWidth, baseballFenceHeight, baseballFenceZ, baseballPlateZ, baseballMoundZ, baseballInfieldDirt } from '../core/baseballField'
 import { bowlingPinGeometry } from './bowlingEquipment'
@@ -389,13 +390,27 @@ function bowling(s: Shapes) {
 }
 
 function golf(s: Shapes) {
-  s.box([0, -.05, -2], [9, .1, 27], '#83b86d')
-  for (let i = 0; i < 9; i++) {
-    if (i % 2 === 0) s.box([0, .001, -14 + i * 3], [8.98, .003, 2.96], '#88bd72')
+  // The actual ground mesh follows the same gradient used by the ball.
+  const mesh=new PlaneGeometry(19,28,95,140).rotateX(-Math.PI/2).translate(0,0,-2)
+  const pos=mesh.attributes.position
+  for(let i=0;i<pos.count;i++)pos.setY(i,elevation(pos.getX(i),pos.getZ(i)))
+  mesh.computeVertexNormals()
+  s.geometry(mesh,'#689750')
+  for(let row=0;row<28;row++){
+    const strip=new PlaneGeometry(9,1,45,5).rotateX(-Math.PI/2).translate(0,0,row-15.5)
+    const v=strip.attributes.position
+    for(let i=0;i<v.count;i++)v.setY(i,.006+elevation(v.getX(i),v.getZ(i)))
+    strip.computeVertexNormals()
+    s.geometry(strip,row%2?'#8dc460':'#85b95b')
   }
-  s.box([3.5, .012, 0], [3, .018, 4], '#e3c88f')
-  s.orb([.1, .004, -8.6], [3.7, .019, 3.5], '#9cc97a', 24)
-  for (const x of [-1, 1]) s.orb([x * .71, .1, 8.1], [.12, .1, .12], '#eee6c7')
+  for(const [x,z] of grove)trees(s,x,z,3.8,false,2)
+  for(const water of [true,false]){
+    const shape=water?new CircleGeometry(1,60).scale(1.94,1.62,1):new PlaneGeometry(3,4,12,16)
+    shape.rotateX(-Math.PI/2).translate(water?-2.85:3.5,0,water?.4:0)
+    const v=shape.attributes.position
+    for(let i=0;i<v.count;i++)v.setY(i,water?.295:elevation(v.getX(i),v.getZ(i))+.018)
+    s.geometry(shape,water?'#41b6ce':'#ebce8a')
+  }
 }
 
 function baseball(s: Shapes, crowd: Shapes) {

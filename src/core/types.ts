@@ -48,6 +48,7 @@ export interface Action {
   loft?: number;
 }
 export interface Entity {
+  clubAngle?:number;
   gloves?: Vec3[];
   fall?: number;
   body?: import("../motion/body").BodyPose;
@@ -85,6 +86,7 @@ export interface GameFrame {
   finished: boolean;
   winner?: number;
   view?: "address" | "putt" | "flight" | "bat" | "field" | "pitcher" | "home-run" | "approach" | "deck";
+  golf?: {armed:boolean;power:number;wind:number;bearing:number;angle:number;club:LocalText;card:number[][]};
   ringside?: {hp:number;stamina:number;falls:number}[];
   event?: { player?:number; cue?:string; call?:string; id: number; kind: "hit" | "score" | "win" | "miss" };
   tennis?: TennisTelemetry;

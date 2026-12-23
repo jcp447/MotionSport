@@ -83,11 +83,13 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
         target:[x*.54,.36,Math.max(bowlingLane.deckEnd+.43,z-4.12)],fov:49+portrait*10-progress*8}
     }
     case 'golf': {
-      const flag = frame.entities.find(e => e.id === 'cup')
+      const flag = frame.entities.find(e => e.kind==='flag')
       const dx = (flag?.x ?? 0) - x, dz = (flag?.z ?? -6) - z
-      const d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d
+      const d = Math.hypot(dx, dz)
+      const bearing = frame.golf?.bearing ?? Math.atan2(dx, dz)
+      const ux = Math.sin(bearing), uz = Math.cos(bearing)
       if (frame.view === 'flight') {
-        return { eye: [x * .69 + 2.9, 4.1 + y * .50, Math.min(17, z + 7.6)], target: [x * .83, Math.min(2.2, y * .55), z - 1.5], fov: 45 + portrait * 10 }
+        return { eye: [x - ux*5.7 - uz*1.6, 3.6 + y * .61, z - uz*5.7 + ux*1.6], target: [x+ux, y*.7, z+uz], fov: 45 + portrait * 10 }
       }
       const close = frame.view === 'putt'
       const behind = close ? 3.5 : 6.0

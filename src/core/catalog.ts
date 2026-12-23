@@ -44,7 +44,7 @@ export const sports: Sport[] = [
       "Lee el viento y emboca en menos golpes.",
       "Read the wind and hole out in fewer strokes.",
     ],
-    actions: ["swing", "club", "drive", "iron", "putt"],
+    actions: ["swing", "club", "address", "aimleft", "aimright", "drive", "iron", "putt"],
   },
   {
     id: "boxing",
@@ -127,7 +127,7 @@ export const names: Record<string, [string, string]> = {
   volley: ["Volea", "Volley"],
   roll: ["Lanzar", "Roll"],
   club: ["Cambiar palo", "Change club"],
-  advance:['Avanzar','Step in'], retreat:['Retroceder','Step back'], body: ['Al cuerpo','Body shot'], lowguard: ['Guardia baja','Low guard'], jab: ["Directo", "Jab"],
+  address:['Preparar / práctica','Arm / practice'], aimleft:['Apuntar ←','Aim ←'], aimright:['Apuntar →','Aim →'], advance:['Avanzar','Step in'], retreat:['Retroceder','Step back'], body: ['Al cuerpo','Body shot'], lowguard: ['Guardia baja','Low guard'], jab: ["Directo", "Jab"],
   hook: ["Gancho", "Hook"],
   uppercut: ["Uppercut", "Uppercut"],
   block: ["Bloqueo", "Block"],

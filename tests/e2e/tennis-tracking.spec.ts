@@ -235,10 +235,19 @@ test('a paired receiver can let a serve pass and return the next one with a meas
     const scoreboard = page.getByTestId('tennis-scoreboard')
     const call = page.getByTestId('tennis-bounce-call')
     await expect(scoreboard).toBeVisible()
+    // Match removes data-call when the marker fades. Observe the actual visible
+    // call from before service, even if a WebKit poll skips the entire flash.
+    await call.evaluate(marker => {
+      const observer = new MutationObserver(() => {
+        if (marker.hasAttribute('hidden') || !marker.hasAttribute('data-call')) return
+        marker.setAttribute('data-observed-bounce', marker.getAttribute('data-call')!)
+        observer.disconnect()
+      })
+      observer.observe(marker, {attributes:true, attributeFilter:['data-call','hidden']})
+    })
     await serve.click()
     await expect(scoreboard).toHaveAttribute('data-hidden','true')
-    // The marker keeps the kind of its last rendered call after it fades.
-    await expect(call).toHaveAttribute('data-call','doubleBounce')
+    await expect(call).toHaveAttribute('data-observed-bounce','doubleBounce',{timeout:30_000})
     await expect(scoreboard).toHaveAttribute('data-hidden','false')
     await expect(miss).toContainText('Movimiento insuficiente')
     await expect(impact).toHaveAttribute('data-kind', 'serve')

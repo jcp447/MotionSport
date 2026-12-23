@@ -526,6 +526,7 @@ export function Match({
               <div key={i}>
                 <span><AvatarPortrait character={s.character} name={s.label}/> {s.label}</span>
                 <b>{s.value}</b>
+                {frame.golf && <span>{frame.golf.card[i].map(n=>n||'–').join(' · ')}</span>}
                 {frame.ringside && <span style={{display:'grid',gap:3,minWidth:74}}>
                   {[frame.ringside[i].hp,frame.ringside[i].stamina].map((v,j)=><span key={j} style={{height:j?4:7,background:'#ffffff40',borderRadius:8}}>
                     <i style={{display:'block',height:'100%',borderRadius:8,width:v+'%',background:j?'#ffc656':v<30?'#ff785f':'#a9fa54'}}/>
@@ -535,6 +536,11 @@ export function Match({
             ))}
           </div>
         )}
+        {frame?.golf&&<div className="links-meter">
+          <strong>{frame.golf.club[lang]} · {frame.view==='flight'?t('Vuelo','Flight'):frame.golf.armed?t('Preparado','Armed'):t('Práctica','Practice')}</strong>
+          <progress value={frame.golf.power} max={1}/>
+          <small>{Math.round(frame.golf.power*100)}% · {frame.golf.wind>0?'→':'←'} {Math.abs(frame.golf.wind)} m/s²</small>
+        </div>}
         {details && (
           <div className="game-diagnostics">
             {fps} FPS ·{" "}
