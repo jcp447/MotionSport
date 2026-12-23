@@ -48,6 +48,8 @@ export interface Action {
   loft?: number;
 }
 export interface Entity {
+  gloves?: Vec3[];
+  fall?: number;
   body?: import("../motion/body").BodyPose;
   id: string;
   kind: "ball" | "player" | "pin" | "shuttle" | "target" | "flag";
@@ -83,7 +85,8 @@ export interface GameFrame {
   finished: boolean;
   winner?: number;
   view?: "address" | "putt" | "flight" | "bat" | "field" | "pitcher" | "home-run" | "approach" | "deck";
-  event?: { id: number; kind: "hit" | "score" | "win" | "miss" };
+  ringside?: {hp:number;stamina:number;falls:number}[];
+  event?: { player?:number; cue?:string; call?:string; id: number; kind: "hit" | "score" | "win" | "miss" };
   tennis?: TennisTelemetry;
   volleyball?: VolleyballFrame;
   bowling?: BowlingFrame;

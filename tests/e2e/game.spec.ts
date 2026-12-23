@@ -61,8 +61,8 @@ test("language and offline cold-load of a sport", async ({ page }) => {
 
 test('catalog availability and immersive fallback',async({page})=>{
   await page.goto('./')
-  await expect(page.locator('.sport-card:enabled h3')).toHaveText(['Baile','Tenis','Bolos','Béisbol','Voleibol'])
-  await expect(page.locator('.sport-card:disabled .coming')).toHaveCount(4)
+  await expect(page.locator('.sport-card:enabled h3')).toHaveText(['Baile','Tenis','Bolos','Béisbol','Voleibol','Boxeo'])
+  await expect(page.locator('.sport-card:disabled .coming')).toHaveCount(3)
   await expect(page.getByRole('button',{name:'Vincular mando'})).toHaveCount(0)
   await expect(page.locator('.device-choice button')).toHaveCount(2)
   await page.getByRole('button',{name:'Tenis',exact:true}).click()

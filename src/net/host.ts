@@ -46,6 +46,12 @@ export class HostRoom {
       seat.wire?.send({t:'volley-contact',seq:++this.contactSequence,pulse})
   }
 
+  sendSportContact(id:string,pulse:number){
+    const seat=this.seats.get(id)
+    if(this.game.status==='playing'&&this.participants.has(id)&&seat?.info.connected&&seat.supportsVolleyFeedback)
+      seat.wire?.send({t:'volley-contact',seq:++this.contactSequence,pulse})
+  }
+
   sendDanceBonus(id:string){
     const seat=this.seats.get(id)
     if(this.game.sport==='dance'&&this.game.status==='playing'&&this.participants.has(id)&&seat?.info.connected&&seat.supportsVolleyFeedback)

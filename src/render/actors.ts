@@ -140,7 +140,7 @@ export class Athlete extends THREE.Group {
         arm.orb([-.09, -.38, .32], [.045,.081,.044],'#bd7039',10)
       }
       if (sport === 'boxing') {
-        arm.orb([side * .19, -.41, .25], [.139, .129, .151], jersey, 11)
+        arm.orb([side * .19, -.41, .25], [.139, .129, .151], entity.id==="p0"?"#da4140":"#305fd0", 11)
         arm.cylinder([side * .165, -.34, .17], .083, .080, .064, lower)
       }
       if (side > 0) {
@@ -226,7 +226,6 @@ export class Athlete extends THREE.Group {
       this.baseballBat.add(model)
       this.add(this.baseballBat)
     }
-    if (sport === 'boxing') this.scale.setScalar(1.11)
     if (sport === 'bowling') {
       const palm = new Shapes()
       palm.orb([0,0,0],[.090,.078,.099],skin,14)
@@ -249,7 +248,28 @@ export class Athlete extends THREE.Group {
     }
     const bend=body&&!e.airborne&&this.sport!=='bowling'?body.crouch*body.weight:0
     this.head.rotation.y=0
+    if(e.gloves){
+      this.trunk.position.set(0,-(e.crouch??0),0)
+      this.rotation.x=-(e.fall??0)*1.46
+    }
     this.animate(bend>(e.crouch??0)?{...e,crouch:bend}:e,dt,time,won,braced)
+    if(e.gloves){
+      this.legs.forEach((leg,i)=>{leg.rotation.z=(i?1:-1)*.18;leg.rotation.x=(i?1:-1)*(.18+(e.crouch??0))})
+      this.position.y+=(e.fall??0)*.24
+      if(body){
+        this.trunk.rotation.y+=body.turn*body.weight*.72
+        this.trunk.rotation.x+=body.lean*body.weight*.41
+      }
+      const inv=this.trunk.quaternion.clone().invert()
+      this.arms.forEach((node,i)=>{
+        const offset=direction.set(i?.19:-.19,-.41,.25)
+        node.rotation.set(won?-2.5:-1.35,0,0)
+        node.position.copy(e.gloves![i]).sub(this.trunk.position).applyQuaternion(inv)
+          .sub(offset.applyQuaternion(node.quaternion))
+        if(won) node.position.y+=.57
+      })
+      return
+    }
     if(!body)return
     const weight=body.weight
     // Keep feet on the locomotion solver. Pivot the torso around the pelvis.
@@ -458,6 +478,7 @@ export class Athlete extends THREE.Group {
       this.arms[0].rotation.z = -2.35
       this.arms[1].rotation.z = 2.35
     } else if (isBox) {
+      if(action==='boxing-defeat')this.trunk.rotation.x=.32
       if (action === 'block') { this.arms[0].rotation.x = -1.78; this.arms[1].rotation.x = -1.78 }
       if (action === 'recoil') this.trunk.rotation.x = -.35 * swing
       if (action === 'dodge') this.trunk.rotation.z = e.x < 0 ? .33 : -.33

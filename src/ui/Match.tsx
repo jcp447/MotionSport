@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Gauge, Maximize, Minimize, Pause, Play, RotateCcw, Trophy } from "lucide-react";
 import { getSport, names, tr } from "../core/catalog";
 import { loadGame } from "../core/loadGame";
+import { arcadeSound } from "../audio/arcadeSound";
 import { playBaseballCue, playBaseballHit, playTone } from "../core/audio";
 import type { Action, BaseballFrame, GameConfig, GameFrame, Lang } from "../core/types";
 import type { HostRoom } from "../net/host";
@@ -334,11 +335,16 @@ export function Match({
         }
         if (state.event && state.event.id !== eventId) {
           eventId = state.event.id;
+          const {player,cue,call}=state.event
+          if(cue){
+            if(player!==undefined&&config.players[player])room.sendSportContact(config.players[player].id,19)
+            arcadeSound(cue,mix.current.announcer ? call : undefined)
+          }
           if (bowlingAudio) {
             if (state.event.kind==="win" && state.winner!==undefined)
               bowlingAudio.announce(state.winner===focus?"win":"lose");
             else if (state.bowling?.call) bowlingAudio.announce(state.bowling.call);
-          } else if (!audio && config.sport !== "baseball") playTone(state.event.kind);
+          } else if (!cue && !audio && config.sport !== "baseball") playTone(state.event.kind);
         }
         if (state.finished && !done) {
           done = true;
@@ -520,6 +526,11 @@ export function Match({
               <div key={i}>
                 <span><AvatarPortrait character={s.character} name={s.label}/> {s.label}</span>
                 <b>{s.value}</b>
+                {frame.ringside && <span style={{display:'grid',gap:3,minWidth:74}}>
+                  {[frame.ringside[i].hp,frame.ringside[i].stamina].map((v,j)=><span key={j} style={{height:j?4:7,background:'#ffffff40',borderRadius:8}}>
+                    <i style={{display:'block',height:'100%',borderRadius:8,width:v+'%',background:j?'#ffc656':v<30?'#ff785f':'#a9fa54'}}/>
+                  </span>)}
+                </span>}
               </div>
             ))}
           </div>

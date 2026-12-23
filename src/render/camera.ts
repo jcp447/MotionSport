@@ -153,7 +153,8 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
       const front = frame.entities.find(e => e.id === 'p0')
       const back = frame.entities.find(e => e.id === 'p1')
       const shift = ((front?.x ?? 0) + (back?.x ?? 0)) * .42
-      return { eye: [3.65 + shift, 2.44 + portrait, 4.75 + portrait], target: [shift, 1.25, -.07], fov: 36 + portrait * 13 }
+      const fall=Math.max(front?.fall??0,back?.fall??0)
+      return {eye:[2.02+shift+fall*.52,1.68+fall,1.78+portrait+fall],target:[shift,1.24-.45*fall,-.25],fov:48+portrait*15}
     }
     default:
       return { eye: [depth * .71, Math.max(4, depth * .96) * Math.max(1, 1.3 / aspect), depth * 1.52 + 3.1], target: [0, .35, -depth * .13], fov: 42 }

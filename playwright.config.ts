@@ -13,7 +13,12 @@ export default defineConfig({
   reporter: [ ['list'], ['html', { open: 'never' }], ['json', { outputFile: 'test-results/results.json' }] ],
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: { ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? {executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE} : {}), args: ['--enable-unsafe-swiftshader'] } } },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+    { name: 'firefox', use: {
+      ...devices['Desktop Firefox'],
+      // Console and phone run on the same host. Linux runners may lack
+      // multicast DNS, so also offer a local ICE route in this test profile.
+      launchOptions: { firefoxUserPrefs: { 'media.peerconnection.ice.loopback': true } },
+    } },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } }
   ],
   webServer: [

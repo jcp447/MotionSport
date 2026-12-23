@@ -33,7 +33,7 @@ export function avatar(id: string, slot: Player, x: number, z: number, action = 
 }
 export class Events {
   current?: GameFrame['event']
-  emit(kind: NonNullable<GameFrame['event']>['kind']) {
-    this.current = { id: (this.current?.id ?? 0) + 1, kind }
+  emit(kind: NonNullable<GameFrame['event']>['kind'], player?:number, cue?:string, call?:string) {
+    this.current = { id: (this.current?.id ?? 0) + 1, kind, player, cue, call }
   }
 }

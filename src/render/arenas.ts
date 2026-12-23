@@ -300,7 +300,7 @@ function court(s: Shapes, sport: 'tennis' | 'badminton' | 'pingpong' | 'volleyba
 function boxing(s: Shapes) {
   const w = arenas.boxing.width
   s.box([0, -.23, 0], [8, .46, 8], ink)
-  s.box([0, -.052, 0], [7.6, .104, 7.6], arenas.boxing.court)
+  s.box([0, -.047, 0], [7.6, .104, 7.6], arenas.boxing.court)
   s.loop([0, .012, 0], .84, .032, '#c8d6b7', [1, 1, 1], [-Math.PI / 2, 0, 0])
   for (const x of [-w, w]) {
     for (const z of [-w, w]) {
