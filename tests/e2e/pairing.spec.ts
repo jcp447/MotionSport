@@ -1,5 +1,5 @@
 import jsQR from "jsqr";
-import { FrameReader } from "../../src/net/signal";
+import { connectionMs, FrameReader } from "../../src/net/signal";
 import { expect, test, type Page } from "@playwright/test";
 
 async function readRenderedCode(page: Page) {
@@ -16,9 +16,15 @@ async function readRenderedCode(page: Page) {
       const ctx = canvas.getContext("2d")!;
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(element,0,0,canvas.width,canvas.height);
-      return {pixels:Array.from(ctx.getImageData(0,0,canvas.width,canvas.height).data),width:canvas.width,height:canvas.height};
+      // Avoid serializing hundreds of thousands of individual numbers over
+      // the browser automation channel while the WebRTC offer is live.
+      const rgba = ctx.getImageData(0,0,canvas.width,canvas.height).data;
+      let binary = "";
+      for (let start=0; start<rgba.length; start+=8192)
+        binary += String.fromCharCode(...rgba.subarray(start,start+8192));
+      return {pixels:btoa(binary),width:canvas.width,height:canvas.height};
     });
-    const text = jsQR(Uint8ClampedArray.from(pixels),width,height,{inversionAttempts:'dontInvert'})?.data;
+    const text = jsQR(new Uint8ClampedArray(Buffer.from(pixels,"base64")),width,height,{inversionAttempts:'dontInvert'})?.data;
     if (!text) throw Error("The displayed QR could not be decoded at its displayed size.");
     if (!i) first = text;
     const complete = reader.add(text);
@@ -35,6 +41,7 @@ test("reads the rendered offer and answer and delivers a phone serve", async ({
   browser,
   baseURL,
 }) => {
+  test.setTimeout(65_000 + connectionMs);
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
   });
@@ -83,7 +90,7 @@ test("reads the rendered offer and answer and delivers a phone serve", async ({
     await page.getByRole("button", { name: "Conectar mando" }).click();
     await expect(
       page.getByText("Mando vinculado", { exact: true }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: connectionMs });
     await page.getByRole("button", { name: "Volver a la consola" }).click();
     await phone.getByRole("button", { name: "Solo táctil" }).click();
     await page.getByRole("button", { name: "Tenis", exact: true }).click();

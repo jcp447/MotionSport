@@ -207,6 +207,7 @@ test('a calibrated phone turns the tennis racket at rest over WebRTC and can ret
 })
 
 test('a paired receiver can let a serve pass and return the next one with a measured swing', async ({ browser, page }, info) => {
+  test.setTimeout(100_000)
   const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } })
   try {
     const phone = await mobile.newPage()
@@ -243,7 +244,10 @@ test('a paired receiver can let a serve pass and return the next one with a meas
     await expect(impact).toHaveAttribute('data-kind', 'serve')
     await expect(page.getByTestId('tennis-points-0')).toHaveText('15')
     await info.attach('stationary-receiver', { body: await miss.innerText(), contentType: 'text/plain' })
-    await expect(status).toContainText('Primer servicio')
+    // The point animation advances in simulation time. A throttled WebKit
+    // renderer can take longer than the default assertion timeout after context loss.
+    await page.bringToFront()
+    await expect(status).toContainText('Primer servicio', { timeout: 30_000 })
 
     // Observe the console's measured flight. A positive assist margin is
     // only available after the legal service bounce. Start a single wrist
