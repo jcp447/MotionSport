@@ -379,7 +379,8 @@
 .d-shade .camera-settings button {
   color: #18362e;
 }
-.d-shade .game-diagnostics {
+.d-shade .game-diagnostics,
+.d-shade .body-camera-diagnostics {
   position: static;
   overflow-wrap: anywhere;
   max-height: 200px;

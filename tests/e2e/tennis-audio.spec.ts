@@ -18,6 +18,7 @@ test('plays English in the Spanish UI and keeps the second bounce visual',async 
     // Let this serve bounce twice so the same point call is tested in every run.
     Math.random = () => .025
     localStorage.setItem('ms-low','true')
+    localStorage.setItem('ms-body-camera','false')
     // Headless Firefox and WebKit can lose the Linux audio device even
     // after a trusted click. Use its native offline renderer for that project.
     if (useOfflineSink) {

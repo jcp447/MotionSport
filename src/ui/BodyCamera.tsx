@@ -91,8 +91,6 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
   let worker:Worker|undefined,stream:MediaStream|undefined,stopped=false,raf=0,videoFrame=0
   let videoTrack:MediaStreamTrack|undefined,mainLandmarker:PoseLandmarker|undefined
   let mainDelegate:'CPU'|'GPU'|undefined,mainFallbackStarted=false,mainGPUAttempted=false
-  const mainCanvas=document.createElement('canvas')
-  const mainContext=mainCanvas.getContext('2d')
   const gpuCanvas=document.createElement('canvas')
   let inferTimer=0,initTimer=0,monitor=0,watchdog=0
   const budget=new CameraBudget()
@@ -323,12 +321,8 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
     const h=Math.round(w*video.videoHeight/video.videoWidth)
     if(mainLandmarker){
       try {
-        if(!mainContext)throw new Error('Main-thread camera canvas has no 2D context')
-        mainCanvas.width=w
-        mainCanvas.height=h
-        mainContext.drawImage(video,0,0,w,h)
         const inferenceStart=performance.now()
-        const result=mainLandmarker.detectForVideo(mainCanvas,at)
+        const result=mainLandmarker.detectForVideo(video,at)
         const inference=performance.now()-inferenceStart
         acceptPose({time:at,inference,people:result.landmarks.map((image,index)=>({
           image:image.map(point=>({x:point.x,y:point.y,z:point.z,visibility:point.visibility??0})),
@@ -627,7 +621,7 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
   </div>
   const poseState=stats?.pose==='no-body'?t('sin cuerpo detectado','no body detected')
     :stats?.pose==='active'?t('activo','active'):stats?.pose
-  const diagnostics=details&&stats&&<div className="game-diagnostics" data-testid="body-camera-diagnostics"
+  const diagnostics=details&&stats&&<div className="body-camera-diagnostics" data-testid="body-camera-diagnostics"
       data-camera-status={stats.video} data-pose-status={stats.pose}>
     <strong>{t('Dispositivo / navegador','Device / browser')} {stats.os} / {stats.browser}
       <br/>{t('Cámara / permisos / flujo','Camera / permission / stream')} {stats.camera} / {stats.permission} / {stats.video} · {stats.resolution}

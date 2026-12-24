@@ -713,6 +713,7 @@ legend,
 }
 .game-scores div,
 .game-diagnostics,
+.body-camera-diagnostics,
 .replay-label {
   background: #152a22e8;
   border: 1px solid #ffffff42;
@@ -728,6 +729,7 @@ legend,
   font: 700 26px/1 var(--display);
 }
 .game-diagnostics,
+.body-camera-diagnostics,
 .replay-label {
   position: absolute;
   bottom: 8px;
