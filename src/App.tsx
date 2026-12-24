@@ -73,17 +73,17 @@ export default function App() {
     readPref("profile", defaultProfile),
   );
   const [camera,enableCamera]=useState(false)
-  const [cameraError,setCameraError]=useState(false)
+  const [cameraError,setCameraError]=useState<string>()
   const setCamera=(on:boolean)=>{
     enableCamera(on)
-    setCameraError(false)
+    setCameraError(undefined)
     setPref('body-camera',on)
   }
   useEffect(()=>{
-    if(!readPref('body-camera',true)||!window.OffscreenCanvas||!window.createImageBitmap)return
-    navigator.mediaDevices?.enumerateDevices?.().then(devices=>{
-      if(devices.some(d=>d.kind==='videoinput')&&readPref('body-camera',true))enableCamera(true)
-    }).catch(()=>setCameraError(true))
+    const mediaDevices=Reflect.get(navigator,'mediaDevices')
+    if(readPref('body-camera',true)&&window.isSecureContext&&
+        typeof Reflect.get(mediaDevices??{},'getUserMedia')==='function')
+      enableCamera(true)
   },[])
   const [low, setLow] = useState(() => readPref("low", false)),
     [audio, setAudio] = useState(() => readPref("audio", true)),
@@ -293,7 +293,11 @@ export default function App() {
           <button className="btn quiet" onClick={applyUpdate}>{t("Actualizar MotionSport", "Update MotionSport")}</button>
         </div>
       )}
-      {cameraError&&!mode&&<div role="status" className="racket-status">{t("Cámara no disponible. Puedes jugar con el móvil.","Camera unavailable. Phone controls remain active.")}</div>}
+      {cameraError&&!mode&&<div role="status" className="racket-status">
+        {t("La cámara no está conectada. ","Camera tracking stopped. ")}{cameraError}
+        {t(" Puedes seguir con el mando."," You can keep playing with a controller.")}
+        <button className="btn quiet" onClick={()=>setCamera(true)}>{t("Reintentar cámara","Retry camera")}</button>
+      </div>}
       {!mode && (
         <header className="site-header">
           <div className="nav-shell">
@@ -354,7 +358,7 @@ export default function App() {
         <Match
           key={config.sport}
           {...{ config, lang, room, low, finish, cameraEnabled:camera, setCamera }}
-          cameraFailed={()=>{enableCamera(false);setCameraError(true)}}
+          cameraFailed={message=>{enableCamera(false);setCameraError(message||'Camera access failed')}}
           tennisMix={tennisMix}
           setTennisMix={setTennisMix}
           exit={home}

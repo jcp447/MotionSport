@@ -1,6 +1,6 @@
 // Classic worker for the MediaPipe Emscripten loader (importScripts).
 importScripts('./vision.js')
-let model, files, players, delegate, slowGPU=0
+let model, files, players, delegate, slowGPU=0, retriedInference=false
 async function load(device){
   delegate=device
   model=await vision.PoseLandmarker.createFromOptions(files,{
@@ -10,14 +10,33 @@ async function load(device){
     minPoseDetectionConfidence:.55, minTrackingConfidence:.55
   })
 }
+async function loadWithFallback(requestGPU){
+  const first=requestGPU?'GPU':'CPU'
+  try { await load(first) }
+  catch(firstError){
+    model?.close()
+    model=undefined
+    const fallback=first==='GPU'?'CPU':'GPU'
+    if(fallback==='GPU'&&typeof OffscreenCanvas!=='function')throw firstError
+    try { await load(fallback) }
+    catch(fallbackError){
+      throw Error(`${first} initialization failed (${String(firstError)}); ${fallback} fallback failed (${String(fallbackError)})`)
+    }
+  }
+}
 onmessage = async ({data}) => {
   try {
+    if(data.switchBackend){
+      model?.close()
+      model=undefined
+      await loadWithFallback(data.switchBackend==='GPU')
+      postMessage({ready:true,delegate})
+      return
+    }
     if(data.players){
       players=data.players
       files=await vision.FilesetResolver.forVisionTasks(new URL('.',location.href).href.slice(0,-1))
-      if(data.gpu){
-        try { await load('GPU') } catch { await load('CPU') }
-      } else await load('CPU')
+      await loadWithFallback(data.gpu)
       postMessage({ready:true,delegate})
       return
     }
@@ -31,14 +50,20 @@ onmessage = async ({data}) => {
     postMessage({time:data.time,inference,
       people:landmarks.map((image,i)=>({image,world:worldLandmarks[i]}))})
   } catch (error) {
-    if(delegate==='GPU'&&data.image){
+    if(data.image&&!retriedInference&&((delegate==='GPU')||(delegate==='CPU'&&typeof OffscreenCanvas==='function'))){
+      retriedInference=true
+      const failedDelegate=delegate
+      const alternate=failedDelegate==='GPU'?'CPU':'GPU'
       try {
         model.close()
-        await load('CPU')
+        await load(alternate)
         postMessage({ready:true,delegate})
         return
-      }catch{}
+      }catch(fallbackError){
+        postMessage({error:`${failedDelegate} inference failed (${String(error)}); ${alternate} fallback failed (${String(fallbackError)})`,phase:'inference'})
+        return
+      }
     }
-    postMessage({error:String(error)})
+    postMessage({error:String(error),phase:data.image?'inference':'model'})
   } finally { data.image?.close() }
 }

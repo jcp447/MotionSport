@@ -27,7 +27,7 @@ import type { TennisMix } from "../audio/tennisMix";
 import { TennisAudioControls } from "./TennisAudioControls";
 
 interface Props {
-  cameraFailed:()=>void;
+  cameraFailed:(message?:string)=>void;
   cameraEnabled:boolean;
   setCamera:(enabled:boolean)=>void;
   config: GameConfig;
