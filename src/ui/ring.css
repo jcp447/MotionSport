@@ -1,0 +1,28 @@
+.ring-hud {
+  position:absolute; inset:0; pointer-events:none; color:white; display:flex;
+  justify-content:space-between;align-items:flex-start;padding:1.55%;
+  container-type:inline-size;font-variant-numeric:tabular-nums;
+}
+.ring-hud section {
+  --team:#ff5160; width:27%; max-width:295px; padding:.46em .83em;
+  font-size:clamp(10px,1.5cqw,20px);background:#07162bd9;border-radius:.58em;
+  border-inline-start:.35em solid var(--team);box-shadow:0 3px 12px #08163138;
+}
+.ring-hud section+section {--team:#4da6ff;direction:rtl}
+.ring-hud header {display:flex;align-items:center;justify-content:space-between;gap:.45em}
+.ring-hud strong {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ring-hud b,.ring-hud small {font-size:.68em;white-space:nowrap;direction:ltr}
+.ring-hud small {display:block;margin-top:.32em;color:#d0dde9}
+.ring-health,.ring-energy {background:#ffffff30;height:.51em;margin-top:.25em;border-radius:4px;overflow:hidden}
+.ring-health i,.ring-energy i {display:block;height:100%;background:var(--team);transition:width .1s}
+.ring-energy {height:.2em}
+.ring-energy i {background:#f8da71}
+.ring-clock,.ring-notice {position:absolute;left:50%;transform:translateX(-50%);background:#06122ded;text-align:center}
+.ring-clock {bottom:3%;font-size:clamp(12px,2.1cqw,25px);padding:.25em 1.1em;border-radius:.5em}
+.ring-clock small {font-weight:800;letter-spacing:.1em;color:#d5fa66;margin:0;font-size:.55em}
+.ring-notice {bottom:20%;font-size:clamp(11px,1.9cqw,24px);font-weight:800;padding:.26em .85em;border-radius:.4em;animation:ring-enter .13s ease-out}
+@keyframes ring-enter {from{opacity:0;transform:translate(-50%,.4em)}}
+@container(max-width:550px){
+  .ring-hud section {width:32%;padding:.28em .38em}
+  .ring-hud section small {display:none}
+}

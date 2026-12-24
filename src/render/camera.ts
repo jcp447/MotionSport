@@ -156,11 +156,22 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
       return {eye:[1.08+pan,2.66+portrait*.64,4.78+portrait*1.5],target:[pan,.99,z*.095],fov:41+portrait*15}
     }
     case 'boxing': {
-      const front = frame.entities.find(e => e.id === 'p0')
-      const back = frame.entities.find(e => e.id === 'p1')
-      const shift = ((front?.x ?? 0) + (back?.x ?? 0)) * .42
-      const fall=Math.max(front?.fall??0,back?.fall??0)
-      return {eye:[2.02+shift+fall*.52,1.68+fall,1.78+portrait+fall],target:[shift,1.24-.45*fall,-.25],fov:48+portrait*15}
+      const [front, back] = frame.entities
+      const center = ((front?.x ?? 0) + (back?.x ?? 0)) * .48
+      const fallen = (front?.fall??0) > (back?.fall??0) ? front : back
+      const fall=fallen?.fall??0
+      const winner=frame.entities.find(e=>e.boxing?.champion)
+      if(winner){
+        const dir=winner.z>0?1:-1
+        return {eye:[winner.x+2.32+portrait,1.12,winner.z-dir*1.46],target:[winner.x,1.13,winner.z],fov:56+portrait*14}
+      }
+      const solo=front?.boxing?.ghost
+      // Give both local players an equally readable side view.
+      const offset=solo?.86:2.13
+      const side=fallen?.z>0?1:-1
+      return {eye:[center+offset+(2.6-offset)*fall,1.52+fall*2.35,
+        (solo?2.54:1.13)*(1-fall)+side*.32*fall+portrait*.36],
+        target:[center,1.26-.84*fall,-.18+side*.84*fall],fov:(solo?54:58)+portrait*23+fall*7}
     }
     default:
       return { eye: [depth * .71, Math.max(4, depth * .96) * Math.max(1, 1.3 / aspect), depth * 1.52 + 3.1], target: [0, .35, -depth * .13], fov: 42 }

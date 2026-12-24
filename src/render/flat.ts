@@ -61,7 +61,7 @@ export class FlatView {
     this.ctx = ctx
     this.depth = arenas[sport].depth
     this.fieldWidth = arenas[sport].width
-    if (isPoseSport(sport) || sport==='bowling' || sport==='baseball') this.tennisCamera = new PerspectiveCamera(47,1,.1,180)
+    if (isPoseSport(sport) || sport==='bowling' || sport==='baseball' || sport==='boxing') this.tennisCamera = new PerspectiveCamera(47,1,.1,180)
   }
   private cameraDepth(x: number, y: number, z: number) {
     const camera = this.tennisCamera
@@ -117,12 +117,31 @@ export class FlatView {
       }
     }
     if (this.sport === 'boxing') {
-      this.quad(-w-.35,-d-.35,w+.35,d+.35,ink)
-      this.quad(-w,-d,w,d,color)
-      for (const x of [-w,w]) for (const z of [-d,d]) this.line([x,0,z],[x,1.4,z],ink,5)
-      for (const h of [.4,.8,1.2]) for (const sign of [-1,1]) {
-        this.line([-w,h,sign*d],[w,h,sign*d],white)
-        this.line([sign*w,h,-d],[sign*w,h,d],white)
+      // In the shoulder view the camera is inside the ropes. Clip before projection.
+      const clip = (points: V[], closed: boolean) => {
+        const visible: V[] = []
+        let a = closed ? points[points.length-1] : points[0]
+        for (const b of points) {
+          const start = this.cameraDepth(...a)-.15, end = this.cameraDepth(...b)-.15
+          if ((start >= 0) !== (end >= 0)) {
+            const t = start/(start-end)
+            visible.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1]),a[2]+t*(b[2]-a[2])])
+          }
+          if (end >= 0) visible.push(b)
+          a = b
+        }
+        return visible
+      }
+      const corners = (h:number):V[] => [[-w,h,-d],[w,h,-d],[w,h,d],[-w,h,d]]
+      this.polygon(clip(corners(0),true),color)
+      const edge = (a:V,b:V,tint:string,width:number) => {
+        const [p,q] = clip([a,b],false)
+        if(p&&q)this.line(p,q,tint,width)
+      }
+      for(const [x,,z] of corners(0)) edge([x,0,z],[x,1.43,z],x*z>0?'#ea4453':'#3368c7',10)
+      for(const [i,tint] of ['#366ddb',white,white,'#e73549'].entries()){
+        const pts = corners(.38+i*.29)
+        pts.forEach((p,j)=>edge(p,pts[(j+1)%4],tint,3))
       }
     } else if (this.sport === 'bowling') {
       const {deckEnd,pitEnd,foulLine,apronEnd,spacing,gutterWidth,gutterDepth,pitDepth}=bowlingLane
@@ -422,6 +441,34 @@ export class FlatView {
         const width=1+profile.build*.043, height=profile.height*.019
         const faceMood=e.expression??(e.action==='bowl-celebrate'?'celebrate':'ready')
         const arm = this.sport === 'tennis' || this.sport === 'pingpong' ? e.arm : undefined
+        if(e.boxing&&e.gloves&&this.tennisCamera){
+          const rig=e.boxing,fall=e.fall??0
+          const rotation=new Quaternion().setFromAxisAngle(new Vector3(0,1,0),e.yaw??0)
+            .multiply(new Quaternion().setFromAxisAngle(new Vector3(1,0,0),-1.54*fall))
+          const local=(v:Vec3):V=>{
+            const point=new Vector3().copy(v).applyQuaternion(rotation)
+            return [point.x+e.x,point.y+.235*fall,point.z+e.z]
+          }
+          const torso=(y:number)=>local(new Vector3(0,y,0).applyQuaternion(rig.rotation).add(rig.pivot))
+          const ctx=this.ctx
+          ctx.save()
+          if(rig.ghost&&!rig.champion)ctx.globalAlpha=.43+.57*fall
+          const {legs}=solveTennisLegs(e,this.footsteps.get(e.id)!)
+          for(const {hip,knee,ankle} of legs){
+            this.line(local(hip),local(knee),lower,scale*.16)
+            this.line(local(knee),local(ankle),lower,scale*.13)
+          }
+          this.line(torso(.81),torso(1.31),color,.42*scale)
+          const face=this.project(...torso(avatarHeadHeight+height))
+          this.drawHead(face,face.scale,portrait,e.id==='p0'?-1:1,0,faceMood)
+          ctx.restore()
+          e.gloves.forEach((g,i)=>{
+            const x=i?1:-1
+            const pt=this.project(...local(rig.champion?{x:x*.41,y:2,z:.14}:fall?{x:x*.64,y:1,z:.13}:g))
+            this.oval(pt.x,pt.y,.15*pt.scale,.15*pt.scale,e.id==='p0'?'#eb3746':'#3463ec')
+          })
+          break
+        }
         if (this.tennisCamera) {
           const gait = this.footsteps.get(e.id)!
           const yaw = e.volleyballDive?.yaw??gait.yaw, cos = Math.cos(yaw), sin = Math.sin(yaw)
@@ -652,7 +699,7 @@ export class FlatView {
         if (entity.kind !== 'player') continue
         let gait = this.footsteps.get(entity.id)
         if (!gait) { gait = new TennisLocomotion(); this.footsteps.set(entity.id,gait) }
-        gait.update(entity,dt,this.sport === 'tennis' ? tennisStrokeStance(frame,entity) : !!entity.airborne || (entity.crouch??0)>.09)
+        gait.update(entity,dt,this.sport === 'tennis' ? tennisStrokeStance(frame,entity) : !!entity.boxing || !!entity.airborne || (entity.crouch??0)>.09)
       }
     }
     const primary = panes?.[0] ?? {x:0,y:0,width:w,height:h}
@@ -702,7 +749,7 @@ export class FlatView {
     if (this.tennisCamera && isPoseSport(this.sport)) this.drawTennisTerraces()
     this.court()
     const side = Math.sign(this.tennisCamera?.position.z ?? 1)
-    const ordered = [...frame.entities].sort((a,b) => this.sport === 'baseball'
+    const ordered = [...frame.entities].sort((a,b) => this.sport === 'baseball' || this.sport === 'boxing'
       ? this.cameraDepth(b.x,b.y,b.z)-this.cameraDepth(a.x,a.y,a.z) : side*(a.z-b.z))
     if (frame.bowling) {
       if(frame.bowling.guide) bowlingDashes(frame.bowling.guide,(a,b)=>this.line(vec(a),vec(b),'#36784c',3))
@@ -716,6 +763,11 @@ export class FlatView {
       if(frame.bowling.setter>0) this.line([-bowlingLane.halfWidth,.785-frame.bowling.setter*.71,bowlingLane.headPin+.34],[bowlingLane.halfWidth,.785-frame.bowling.setter*.71,bowlingLane.headPin+.34],'#aabebb',5)
       const trail=frame.bowling.debug?.trail??[]
       for(let i=1;i<trail.length;i++) this.line(vec(trail[i-1]),vec(trail[i]),'#ffb85f',1.5)
+    } else if(frame.fight) {
+      for(const fighter of ordered){
+        this.shadow({x:fighter.x,y:.52,z:fighter.z},.52,.46,.37)
+        this.drawEntity(fighter,time)
+      }
     } else if (this.sport === 'baseball') {
       const tail = frame.baseball?.trail ?? []
       for (let i=1;i<tail.length;i++)

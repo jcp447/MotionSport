@@ -11,6 +11,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Gauge, Maximize, Minimize, Pause, Play, RotateCcw, Trophy } from "lucide-react";
 import { getSport, names, tr } from "../core/catalog";
 import { loadGame } from "../core/loadGame";
+import { RingScore } from './RingScore'
+import type { TennisEvent } from '../core/tennisEvents'
+import { playRingSound } from '../audio/ringAudio'
 import { arcadeSound } from "../audio/arcadeSound";
 import { playBaseballCue, playBaseballHit, playTone } from "../core/audio";
 import type { Action, BaseballFrame, GameConfig, GameFrame, Lang } from "../core/types";
@@ -74,7 +77,8 @@ export function Match({
     [paused, setPaused] = useState(cameraEnabled),
     [fps, setFps] = useState(0),
     [details, setDetails] = useState(false);
-  const camera = useBodyCamera(config,lang,!!frame?.finished,paused,details,cameraEnabled,setCamera,()=>setPaused(false),cameraFailed)
+  const handsFree = config.sport === "boxing" && config.players.every(p => p.id === "local" || p.id === "camera-2");
+  const camera = useBodyCamera(config,lang,!!frame?.finished,paused,details,cameraEnabled,setCamera,()=>setPaused(false),cameraFailed,handsFree)
   const [power, setPower] = useState(0.67),
     [aim, setAim] = useState(0),
     [spin, setSpin] = useState(0),
@@ -144,7 +148,7 @@ export function Match({
       cleanup = () => engine.dispose?.();
       const [{Renderer}, tennisSound, bowlingSound, baseballVoice, baseballSound] = await Promise.all([
         import("../render/Renderer"),
-        advanced ? import("../audio/tennisAudio") : undefined,
+        advanced || config.sport === "boxing" ? import("../audio/tennisAudio") : undefined,
         bowling ? import("../audio/bowlingAudio") : undefined,
         config.sport === "baseball" ? import("../audio/baseballAnnouncer") : undefined,
         config.sport === "baseball" ? import("../audio/baseballEffects") : undefined,
@@ -179,6 +183,7 @@ export function Match({
       let shownInPlay: boolean | undefined;
 
       const history: GameFrame[] = [];
+      const ringVoice: TennisEvent[] = [];
       const act = (i: number, a: Action) => {
         if (i >= 0 && !pause.current && !done &&
             (sport.actions.includes(a.kind) || (bowling && bowlingActions.some(kind=>kind===a.kind)) || (config.sport === "tennis" && a.kind === "toss")))
@@ -219,7 +224,7 @@ export function Match({
         if (!pause.current && !done) {
           // A slow draw should not put the ball on a different clock from the
           // racket. Tennis catches up in fixed substeps after a missed frame.
-          const gameDt = advanced || bowling || config.sport === "baseball" ? Math.min(wallDt, 0.125) : dt;
+          const gameDt = advanced || bowling || config.sport === "baseball" || config.sport === "boxing" ? Math.min(wallDt, 0.125) : dt;
           engine.step(presentation?.step(gameDt) ?? gameDt, now);
           for (const contact of engine.drainVolleyballContacts?.() ?? []) {
             const player = config.players[contact.player];
@@ -228,6 +233,18 @@ export function Match({
           for (const contact of engine.drainBaseballContacts?.() ?? []) {
             const player = config.players[contact.player];
             if (player) room.sendBaseballContact(player.id, contact.pulse);
+          }
+          for (const effect of engine.drainRingSounds?.() ?? []) {
+            const player = effect.player === undefined ? undefined : config.players[effect.player];
+            if (player) {
+              const pulse = effect.cue === 'guard' ? 10 : effect.strength > .77 ? 24 : effect.strength > .45 ? 19 : 14;
+              room.sendSportContact(player.id, pulse);
+            }
+            if (effect.cue === 'count' && effect.call)
+              ringVoice.push({kind:'call', clips:['number-' + effect.call]})
+            if (effect.cue === 'win' && effect.call)
+              ringVoice.push({kind:'result', clip:effect.call === 'YOU WIN' ? 'win' : 'lose'})
+            playRingSound(effect,mix.current)
           }
           elapsed += gameDt;
         }
@@ -275,7 +292,8 @@ export function Match({
             slip:state.bowling.rollingSlip,ball:state.entities.find(e=>e.kind==='ball'),listener:renderer.bowlingListener()},
             mix.current,pause.current||replaying.current);
         }
-        if (audio) audio.update(engine.drainCourtEvents?.() ?? engine.drainTennisEvents?.() ?? [],mix.current,pause.current || replaying.current);
+        if (audio) audio.update(state.fight ? ringVoice : (engine.drainCourtEvents?.() ?? engine.drainTennisEvents?.() ?? []),mix.current,pause.current || replaying.current);
+        ringVoice.length = 0;
         if (!done && elapsed >= logAt) {
           history.push(structuredClone(state));
           if (history.length > 90) history.shift();
@@ -333,7 +351,7 @@ export function Match({
           setFrame(state);
           shown = now;
         }
-        if (state.event && state.event.id !== eventId) {
+        if (!state.fight && state.event && state.event.id !== eventId) {
           eventId = state.event.id;
           const {player,cue,call}=state.event
           if(cue){
@@ -520,18 +538,14 @@ export function Match({
           ))}
         </div>}
         {advanced && !splitCourt && bounceMarker(0)}
-        {frame && !frame.tennis?.presentation && !frame.volleyball && !frame.bowling && !frame.baseball && (
+        {frame?.fight && !replay && <RingScore frame={frame} lang={lang}/>}
+        {frame && !frame.fight && !frame.tennis?.presentation && !frame.volleyball && !frame.bowling && !frame.baseball && (
           <div className="game-scores">
             {frame.scores.map((s, i) => (
               <div key={i}>
                 <span><AvatarPortrait character={s.character} name={s.label}/> {s.label}</span>
                 <b>{s.value}</b>
                 {frame.golf && <span>{frame.golf.card[i].map(n=>n||'–').join(' · ')}</span>}
-                {frame.ringside && <span style={{display:'grid',gap:3,minWidth:74}}>
-                  {[frame.ringside[i].hp,frame.ringside[i].stamina].map((v,j)=><span key={j} style={{height:j?4:7,background:'#ffffff40',borderRadius:8}}>
-                    <i style={{display:'block',height:'100%',borderRadius:8,width:v+'%',background:j?'#ffc656':v<30?'#ff785f':'#a9fa54'}}/>
-                  </span>)}
-                </span>}
               </div>
             ))}
           </div>
@@ -628,7 +642,7 @@ export function Match({
                 [t("Dirección", "Aim"), aim, setAim, -1],
                 [t("Efecto", "Spin"), spin, setSpin, -1],
               ] as const
-            ).filter((_,i)=>!i || frame.baseball?.phase!=="ready").map(([label, value, set, min]) => (
+            ).filter((_,i)=>frame.fight?i!==2:!i || frame.baseball?.phase!=="ready").map(([label, value, set, min]) => (
               <label key={label}>
                 {label}
                 <input

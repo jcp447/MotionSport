@@ -1,3 +1,4 @@
+import {solveArmReach} from '../motion/arm'
 import {table} from '../core/table'
 import {elevation} from '../core/linksCourse'
 import { baseballRadius } from '../core/baseballBat'
@@ -124,7 +125,7 @@ export class Athlete extends THREE.Group {
 
   constructor(private sport: SportId, entity: Entity, material: THREE.Material, preview = false) {
     super()
-    const articulated = sport === 'tennis' || sport === 'volleyball' || sport === 'bowling' || sport === 'baseball'
+    const articulated = sport === 'boxing' || sport === 'tennis' || sport === 'volleyball' || sport === 'bowling' || sport === 'baseball'
     if (articulated) this.footwork = new TennisLocomotion()
     this.seed = identity(entity.id)
     this.appearance = entity.character
@@ -140,7 +141,7 @@ export class Athlete extends THREE.Group {
     const build = 1+p.build*.032
     for (const side of [-1, 1]) {
       const arm = new Shapes()
-      arm.orb([side * .19, -.41, .231], [.075, .080, .083], skin, 14)
+      if(sport!=='boxing')arm.orb([side * .19, -.41, .231], [.075, .080, .083], skin, 14)
       if (sport === 'baseball' && side < 0 && entity.id !== 'batter') {
         arm.orb([-.20, -.39, .258], [.135,.125,.077],'#804126',14)
         arm.orb([-.20, -.39, .307], [.096,.087,.039],'#512e25',12)
@@ -149,8 +150,14 @@ export class Athlete extends THREE.Group {
         arm.orb([-.09, -.38, .32], [.045,.081,.044],'#bd7039',10)
       }
       if (sport === 'boxing') {
-        arm.orb([side * .19, -.41, .25], [.139, .129, .151], entity.id==="p0"?"#da4140":"#305fd0", 11)
-        arm.cylinder([side * .165, -.34, .17], .083, .080, .064, lower)
+        const red=entity.id==='p0', leather=red?'#ef3045':'#2877f5',seam=red?'#951e3a':'#173e99'
+        arm.orb([0,.006,.015],[.142,.142,.144],leather,20)
+        arm.orb([0,-.045,-.045],[.132,.093,.092],seam,14)
+        arm.orb([-side*.11,-.052,.007],[.055,.065,.096],leather,14)
+        arm.segment([0,0,-.052],[0,0,-.197],.114,seam,.093,16)
+        arm.segment([0,0,-.106],[0,0,-.178],.113,cream,.103,16)
+        arm.segment([0,0,-.122],[0,0,-.138],.114,leather,.11,16)
+        arm.orb([0,0,-.188],[.076,.077,.037],skin,12)
       }
       if (side > 0) {
         if (sport === 'badminton') racket(arm, sport)
@@ -161,10 +168,11 @@ export class Athlete extends THREE.Group {
           arm.box([.19,-1.23,.555],[.098,.041,.17],'#c6d6d3')
         }
       }
-      const node = arm.mesh(this.matte)
+      const node = arm.mesh(sport==="boxing"?material:this.matte)
       node.name = side<0?'left-fallback-hand':'right-fallback-hand'
       node.position.set(side * .272, 1.29, .005)
-      this.trunk.add(node)
+      if(sport==="boxing")this.add(node)
+      else this.trunk.add(node)
       this.arms.push(node)
       if(sport==='pingpong'&&side>0){
         this.tracked=new TrackedRacket(skin,material,this.matte,true)
@@ -261,15 +269,13 @@ export class Athlete extends THREE.Group {
       this.arms[0].position.set(-.272,1.29,.005)
       this.arms[1].position.set(.272,1.29,.005)
     }
-    const bend=body&&!e.airborne&&this.sport!=='bowling'?body.crouch*body.weight:0
+    const buckle=e.boxing && !e.boxing.champion ? Math.sin(Math.PI*(e.fall??0))*.265 : 0
+    const bend=buckle||(body&&!e.airborne&&this.sport!=='bowling'?body.crouch*body.weight:0)
     this.head.rotation.y=0
     if(this.sport==='pingpong')this.trunk.position.set(0,0,0)
     if(e.clubAngle!==undefined)this.trunk.position.set(0,0,0)
-    if(e.gloves){
-      this.trunk.position.set(0,-(e.crouch??0),0)
-      this.rotation.x=-(e.fall??0)*1.46
-    }
-    this.animate(bend>(e.crouch??0)?{...e,crouch:bend}:e,dt,time,won,braced)
+
+    this.animate(bend>(e.crouch??0)?{...e,crouch:bend}:e,dt,time,e.boxing?.champion??won,e.boxing?true:braced)
     if(this.sport==='pingpong'&&e.arm&&this.tracked){
       this.tracked.pose(e.arm)
       this.arms[0].visible=e.arm.hand!=='right'
@@ -293,20 +299,39 @@ export class Athlete extends THREE.Group {
       })
       return
     }
-    if(e.gloves){
-      this.legs.forEach((leg,i)=>{leg.rotation.z=(i?1:-1)*.18;leg.rotation.x=(i?1:-1)*(.18+(e.crouch??0))})
-      this.position.y+=(e.fall??0)*.24
-      if(body){
-        this.trunk.rotation.y+=body.turn*body.weight*.72
-        this.trunk.rotation.x+=body.lean*body.weight*.41
+    if(e.gloves && e.boxing){
+      const rig=e.boxing,fall=e.fall??0,loss=e.action==='boxing-defeat'
+      const celebrate=rig.champion?THREE.MathUtils.smoothstep(this.actionTime,0,.54):0
+      this.bowlingOpacity(rig.ghost && !loss && !rig.champion ? .83*(1-fall) : 0)
+      // Fall in fighter space, so both corners land on their backs.
+      this.rotation.set(-1.54*fall,e.yaw??0,Math.sin(fall*Math.PI)*.17,'YXZ')
+      this.position.y=.235*fall+.042*celebrate*Math.abs(Math.sin(time*6))
+      this.trunk.position.copy(rig.pivot)
+      this.trunk.quaternion.copy(rig.rotation)
+      if(buckle>0){
+        this.trunk.position.y-=buckle
+        this.trunk.rotation.x+=buckle*1.36
+        this.trunk.position.z-=buckle
       }
-      const inv=this.trunk.quaternion.clone().invert()
+      this.head.rotation.x+=rig.nod+(loss?.22:0)
+      this.head.rotation.y=rig.twist+(body?body.head*body.weight*.46:0)
+      this.head.rotation.z+=rig.twist*.5
       this.arms.forEach((node,i)=>{
-        const offset=direction.set(i?.19:-.19,-.41,.25)
-        node.rotation.set(won?-2.5:-1.35,0,0)
-        node.position.copy(e.gloves![i]).sub(this.trunk.position).applyQuaternion(inv)
-          .sub(offset.applyQuaternion(node.quaternion))
-        if(won) node.position.y+=.57
+        const arm=rig.arms[i], side=i?1:-1
+        node.position.copy(e.gloves![i])
+        const elbow=new THREE.Vector3().copy(arm.elbow)
+        if(fall||celebrate||loss){
+          const desired=celebrate?new THREE.Vector3(side*.43,2.025+.055*Math.sin(time*7+i),.13):
+            new THREE.Vector3(side*(.3+.38*fall),.84+.24*fall,.14)
+          const shoulder=new THREE.Vector3().copy(arm.shoulder)
+          const reach=desired.sub(shoulder)
+          const solved=solveArmReach(shoulder,reach.clone(),side,[.37,.352])
+          node.position.lerp(solved.wrist.addScaledVector(reach.normalize(),.104),celebrate||fall||.8)
+          elbow.lerp(solved.elbow,celebrate||fall||.8)
+        }
+        const axis=direction.subVectors(node.position,elbow).normalize()
+        node.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),axis)
+        node.quaternion.multiply(new THREE.Quaternion().slerp(new THREE.Quaternion().copy(arm.rotation),.48))
       })
       return
     }
@@ -517,16 +542,6 @@ export class Athlete extends THREE.Group {
     if (won) {
       this.arms[0].rotation.z = -2.35
       this.arms[1].rotation.z = 2.35
-    } else if (isBox) {
-      if(action==='boxing-defeat')this.trunk.rotation.x=.32
-      if (action === 'block') { this.arms[0].rotation.x = -1.78; this.arms[1].rotation.x = -1.78 }
-      if (action === 'recoil') this.trunk.rotation.x = -.35 * swing
-      if (action === 'dodge') this.trunk.rotation.z = e.x < 0 ? .33 : -.33
-      if (action === 'jab' || action === 'hook' || action === 'uppercut') {
-        const hand = action === 'jab' ? this.arms[0] : this.arms[1]
-        hand.rotation.x -= swing * (action === 'uppercut' ? 1.65 : .98)
-        if (action === 'hook') hand.rotation.z += .82 * swing
-      }
     } else if (action === 'grip' || action === 'roll') {
       const follow = Math.sin(Math.min(1, this.actionTime / .62) * Math.PI)
       this.arms[1].rotation.x = action === 'grip' ? -1.0 : -1.7 * follow

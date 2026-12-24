@@ -15,6 +15,7 @@ import type { PeerInfo } from "../net/host";
 import { Modal } from "./Modal";
 export function Setup({
   sport,
+  camera,
   lang,
   peers,
   profile,
@@ -22,6 +23,7 @@ export function Setup({
   start,
 }: {
   sport: Sport;
+  camera?: boolean;
   lang: Lang;
   peers: PeerInfo[];
   profile: Player;
@@ -37,11 +39,14 @@ export function Setup({
     [baseballInnings, setBaseballInnings] = useState<1|3|5|9>(3),
     [volleyballPoints, setVolleyballPoints] = useState<5|10|15|21>(15),
     [volleyballTogether, setVolleyballTogether] = useState(false),
+    [secondBoxer, setSecondBoxer] = useState(false),
     [local, sl] = useState(peers.every((p) => !p.connected));
   const t = (es: string, en: string) => (lang === "es" ? es : en);
   const remotes = peers.filter((p) => p.connected);
-  const players = [
+  const cameraDuel = sport.id==="boxing" && mode!=="tournament" && local && !remotes.length && camera
+  const players:Player[] = [
     ...(local ? [profile] : []),
+    ...(cameraDuel && secondBoxer ? [{id:"camera-2",name:t("Jugador 2","Player 2"),color:"#3169ce"}] : []),
     ...remotes.map(({ id, name, color, avatar, character }) => ({ id, name, color, avatar, character })),
   ];
   const fit = players.length > 0 && players.length <= sport.max;
@@ -127,6 +132,10 @@ export function Setup({
           onChange={(e) => sl(e.target.checked)}
         />
       </label>
+      {sport.id==="boxing" && <p>{t("Sin móvil, activa la cámara y juega desde la consola. Levanta una mano al ver tu nombre. Deja espacio para golpear al aire.","For hands-free play, enable the camera and play on the console. Raise one hand at your name. Leave room to shadowbox.")}</p>}
+      {cameraDuel && <label className="check"><span>{t("Dos jugadores solo con cámara","Two players with camera only")}</span>
+        <input type="checkbox" checked={secondBoxer} onChange={e=>setSecondBoxer(e.target.checked)}/>
+      </label>}
       {sport.id === "bowling" && mode!=="training" && players.length<4 &&
         <label className="check"><span>{t("Rivales de IA", "AI opponents")}</span>
           <select value={Math.min(bowlingCpu,4-players.length)} onChange={event=>setBowlingCpu(Number(event.target.value))}>

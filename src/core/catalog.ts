@@ -56,7 +56,7 @@ export const sports: Sport[] = [
       "Alterna ataques, bloqueos y esquivas.",
       "Mix punches, blocks and dodges.",
     ],
-    actions: ["jab", "hook", "uppercut", "body", "lowguard", "block", "dodge", "advance", "retreat"],
+    actions: ["jab", "straight", "hook", "uppercut", "body", "lowguard", "block", "dodge", "advance", "retreat"],
   },
   {
     id: "baseball",
@@ -127,7 +127,7 @@ export const names: Record<string, [string, string]> = {
   volley: ["Volea", "Volley"],
   roll: ["Lanzar", "Roll"],
   club: ["Cambiar palo", "Change club"],
-  address:['Preparar / práctica','Arm / practice'], aimleft:['Apuntar ←','Aim ←'], aimright:['Apuntar →','Aim →'], advance:['Avanzar','Step in'], retreat:['Retroceder','Step back'], body: ['Al cuerpo','Body shot'], lowguard: ['Guardia baja','Low guard'], jab: ["Directo", "Jab"],
+  address:['Preparar / práctica','Arm / practice'], aimleft:['Apuntar ←','Aim ←'], aimright:['Apuntar →','Aim →'], advance:['Avanzar','Step in'], retreat:['Retroceder','Step back'], body: ['Al cuerpo','Body shot'], lowguard: ['Guardia baja','Low guard'], jab: ["Jab", "Jab"], straight: ["Directo","Cross"],
   hook: ["Gancho", "Hook"],
   uppercut: ["Uppercut", "Uppercut"],
   block: ["Bloqueo", "Block"],

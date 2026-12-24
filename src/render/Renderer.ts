@@ -111,6 +111,7 @@ export class Renderer {
   });
   private objects = new Map<string, THREE.Object3D>();
   private crowd?: THREE.Mesh;
+  private impact?: THREE.LineSegments<THREE.BufferGeometry,THREE.LineBasicMaterial>;
   private trace?: TennisTrace;
   private volleyTrace?: THREE.LineSegments<THREE.BufferGeometry,THREE.LineBasicMaterial>;
   private tailMatrix = new THREE.Matrix4();
@@ -198,6 +199,19 @@ export class Renderer {
         this.environmentShadows = shadowTrees;
         this.tennisShadows = new TennisShadows(this.sunDirection);
         this.scene.add(this.tennisShadows);
+      }
+      if(sport==="boxing"){
+        this.tennisShadows=new TennisShadows([.23,1,-.17])
+        const light=new THREE.DirectionalLight('#c3eaff',1.25)
+        light.position.set(-1,4,-3)
+        const rays=[]
+        for(let i=0;i<14;i++){
+          const a=i*Math.PI/7,d=i%2?.84:1
+          for(const k of [.52,d])rays.push(new THREE.Vector3(k*Math.cos(a),k*Math.sin(a),0))
+        }
+        this.impact=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(rays),new THREE.LineBasicMaterial({transparent:true,depthWrite:false,depthTest:false}))
+        this.impact.renderOrder=4
+        this.scene.add(this.tennisShadows,light,this.impact)
       }
       if(sport==="pingpong"){
         this.tennisShadows=new TennisShadows(this.sunDirection)
@@ -358,6 +372,18 @@ export class Renderer {
         ctx.font = "700 22px monospace";
         ctx.fillText(line,256,130);
         panel.texture.needsUpdate = true;
+      }
+    }
+    if(this.impact){
+      const hit=frame.fight?.impact
+      this.impact.visible=!!hit
+      if(hit){
+        const t=Math.min(1,hit.age/.18)
+        this.impact.position.copy(hit.position)
+        this.impact.material.color.set(hit.blocked?'#67f6f0':'#ffed97')
+        this.impact.material.opacity=1-t
+        this.impact.scale.setScalar((.13+.22*t)*(.68+hit.strength*.55))
+        this.impact.quaternion.copy(this.cameras[0].camera.quaternion)
       }
     }
     const shadows = this.tennisShadows;
@@ -601,6 +627,7 @@ export class Renderer {
     this.destroyed = true;
     this.canvas.removeEventListener("webglcontextlost", this.lost);
     this.trace?.dispose();
+    this.impact?.material.dispose();this.impact?.geometry.dispose();
     this.bowlingView?.dispose();
     this.bowlingEquipment?.dispose();
     this.volleyTrace?.geometry.dispose();

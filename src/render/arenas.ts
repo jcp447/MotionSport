@@ -18,7 +18,7 @@ export const arenas = {
   volleyball: { width: beachCourt.width, depth: beachCourt.depth, sky: '#a4cdd1', court: '#e2ba81', under: '#e0b67c', net: beachCourt.net },
   bowling: { width: bowlingLane.halfWidth, depth: 10, sky: '#3a565a', court: '#d8ab73', under: '#395e60', net: 0 },
   golf: { width: 6, depth: 12, sky: '#c9ebe1', court: '#79af6e', under: '#94bc7c', net: 0 },
-  boxing: { width: 3.2, depth: 3.2, sky: '#d8e6d9', court: '#669b9c', under: '#ccab82', net: 0 },
+  boxing: { width: 3.2, depth: 3.2, sky: '#121a30', court: '#57a8b7', under: '#1f3450', net: 0 },
   baseball: { width: baseballFenceHalfWidth, depth: 54, sky: '#abcde0', court: '#78ae69', under: '#82ae78', net: 0 },
 } as const
 
@@ -309,23 +309,49 @@ function court(s: Shapes, sport: 'tennis' | 'badminton' | 'pingpong' | 'volleyba
   if (sport !== 'tennis') net(s, w, h, y, sport === 'volleyball' ? '#b5a87b' : '#5a7770', sport === 'volleyball' ? 1.4 : sport === 'badminton' ? .86 : .045)
 }
 
-function boxing(s: Shapes) {
-  const w = arenas.boxing.width
-  s.box([0, -.23, 0], [8, .46, 8], ink)
-  s.box([0, -.047, 0], [7.6, .104, 7.6], arenas.boxing.court)
-  s.loop([0, .012, 0], .84, .032, '#c8d6b7', [1, 1, 1], [-Math.PI / 2, 0, 0])
-  for (const x of [-w, w]) {
-    for (const z of [-w, w]) {
-      s.cylinder([x, .85, z], .11, .13, 1.7, ink)
-      const pad = x * z > 0 ? coral : '#537ba0'
-      s.box([x, .98, z], [.32, .82, .32], pad)
-    }
+function boxing(s: Shapes, crowd: Shapes) {
+  const w = arenas.boxing.width, rng = seeded(734), navy='#192943'
+  s.box([0,-.23,0],[7.38,.46,7.38],navy)
+  s.box([0,-.032,0],[7.26,.072,7.26],arenas.boxing.court)
+  for(const r of [.88,1.04])s.loop([0,.007,0],r,.012,'#8aced3',[1,1,.28],[-Math.PI/2,0,0])
+  for(const x of [-w,w])for(const z of [-w,w]){
+    const color=x*z>0?'#eb3746':'#3463ec'
+    s.cylinder([x,.86,z],.086,.096,1.72,navy)
+    s.box([x*.974,1.03,z*.974],[.32,1.21,.32],color)
+    for(const y of [.5,1.45,1.52])s.box([x*.974,y,z*.974],[.33,.034,.33],white)
   }
-  for (const y of [.48, .87, 1.26]) {
-    for (const side of [-1, 1]) {
-      s.segment([-w, y, side * w], [w, y, side * w], .036, y > 1 ? white : '#bbc5ac')
-      s.segment([side * w, y, -w], [side * w, y, w], .036, y > 1 ? white : '#bbc5ac')
+  const fans=['#4a70ad','#309c9f','#ba4852','#8a6ac0','#d3ac69','#627793','#38476a']
+  const skins=['#dfad84','#a26a54','#784339','#ebc49c']
+  for(let k=0;k<4;k++){
+    const wall=new Shapes(),seats=new Shapes()
+    for(const [j,color] of ['#3256b5','#ecf6f2','#faf8ea','#e83547'].entries()){
+      const y=.43+.312*j
+      wall.segment([-w,y,-w],[w,y,-w],.027,color)
+      for(const x of [-1.66,1.66])wall.segment([x,y-.048,-w],[x,y+.048,-w],.03,navy)
     }
+    for(const x of [-1.66,1.66])wall.box([x,.90,-w],[.044,1,.036],navy)
+    wall.box([0,.008,-3],[6,.005,.028],'#bce3de')
+    wall.box([0,.14,-4.23],[8.52,.46,.24],navy)
+    wall.box([0,.371,-4.23],[8.52,.023,.24],k%2?'#ee5346':'#4ccfcd')
+    for(let row=0;row<5;row++){
+      const z=4.8+row*.76,y=.25+.456*row
+      wall.box([0,y-.27,-z],[z*2,.54,.79],'#263450')
+      for(let x=-z+.38;x<z-.16;x+=.6){
+        if(Math.abs(x)<.32)continue
+        const height=y+rng()*.135
+        seats.cylinder([x,height+.19,-z],.15,.18,.365,fans[Math.floor(rng()*fans.length)],6)
+        seats.spectatorHead([x,height+.52,-z],skins[Math.floor(rng()*skins.length)],rng()<.82?'#241d30':'#b9794c')
+      }
+    }
+    wall.box([0,2.52,-8.65],[17.4,6,.45],'#111930')
+    for(const y of [2.98,3.54])wall.box([0,y,-8.41],[17,.037,.045],k%2?'#ff6462':'#58ebdc')
+    for(let i=-6;i<=6;i++){
+      wall.box([i*1.25,3.26,-8.4],[.053,.4,.06],i%3?'#3a638b':'#b7ee65',-.56)
+      wall.box([i*1.25+.15,3.26,-8.4],[.053,.4,.06],'#69d7ce',-.56)
+      wall.box([i*1.25,3.99,-8.26],[.86,.24,.1],white)
+    }
+    s.append(wall,k*Math.PI/2)
+    crowd.append(seats,k*Math.PI/2)
   }
 }
 
@@ -602,10 +628,11 @@ export function buildArena(sport: SportId) {
     bowling(scenery)
   } else if (sport === 'baseball') {
     baseball(scenery, crowd)
+  } else if(sport==='boxing'){
+    boxing(scenery,crowd)
   } else {
     landscape(scenery,sport)
     switch (sport) {
-      case 'boxing': boxing(scenery); break
       case 'golf': golf(scenery); break
       default: court(scenery,sport)
     }

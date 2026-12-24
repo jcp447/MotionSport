@@ -1,426 +1,607 @@
 import { Vector3 } from 'three'
-import type { MotionPose } from '../motion/types'
-import type { Action, GameConfig, GameEngine, GameFrame } from '../core/types'
+import type { MotionPose, Quat } from '../motion/types'
+import type { Action, GameConfig, GameEngine, GameFrame, LocalText, RingSound } from '../core/types'
 import { avatar, clamp, Events, opposite, sideSign, skill, teams, words, type Side } from './sportTools'
+import {
+  fighter,
+  hands,
+  sides,
+  punches,
+  position,
+  solveGlove,
+  stance,
+  sweep,
+  ease,
+  gloveRadius,
+  type Stroke,
+  type Punch,
+  type Fighter,
+} from './boxingRig'
 
-const punches = {
-  jab: { lead: 0.21, cost: 8, recovery: 0.32, damage: 6 },
-  hook: { lead: 0.34, cost: 15, recovery: 0.53, damage: 12 },
-  uppercut: { lead: 0.44, cost: 21, recovery: 0.63, damage: 16 },
-}
-type Punch = keyof typeof punches
-function fighter() {
-  return {
-    stride: 0,
-    x: 0,
-    z: 0.54,
-    duck: 0,
-    falls: 0,
-    points: 0,
-    chain: 0,
-    combo: 0,
-    phone: null as MotionPose | null,
-    last: [new Vector3(), new Vector3()],
-    seen: [false, false],
-    guard: 0,
-    low: false,
-    fall: 0,
-    rest: 0,
-    impulse: 0,
-    hp: 100,
-    stamina: 100,
-    hits: 0,
-    cooldown: 0,
-    defense: '',
-    cover: 0,
-    offset: 0,
-    anim: 0,
-    recoil: 0,
-    pose: '',
-    attack: null as {
-      kind: Punch
-      hand: number
-      low: boolean
-      lead: number
-      delay: number
-      power: number
-      aim: number
-    } | null,
-  }
+// Replays use structuredClone, which drops the accessors on THREE.Quaternion.
+const snapshot = ({ x, y, z, w }: Quat) => ({ x, y, z, w })
+
+// Arcade clock: three displayed minutes in 70 seconds of active fighting.
+const roundSeconds = 70
+const radii = [0.251, 0.204, 0.212]
+const labels = {
+  jab: words('Jab', 'Jab'),
+  straight: words('Directo', 'Cross'),
+  hook: words('Crochet', 'Hook'),
+  uppercut: words('Uppercut', 'Uppercut'),
 }
 export function createGame(config: GameConfig): GameEngine {
   const slots = teams(config),
     fighters = [fighter(), fighter()],
     events = new Events()
-  const difficulty = skill(config.difficulty) * (config.mode === 'training' ? 0.6 : 1)
-  let clock = 40,
-    round = 1,
+  const difficulty = skill(config.difficulty) * (config.mode === 'training' ? 0.56 : 1)
+  const sounds: RingSound[] = []
+  let round = 1,
+    clock = roundSeconds,
     interval = 0,
-    elapsed = 0,
-    cpuWait = 1.15
-  let down: Side | undefined,
+    down: Side | undefined,
     count = 0,
-    rise = 0,
-    end = ''
-  const hands = ['right', 'left'] as const
+    rise = 0
   let finished = false,
-    winner: number | undefined
+    winner: number | undefined,
+    champion: Side | undefined,
+    notice = 0
+  let flash: NonNullable<GameFrame['fight']>['impact']
   let message = words('Al centro del cuadrilátero', 'Meet in the ring')
-  function finish(side?: Side) {
-    winner = side === undefined ? undefined : slots[side].human
-    finished = true
-    message =
-      side === undefined
-        ? words('Empate', 'Draw')
-        : words('Victoria de ' + slots[side].name, slots[side].name + ' wins')
-    if (end) message = words(end + ' · ' + message.es, end + ' · ' + message.en)
-    events.emit('win', undefined, 'bell', end || 'Decision')
+  function show(text: LocalText, seconds = 0.65) {
+    message = text
+    notice = seconds
   }
-  events.emit('score', undefined, 'bell', 'Round one')
-  function command(side: Side, a: Action, hand?: number) {
-    if (down !== undefined) {
-      if (side === down && !finished && fighters[side].rest <= 0) {
-        rise += 0.37
-        fighters[side].rest = 0.45
+  function sound(cue: RingSound['cue'], strength = 1, call?: string, player?: number) {
+    if (sounds.length >= 32) sounds.shift()
+    sounds.push({ cue, strength, call, player })
+  }
+  function bell() {
+    sound('bell', 1, 'Round ' + round)
+    events.emit('score', undefined, 'bell')
+  }
+  bell()
+  function reset() {
+    for (const f of fighters) {
+      f.drive.setScalar(0)
+      f.defense = ''
+      f.cover = f.stride = f.stagger = f.offset = f.combo = f.nod = f.twist = f.kick = 0
+      for (const h of f.hands) {
+        h.stroke = null
+        h.seen = h.ready = false
+        h.cooldown = 0
+        h.velocity.setScalar(0)
       }
-      return
-    }
-    const f = fighters[side]
-    if (finished || interval > 0 || f.cooldown > 0 || f.attack) return
-    if (a.kind === 'advance' || a.kind === 'retreat') {
-      f.stride = a.kind === 'advance' ? -0.11 : 0.31
-      f.cooldown = 0.18
-      return
-    }
-    const action = a.kind === 'lowguard' ? 'block' : a.kind === 'body' || a.kind === 'swing' ? 'jab' : a.kind
-    if (action === 'block' || action === 'dodge') {
-      const dodge = action === 'dodge',
-        cost = dodge ? 14 : 6
-      if (f.stamina < cost) return
-      f.low = a.kind === 'lowguard'
-      f.stamina -= cost
-      f.defense = action
-      f.cover = dodge ? 0.57 : 0.8
-      f.offset = dodge ? (a.aim < 0 ? -0.65 : 0.65) : 0
-      f.cooldown = f.cover + 0.18
-      f.anim = f.cover
-      f.pose = action
-      return
-    }
-    const kind: Punch = action === 'hook' || action === 'uppercut' ? action : 'jab'
-    const spec = punches[kind],
-      p = clamp(a.power)
-    if (f.stamina < spec.cost) {
-      message = words('Recupera resistencia', 'Recover stamina')
-      return
-    }
-    f.stamina -= spec.cost
-    const lead = spec.lead * (1.1 - p * 0.28)
-    f.attack = {
-      kind,
-      hand: hand ?? (kind === 'jab' ? 1 : 0),
-      low: a.kind === 'body',
-      lead,
-      delay: lead,
-      aim: clamp(a.aim, -1, 1),
-      power: p,
-    }
-    f.pose = kind
-    f.anim = lead + 0.21
-    f.cooldown = lead + spec.recovery * 0.7
-    f.defense = ''
-    f.cover = 0
-  }
-  // The drawing and the hit test consume the same athlete-local glove centres.
-  function glove(side: Side, i: number) {
-    const f = fighters[side],
-      b = config.body?.get(side),
-      h = hands[i],
-      s = i ? 1 : -1
-    const v = new Vector3(0.21 * s, 1.37, 0.27)
-    if (f.phone?.hand === h) {
-      v.x += clamp(f.phone.q.y, -0.32, 0.32) * 0.45
-      v.y -= clamp(f.phone.q.x, -0.45, 0.6) * 0.52
-    }
-    if (b) v.lerp(b[h].clone().add(new Vector3(0.205 * s, 1.29, 0)), b.confidence[h] * b.weight)
-    if (f.cover && f.defense === 'block') v.set(0.13 * s, f.low ? 1.06 : 1.55, 0.29)
-    const a = f.attack
-    if (a && a.hand === i) {
-      const t = clamp(a.delay < 0 ? 1 + a.delay / 0.16 : 1 - a.delay / a.lead),
-        arc = Math.sin(Math.PI * t)
-      v.lerp(
-        new Vector3(0.4 * a.aim + s * 0.055, a.low ? 1.05 : 1.56, 0.84 + 0.04 * a.power),
-        t * t * (3 - 2 * t),
-      )
-      if (a.kind === 'hook') v.x += s * 0.27 * arc
-      if (a.kind === 'uppercut') v.y -= arc * 0.34
-    }
-    v.y -= f.duck
-    return v
-  }
-  function impact(side: Side) {
-    const f = fighters[side],
-      other = opposite(side),
-      target = fighters[other],
-      a = f.attack!
-    a.delay = 0
-    const point = glove(side, a.hand),
-      sign = sideSign(side)
-    const dx = f.x - sign * point.x - target.x,
-      dz = f.z + target.z - point.z
-    const guards = [glove(other, 0), glove(other, 1)]
-    const blocked =
-      (target.guard > 0 || (target.cover > 0 && target.defense === 'block')) &&
-      guards.some((g) => Math.hypot(dx - sign * g.x, point.y - g.y, dz - g.z) < 0.312)
-    const miss =
-      !blocked && Math.hypot(dx, point.y - (a.low ? 1.05 : 1.56) + target.duck, dz) > (a.low ? 0.425 : 0.38)
-    const speed = 0.62 / a.lead
-    let damage = miss
-      ? 0
-      : punches[a.kind].damage *
-        (0.45 + 0.55 * a.power) *
-        (0.82 + f.stamina / 560) *
-        clamp(speed / 2, 0.84, 1.08)
-    if (blocked) {
-      damage *= 0.12
-      target.stamina = Math.max(0, target.stamina - 5)
-    }
-    if (!miss && !blocked) {
-      f.chain = f.combo > 0 ? f.chain + 1 : 1
-      f.combo = 1.08
-      damage *= 1 + Math.min(3, f.chain - 1) * 0.055
-      f.hits++
-      f.points += a.low ? 1 : 2
-      if (a.low) target.stamina = Math.max(0, target.stamina - damage)
-      target.recoil = Math.min(0.29, 0.11 + damage * 0.013)
-      target.anim = 0.32
-      if (!target.attack) target.pose = 'recoil'
-    }
-    target.hp = Math.max(0, target.hp - damage)
-    message = miss ? words('Esquiva', 'Dodge') : blocked ? words('Guardia', 'Guard') : words('Impacto', 'Hit')
-    if (f.chain > 1 && !miss && !blocked) message = words('Combo ×' + f.chain, 'Combo ×' + f.chain)
-    events.emit(miss ? 'miss' : 'hit', miss ? undefined : side, miss ? 'air' : blocked ? 'guard' : 'punch')
-    if (!target.hp) {
-      down = other
-      count = 0
-      rise = 0
-      target.falls++
-      f.points += 5
-      fighters.forEach((x) => {
-        x.attack = null
-        x.cover = 0
-        x.cooldown = 0
-        x.combo = 0
-      })
-      events.emit('score', other, 'down', 'Down')
     }
   }
-  function track(i: number, p: MotionPose | null) {
+  function finish(side?: Side, method = '') {
+    finished = true
+    champion = side
+    winner = side === undefined ? undefined : slots[side].human
+    if (side === undefined) show(words('Empate', 'Draw'))
+    else {
+      const name = slots[side].name
+      show(words((method || 'Puntos') + ' · Gana ' + name, (method || 'Points') + ' · ' + name + ' wins'))
+    }
+    const focus = Math.max(
+      0,
+      config.players.findIndex((p) => p.id === 'local'),
+    )
+    const call = side === undefined ? undefined : side === focus ? 'YOU WIN' : 'YOU LOSE'
+    events.emit('win', undefined, 'win', call)
+    sound('win', 1, call)
+    reset()
+  }
+  function getUp(i: Side) {
     const f = fighters[i]
-    if (!f) return
-    const prev = f.phone
-    f.phone = p
-    if (!p || !prev || prev.epoch !== p.epoch || p.time - prev.time > 120) {
-      f.impulse = 0
+    if (down !== i || count < 0.65 || f.recovery > 0) return
+    f.recovery = 0.42
+    rise += 0.47
+  }
+  function start(
+    i: Side,
+    j: number,
+    kind: Punch,
+    source: Stroke['source'],
+    power: number,
+    aim: number,
+    low: boolean,
+  ) {
+    const f = fighters[i],
+      h = f.hands[j],
+      spec = punches[kind]
+    if (finished || interval > 0) return
+    if (down !== undefined) {
+      getUp(i)
       return
     }
-    if (p.time <= prev.time) return
-    const dt = clamp((p.time - prev.time) / 1000, 0, 0.06),
-      { x, y, z } = p.acceleration
-    const thrust = Math.hypot(x, y, Math.max(0, z))
-    f.impulse = f.impulse * Math.exp(-dt * 12) + dt * thrust
-    if (f.impulse > 0.24 && thrust > 3 && f.rest <= 0) {
-      const w = p.omega
-      command(
-        i as Side,
-        {
-          kind:
-            y > Math.max(3, Math.abs(x), z)
-              ? 'uppercut'
-              : Math.abs(x) > Math.max(3, z)
-                ? 'hook'
-                : p.q.x > 0.23
-                  ? 'body'
-                  : 'jab',
-          aim: clamp(p.q.y, -0.75, 0.75),
-          spin: 0,
-          power: clamp(0.19 + thrust * 0.05 + Math.hypot(w.x, w.y, w.z) * 0.035),
-        },
-        p.hand === 'right' ? 0 : 1,
-      )
-      f.rest = 0.29
-      f.impulse = 0
+    if (h.stroke || h.cooldown > 0 || f.stagger > 0.18 || f.stamina < spec.cost) return
+    f.stamina -= spec.cost
+    f.attacks++
+    if (!low) f.high++
+    h.stroke = {
+      kind,
+      source,
+      power: clamp(power),
+      aim: clamp(aim, -1, 1),
+      low,
+      age: 0,
+      duration: source === 'button' ? spec.duration * (1.17 - 0.31 * power) : 0.24,
+      origin: h.raw.clone(),
+      speed: new Vector3(),
+      spent: false,
+    }
+    h.ready = false
+    sound('air', 0.28 + power * 0.54)
+  }
+  function command(i: Side, a: Action, hand?: number, low = false) {
+    if (finished || interval > 0) return
+    if (down !== undefined) {
+      getUp(i)
+      return
+    }
+    const f = fighters[i],
+      k = a.kind
+    if (k === 'advance' || k === 'retreat') {
+      if (f.stepWait > 0) return
+      f.stepWait = 0.34
+      f.stride = k === 'advance' ? -0.105 : 0.32
+      sound('step', 0.65)
+    } else if (['block', 'lowguard', 'dodge'].includes(k)) {
+      const dodge = k === 'dodge',
+        cost = dodge ? 10 : 3
+      if (f.stamina < cost || f.stagger > 0.19 || f.cover > 0.37) return
+      f.cover = dodge ? 0.44 : 0.68
+      f.defense = k
+      f.stamina -= cost
+      f.offset = dodge ? (a.aim < 0 ? -0.67 : 0.67) : 0
+      if (dodge) sound('step', 0.43)
+    } else if (['jab', 'straight', 'swing', 'body', 'hook', 'uppercut'].includes(k)) {
+      const lead = f.phone?.hand === 'left' ? 0 : 1
+      const j = hand ?? (k === 'jab' || k === 'body' ? lead : 1 - lead)
+      const kind = k === 'hook' || k === 'uppercut' ? k : j === lead ? 'jab' : 'straight'
+      start(i, j, kind, 'button', a.power, a.aim, low || k === 'body')
     }
   }
-  function observe(i: Side, dt: number) {
+
+  // Integrate only contiguous samples from the calibrated, dominant grip.
+  function track(i: number, p: MotionPose | null) {
+    if ((i !== 0 && i !== 1) || finished || !slots[i] || slots[i].human !== i) return
     const f = fighters[i],
-      b = config.body?.get(i)
-    f.rest = Math.max(0, f.rest - dt)
-    f.guard = Math.max(0, f.guard - dt)
-    f.combo -= dt
-    const alpha = 1 - Math.exp(-dt * 17)
-    f.x += (f.offset + (b ? clamp(b.tilt + b.shift, -0.48, 0.48) * b.weight : 0) - f.x) * alpha
-    f.stride *= Math.exp(-dt * 1.6)
-    f.z +=
-      (0.54 +
-        f.stride +
-        f.recoil -
-        (f.attack ? 0.08 : 0) -
-        (b ? clamp(b.lean * 0.32, -0.18, 0.16) * b.weight : 0) -
-        f.z) *
-      alpha
-    f.duck += ((b ? b.crouch * b.weight : 0) - f.duck) * alpha
-    for (const [j, h] of hands.entries()) {
-      if (!b || b.weight * b.confidence[h] < 0.48) {
-        f.seen[j] = false
+      prev = f.phone
+    if (p && prev && prev.epoch === p.epoch && p.time <= prev.time) return
+    f.phone = p
+    f.phoneAge = 0
+    if (!prev || !p || prev.epoch !== p.epoch || p.hand !== prev.hand || p.time - prev.time > 125) {
+      f.drive.setScalar(0)
+      f.phoneReady = true
+      return
+    }
+    const dt = Math.min(0.06, (p.time - prev.time) * 0.001)
+    const accel = new Vector3().copy(p.acceleration).clampLength(0, 27)
+    const decay = Math.exp(-dt * 8)
+    f.drive.multiplyScalar(decay).addScaledVector(accel, (1 - decay) / 8)
+    const { x, y, z } = f.drive
+    const impulse = Math.hypot(x, Math.max(0, y), Math.max(0, z))
+    const spin = Math.min(10, new Vector3().copy(p.omega).length())
+    if (impulse < 0.105 || z < -0.15) f.phoneReady = true
+    const j = p.hand === 'right' ? 0 : 1,
+      h = f.hands[j]
+    const b = config.body?.get(i)
+    const visible = b && b.weight * b.confidence[p.hand] > 0.56
+    const effort = clamp(0.17 + impulse * 0.89 + spin * 0.023)
+    if (h.stroke && h.stroke.source !== 'button' && !h.stroke.spent) {
+      h.stroke.power = Math.max(h.stroke.power, effort)
+      if (z < -0.12) h.stroke.age = Math.max(h.stroke.age, h.stroke.duration)
+    }
+    if (impulse < 0.19 || !f.phoneReady || accel.length() < 2.1 || z < -0.055) return
+    if (down !== undefined) {
+      getUp(i)
+      f.phoneReady = false
+      return
+    }
+    if (visible && b[p.hand].z < 0.2 && h.velocity.z < 0.24) return
+    if (visible && b[p.hand].z > 0.46 && !h.ready && !h.stroke) return
+    f.phoneReady = false
+    if (h.stroke) return
+    start(
+      i,
+      j,
+      y > Math.max(0.15, z, Math.abs(x)) ? 'uppercut' : Math.abs(x) > Math.max(0.15, z) ? 'hook' : 'straight',
+      'phone',
+      effort,
+      0,
+      h.point.y < 1.17,
+    )
+  }
+  function camera(i: Side, dt: number) {
+    const b = config.body?.get(i),
+      f = fighters[i]
+    for (const j of sides) {
+      const h = f.hands[j],
+        hand = hands[j]
+      if (!b || b.weight * b.confidence[hand] < 0.52) {
+        h.seen = h.ready = false
+        h.velocity.setScalar(0)
         continue
       }
-      const v = b[h],
-        prev = f.last[j]
-      if (v.y > -0.22 && v.z < 0.34 && v.z > 0.05) f.guard = 0.1
-      if (f.seen[j] && dt > 0 && v.z > 0.29 && v.z - prev.z > dt * 0.62) {
-        const vel = v.clone().sub(prev).divideScalar(dt)
-        command(
-          i,
-          {
-            kind: v.y < -0.12 ? 'body' : vel.y > 1.3 ? 'uppercut' : Math.abs(vel.x) > 1.4 ? 'hook' : 'jab',
-            aim: clamp(v.x, -0.75, 0.75),
-            spin: 0,
-            power: clamp(0.28 + vel.length() * 0.21),
-          },
-          j,
-        )
+      const v = b[hand]
+      if (h.seen) {
+        const delta = v.clone().sub(h.camera)
+        if (delta.length() > 0.55) h.ready = false
+        h.velocity.lerp(delta.divideScalar(dt).clampLength(0, 9), 1 - Math.exp(-dt * 36))
+        const vel = h.velocity,
+          speed = vel.length()
+        if ((v.z < 0.34 && speed < 0.65) || (vel.z < -0.4 && v.z < 0.36)) h.ready = true
+        const arc = Math.max(vel.y, Math.abs(vel.x))
+        if (h.ready && v.z > 0.32 && (vel.z > 0.52 || (arc > 1.15 && vel.z > -0.12 && v.z > 0.34))) {
+          h.ready = false
+          const kind =
+            vel.y > Math.max(0.9, vel.z * 0.8, Math.abs(vel.x))
+              ? 'uppercut'
+              : Math.abs(vel.x) > Math.max(0.88, vel.z * 0.78)
+                ? 'hook'
+                : hand === b.hand
+                  ? 'straight'
+                  : 'jab'
+          start(i, j, kind, 'camera', clamp(0.13 + speed * 0.19), 0, v.y < -0.105)
+        }
+        if (h.stroke && h.stroke.source !== 'button' && !h.stroke.spent)
+          h.stroke.power = Math.max(h.stroke.power, clamp(speed * 0.19))
+      } else h.ready = v.z < 0.31
+      h.seen = true
+      h.camera.copy(v)
+    }
+  }
+
+  let think = 0.75,
+    react = -1,
+    counter = 0,
+    combo = 0,
+    nextHand = 1
+  function cpu(dt: number) {
+    const f = fighters[1],
+      user = fighters[0]
+    think -= dt
+    if (react > 0) react = Math.max(0, react - dt)
+    counter -= dt
+    const threat = user.hands.find((h) => h.stroke && !h.stroke.spent)
+    if (!threat) react = -1
+    else if (react === -1) react = 0.037 + (1 - difficulty) * 0.18
+    else if (react === 0) {
+      react = -2
+      if (Math.random() < 0.24 + 0.73 * difficulty) {
+        const high = user.high / Math.max(1, user.attacks)
+        const low = Math.random() < difficulty ? threat.stroke!.low : high < 0.43
+        const dodge = Math.random() < 0.33
+        command(1, {
+          kind: dodge ? 'dodge' : low ? 'lowguard' : 'block',
+          aim: Math.random() - 0.5,
+          power: 0,
+          spin: 0,
+        })
+        counter = 0.125 + 0.19 * (1 - difficulty)
+        think = counter
+        combo = 0
       }
-      f.seen[j] = true
-      prev.copy(v)
+    }
+    if (think > 0 || f.stagger > 0.12 || counter > 0) return
+    if (f.stamina < 23) {
+      command(1, { kind: Math.random() < 0.5 ? 'retreat' : 'block', power: 0, aim: 0, spin: 0 })
+      think = 0.85
+      return
+    }
+    // A proactive guard occasionally anticipates a recurring head/body pattern.
+    if (!combo && f.cover <= 0 && !threat && Math.random() < 0.14) {
+      command(1, { kind: user.high * 2 >= user.attacks ? 'block' : 'lowguard', aim: 0, power: 0, spin: 0 })
+    }
+    const guard = user.hands.filter((h) => h.guarding)
+    const low = guard.length && Math.random() < difficulty ? guard[0].point.y > 1.32 : Math.random() < 0.27
+    const r = Math.random()
+    const kind = r < 0.53 ? 'jab' : r < 0.82 ? 'hook' : 'uppercut'
+    const aim = clamp(
+      ((low ? user.zones[1] : user.zones[0]).x - f.x) / 0.48 + (Math.random() - 0.5) * (1.55 - difficulty),
+      -1,
+      1,
+    )
+    command(1, { kind, power: 0.38 + 0.57 * Math.random(), aim, spin: 0 }, nextHand, low)
+    nextHand = 1 - nextHand
+    if (combo < 2 && Math.random() < 0.08 + 0.54 * difficulty) {
+      combo++
+      think = 0.23 + Math.random() * 0.15
+    } else {
+      combo = 0
+      think = 0.59 + (1 - difficulty) * 0.83 + Math.random() * 0.48
     }
   }
-  function cpu() {
-    const caution = Math.random(),
-      other = fighters[0],
-      f = fighters[1]
-    if (other.attack && caution < difficulty) {
-      command(1, { kind: caution < 0.4 ? 'block' : 'dodge', power: 0.6, aim: Math.random() - 0.5, spin: 0 })
-    } else if (f.stamina > 25) {
-      const r = Math.random()
-      command(1, {
-        kind: r < 0.45 ? 'jab' : r < 0.82 ? 'hook' : 'uppercut',
-        power: 0.45 + difficulty * Math.random(),
-        aim: Math.random() - 0.5,
-        spin: 0,
-      })
+  function impact(i: Side, h: Fighter['hands'][number], zone: number, speed: number, normal: Vector3) {
+    const a = h.stroke!,
+      f = fighters[i],
+      other = opposite(i),
+      target = fighters[other]
+    a.spent = true
+    const blocked = zone < 0,
+      head = zone === 0
+    const energy = clamp((speed * 0.116 + 0.32) ** 2, 0.18, 1.08)
+    const force = (0.38 + 0.62 * a.power) * (0.76 + (0.24 * f.stamina) / 100) * energy
+    let damage = punches[a.kind].damage * force
+    flash = {
+      age: 0,
+      strength: force,
+      position: h.world.clone().addScaledVector(normal, -gloveRadius),
+      blocked,
     }
-    cpuWait = 0.34 + (1 - difficulty) * 0.54 + Math.random() * 0.36
+    if (blocked) {
+      damage *= (a.kind === 'hook' ? 0.155 : 0.135) + 0.2 * clamp((20 - target.stamina) / 20)
+      target.stamina = Math.max(0, target.stamina - 2 - force * 5)
+      show(words('Guardia', 'Guard'), 0.36)
+    } else {
+      f.chain = f.combo > 0 ? f.chain + 1 : 1
+      f.combo = 0.97
+      f.hits++
+      f.points += head ? 2 : 1
+      if (!head) target.stamina = Math.max(0, target.stamina - damage * 0.9)
+      target.stagger = 0.13 + 0.135 * force
+      target.nod = (head ? -0.39 : 0.185) * force * (a.kind === 'uppercut' ? 1.25 : 1)
+      target.twist =
+        (clamp(normal.x * sideSign(i), -0.75, 0.75) * 0.59 + (h === f.hands[0] ? 0.21 : -0.21)) * force
+      show(f.chain > 1 ? words('Combo ×' + f.chain, 'Combo ×' + f.chain) : labels[a.kind], 0.42)
+      if (f.chain === 3 || force > 0.93) sound('crowd', 0.5)
+    }
+    target.kick = (blocked ? 0.047 : head ? 0.18 : 0.125) * force
+    target.hp = Math.max(0, target.hp - damage)
+    events.emit('hit', i, blocked ? 'guard' : 'punch')
+    sound(blocked ? 'guard' : 'punch', force, undefined, i)
+    if (target.hp <= 0) {
+      down = other
+      count = rise = 0
+      target.falls++
+      f.points += 5
+      reset()
+      events.emit('score', undefined, 'down', 'Down')
+      sound('crowd', 0.9, 'Down')
+      show(words('¡Derribo!', 'Down!'))
+    }
   }
-  function step(dt: number) {
-    if (finished || dt <= 0) return
-    elapsed += dt
-    if (down !== undefined) {
-      const f = fighters[down]
-      f.rest -= dt
-      const old = Math.floor(count)
-      count += dt
-      if (old !== Math.floor(count)) events.emit('score', undefined, 'guard', String(Math.floor(count)))
-      rise += dt * (slots[down].human < 0 ? 0.78 + difficulty * 0.34 : 0.84)
-      const needed = 3 + 3 * f.falls
-      f.fall = clamp(count * 3) * clamp((needed - rise) * 1.5)
-      message = words(
-        '¡Pulsa para levantarte! · ' + Math.floor(count),
-        'Tap to get up · ' + Math.floor(count),
+
+  function collide(i: Side, j: number, dt: number) {
+    const f = fighters[i],
+      h = f.hands[j],
+      t = fighters[opposite(i)]
+    const a = h.stroke
+    const move = h.world.clone().sub(h.previous)
+    // Average only the approach speed, never delay the contact point for filtering.
+    if (a && a.source !== 'button') a.speed.lerp(move.clone().divideScalar(dt), 1 - Math.exp(-dt / 0.041))
+    let first = Infinity,
+      zone = 0,
+      from = t.oldZones[0],
+      to = t.zones[0],
+      radius = 0
+    function test(k: number, old: Vector3, next: Vector3, r: number) {
+      const hit = sweep(h.previous, h.world, old, next, r)
+      if (hit < first) {
+        first = hit
+        zone = k
+        from = old
+        to = next
+        radius = r
+      }
+    }
+    for (const g of t.hands) if (g.guarding) test(-1, g.previous, g.world, 2 * gloveRadius)
+    for (let k = 0; k < 3; k++) test(k, t.oldZones[k], t.zones[k], gloveRadius + radii[k])
+    if (first === Infinity) return
+    const normal = h.previous.clone().lerp(h.world, first).sub(from.clone().lerp(to, first)).normalize()
+    h.world.copy(to).addScaledVector(normal, radius)
+    if (!a || a.spent || a.age > a.duration + 0.04) return
+    // A held or blocked glove must retract before it can score another hit.
+    if (a.source !== 'button' && h.raw.distanceTo(a.origin) < 0.09) return
+    const relative = move.clone().sub(to.clone().sub(from))
+    const closing = -relative.dot(normal) / dt
+    if (closing < 0.31 || -move.dot(normal) / dt < 0.24 || move.z * sideSign(i) > 0.003) return
+    const speed =
+      a.source === 'button' ? closing : -a.speed.dot(normal) + to.clone().sub(from).dot(normal) / dt
+    impact(i, h, zone, Math.max(0, speed), normal)
+  }
+  function update(i: Side, dt: number) {
+    const f = fighters[i]
+    f.phoneAge += dt
+    if (f.phoneAge > 0.045) f.drive.multiplyScalar(Math.exp(-dt * 13))
+    f.combo -= dt
+    f.stepWait -= dt
+    f.stagger -= dt
+    f.cover -= dt
+    f.stride *= Math.exp(-dt * 1.83)
+    f.kick *= Math.exp(-dt * 6)
+    f.twist *= Math.exp(-dt * 6.2)
+    f.nod *= Math.exp(-dt * 7)
+    for (const h of f.hands) {
+      h.cooldown -= dt
+      const a = h.stroke
+      if (!a) continue
+      a.age += dt
+      if (a.age > a.duration + 0.165) {
+        h.stroke = null
+        h.cooldown = 0.062
+        if (!a.spent) {
+          events.emit('miss')
+          show(words('Al aire', 'Miss'), 0.25)
+        }
+      }
+    }
+    if (!f.hands.some((h) => h.stroke)) f.stamina = Math.min(100, f.stamina + dt * (f.cover > 0 ? 7 : 15))
+    const b = config.body?.get(i)
+    stance(f, i, b, dt)
+    for (const j of sides) position(f, i, j, b, dt)
+  }
+  function countDown(dt: number) {
+    const i = down!,
+      f = fighters[i]
+    const before = count
+    count += dt
+    // Let both boxers settle back into position instead of freezing the final punch.
+    for (const k of sides) {
+      const actor = fighters[k]
+      actor.phoneAge += dt
+      stance(actor, k, undefined, dt)
+      for (const j of sides) {
+        position(actor, k, j, undefined, dt)
+        solveGlove(actor, k, j)
+      }
+    }
+    f.recovery -= dt
+    if (before < 0.52 && count >= 0.52) sound('down')
+    const n = Math.floor(count)
+    if (n > Math.floor(before) && n < 10) sound('count', 0.46, String(n))
+    if (slots[i].human >= 0 && count > 0.8) {
+      const b = config.body?.get(i)
+      if (b && b.weight > 0.55 && hands.some((key) => b.confidence[key] > 0.55 && b[key].y > 0.22)) getUp(i)
+    }
+    // Recovery has the same passive rate for both corners. The CPU tries to
+    // raise its guard during the count, but may be too tired to try twice.
+    if (slots[i].human < 0 && n > Math.floor(before) && (n === 2 || (n === 4 && f.stamina > 30))) getUp(i)
+    const recoveryRate = 0.85
+    rise += dt * recoveryRate
+    const needed = 3 + 3 * f.falls
+    // Only begin the rise once there is enough time to finish before ten.
+    const recoverable = rise + (10 - count) * recoveryRate >= needed
+    f.fall = ease(count / 0.59) * (f.falls >= 3 || !recoverable ? 1 : ease((needed - rise) / 1.3))
+    if (count >= 10 || (f.falls >= 3 && count > 1.2)) {
+      f.fall = 1
+      finish(opposite(i), f.falls >= 3 ? 'TKO' : 'KO')
+    } else if (rise >= needed) {
+      f.hp = 54
+      f.stamina = 68
+      f.fall = 0
+      down = undefined
+      interval = 1.1
+      think = 0.65
+      show(words('¡En pie!', 'Up!'))
+      sound('crowd', 0.52)
+    } else if (n >= 1)
+      show(
+        words(
+          slots[i].name + ' · ' + n + (slots[i].human >= 0 ? ' · Eleva la guardia o pulsa' : ''),
+          slots[i].name + ' · ' + n + (slots[i].human >= 0 ? ' · Raise guard or tap' : ''),
+        ),
       )
-      if (count >= 10 || (f.falls >= 3 && count > 1)) {
-        end = f.falls >= 3 ? 'TKO' : 'KO'
-        finish(opposite(down))
-      } else if (rise >= needed) {
-        f.fall = 0
-        f.hp = 58
-        f.stamina = 65
-        down = undefined
-        interval = 1
-        message = words('¡En pie!', 'Up!')
-      }
+  }
+
+  function step(seconds: number) {
+    if (finished || seconds <= 0) return
+    if (flash) flash = flash.age + seconds > 0.18 ? undefined : { ...flash, age: flash.age + seconds }
+    notice -= seconds
+    if (down !== undefined) {
+      countDown(seconds)
       return
     }
     if (interval > 0) {
-      interval -= dt
+      for (const i of sides) {
+        update(i, seconds)
+        for (const j of sides) solveGlove(fighters[i], i, j)
+      }
+      interval -= seconds
+      if (interval <= 0 && clock === roundSeconds) bell()
       return
     }
-    clock = Math.max(0, clock - dt)
-    for (const side of [0, 1] as Side[]) {
-      observe(side, dt)
-      const f = fighters[side]
-      f.cooldown = Math.max(0, f.cooldown - dt)
-      f.cover = Math.max(0, f.cover - dt)
-      f.anim = Math.max(0, f.anim - dt)
-      f.recoil *= Math.exp(-6 * dt)
-      if (!f.cover) {
-        f.defense = ''
-        f.offset *= Math.exp(-9 * dt)
-      }
-      if (!f.attack && !f.cover) f.stamina = Math.min(100, f.stamina + 12 * dt)
-      if (f.attack) {
-        const a = f.attack,
-          prev = a.delay
-        a.delay -= dt
-        if (prev > 0 && a.delay <= 0) impact(side)
-        if (down !== undefined) return
-        if (a.delay < -0.16) f.attack = null
-      }
+    for (const i of sides) if (slots[i].human >= 0) camera(i, seconds)
+    if (slots[1].human < 0) cpu(seconds)
+    const steps = Math.ceil(seconds * 120),
+      dt = seconds / steps
+    for (let n = 0; n < steps; n++) {
+      for (const i of sides) update(i, dt)
+      for (const i of sides)
+        for (const j of sides) {
+          collide(i, j, dt)
+          solveGlove(fighters[i], i, j)
+          if (down !== undefined) return
+        }
     }
-    if (slots[1].human < 0) {
-      cpuWait -= dt
-      if (cpuWait <= 0) cpu()
-    }
-    if (!clock) {
+    clock = Math.max(0, clock - seconds)
+    if (clock <= 0) {
+      reset()
       if (round === (config.mode === 'training' ? 1 : 3)) {
-        const points = fighters.map((f) => f.points)
-        finish(points[0] === points[1] ? undefined : points[0] > points[1] ? 0 : 1)
+        const delta = fighters[0].points - fighters[1].points
+        finish(!delta ? undefined : delta > 0 ? 0 : 1)
       } else {
         round++
-        events.emit('score', undefined, 'bell', 'Round ' + round)
-        interval = 2
-        clock = 40
-        message = words('Descanso', 'Round break')
-        fighters.forEach((f) => {
-          f.stamina = Math.min(100, f.stamina + 30)
-          f.attack = null
-          f.cover = 0
-        })
+        interval = 2.6
+        clock = roundSeconds
+        show(words('Descanso', 'Break'), interval)
+        sound('bell')
+        for (const f of fighters) f.stamina = Math.min(100, f.stamina + 30)
       }
     }
   }
+  for (const i of sides) {
+    update(i, 0)
+    for (const j of sides) solveGlove(fighters[i], i, j)
+  }
   function frame(): GameFrame {
-    const time = String(Math.ceil(clock)).padStart(2, '0')
+    const seconds = Math.ceil((clock * 180) / roundSeconds)
+    const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
     return {
-      ringside: fighters.map(({ hp, stamina, falls }) => ({ hp, stamina, falls })),
-      entities: fighters.map((f, i) => ({
-        ...avatar(
-          'p' + i,
-          slots[i],
-          f.x,
-          sideSign(i as Side) * f.z,
-          finished && winner !== slots[i].human ? 'boxing-defeat' : f.anim > 0 ? f.pose : '',
-        ),
-        gloves: [glove(i as Side, 0), glove(i as Side, 1)],
-        body: config.body?.get(i),
-        fall: f.fall,
-        crouch: f.duck,
-        expression: f.fall ? ('frustrated' as const) : ('focus' as const),
+      fight: {
+        round,
+        seconds,
+        down,
+        count: Math.floor(count),
+        notice: notice > 0 || finished ? message : undefined,
+        impact: flash,
+      },
+      ringside: fighters.map(({ hp, stamina, falls, points, hits }) => ({
+        hp,
+        stamina,
+        falls,
+        points,
+        hits,
       })),
+      entities: fighters.map((f, i) => {
+        const win = champion === i
+        const action =
+          finished && champion !== undefined
+            ? win
+              ? 'boxing-victory'
+              : 'boxing-defeat'
+            : f.stagger > 0
+              ? 'recoil'
+              : (f.hands.find((h) => h.stroke)?.stroke?.kind ?? (f.cover > 0 ? f.defense : ''))
+        return {
+          ...avatar('p' + i, slots[i], f.x, sideSign(i as Side) * f.z, action),
+          gloves: f.hands.map((h) => h.point.clone()),
+          body: config.body?.get(i),
+          fall: f.fall,
+          crouch: f.duck,
+          boxing: {
+            champion: win,
+            ghost: i === 0 && slots[1].human < 0,
+            pivot: f.pivot.clone(),
+            rotation: snapshot(f.rotation),
+            nod: f.nod,
+            twist: f.twist,
+            arms: f.hands.map((h) => ({
+              shoulder: h.shoulder.clone(),
+              elbow: h.elbow.clone(),
+              wrist: h.wrist.clone(),
+              rotation: snapshot(h.rotation),
+            })),
+          },
+          expression: win ? 'celebrate' : f.fall ? 'frustrated' : f.stagger > 0 ? 'surprised' : 'focus',
+        }
+      }),
       scores: fighters.map((f, i) => ({
         label: slots[i].name,
         character: slots[i].character,
-        value: '♥ ' + Math.ceil(f.hp) + ' · ⚡ ' + Math.round(f.stamina),
+        value: '♥ ' + Math.ceil(f.hp) + ' · ⚡ ' + Math.round(f.stamina) + ' · ' + f.points + ' pts',
       })),
-      status: words('Asalto ' + round + ' · 0:' + time, 'Round ' + round + ' · 0:' + time),
+      status: words('Asalto ' + round + ' · ' + time, 'Round ' + round + ' · ' + time),
       hint:
-        down !== undefined || interval > 0 || finished || events.current
+        notice > 0 || finished
           ? message
           : words(
-              'Jab rápido, gancho potente. Bloquea o esquiva para recuperar tiempo.',
-              'Jab for speed, hook for power. Block or dodge to buy time.',
+              'Alterna guantes. Protege la cara o baja la guardia para cubrir el cuerpo.',
+              'Alternate hands. Cover your face or lower your guard to protect your body.',
             ),
-      activePlayer: 0,
+      activePlayer: down ?? 0,
       finished,
       winner,
       event: events.current,
@@ -428,10 +609,11 @@ export function createGame(config: GameConfig): GameEngine {
   }
   return {
     track,
-    act: (index, a) => {
-      if (index >= 0 && index < slots.length && slots[index].human === index) command(index as Side, a)
-    },
-    frame,
     step,
+    frame,
+    drainRingSounds: () => sounds.splice(0),
+    act: (index, a) => {
+      if (slots[index]?.human === index) command(index as Side, a)
+    },
   }
 }

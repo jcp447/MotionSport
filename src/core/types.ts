@@ -50,6 +50,8 @@ export interface Action {
 export interface Entity {
   clubAngle?:number;
   gloves?: Vec3[];
+  boxing?: { pivot:Vec3; rotation:Quat; nod:number; twist:number; champion:boolean; ghost:boolean;
+    arms:{shoulder:Vec3;elbow:Vec3;wrist:Vec3;rotation:Quat}[] };
   fall?: number;
   body?: import("../motion/body").BodyPose;
   id: string;
@@ -88,7 +90,9 @@ export interface GameFrame {
   view?: "address" | "putt" | "flight" | "bat" | "field" | "pitcher" | "home-run" | "approach" | "deck";
   golf?: {armed:boolean;power:number;wind:number;bearing:number;angle:number;club:LocalText;card:number[][]};
   table?: {serving:boolean;point:boolean;rally:number};
-  ringside?: {hp:number;stamina:number;falls:number}[];
+  ringside?: {hp:number;stamina:number;falls:number;points:number;hits:number}[];
+  fight?: {round:number; seconds:number; down?:number; count:number; notice?:LocalText;
+    impact?:{position:Vec3;age:number;strength:number;blocked:boolean} };
   event?: { player?:number; cue?:string; call?:string; id: number; kind: "hit" | "score" | "win" | "miss" };
   tennis?: TennisTelemetry;
   volleyball?: VolleyballFrame;
@@ -146,7 +150,12 @@ export type BaseballSound = {
   kind: 'swing' | 'glove' | 'dirt' | 'grass' | 'wall' | 'step' | 'slide' | 'crowd';
   strength: number;
 };
+export interface RingSound {
+  cue: 'bell'|'punch'|'guard'|'air'|'step'|'down'|'crowd'|'count'|'win';
+  strength:number; call?:string; player?:number;
+}
 export interface GameEngine {
+  drainRingSounds?(): RingSound[];
   step(dt: number, nowMs?: number): void;
   act(playerIndex: number, action: Action): void;
   track?(playerIndex: number, pose: MotionPose | null, receivedMs: number): void;

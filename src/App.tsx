@@ -470,6 +470,7 @@ export default function App() {
       )}
       {sport && (
         <Setup
+          camera={camera}
           sport={sport}
           lang={lang}
           peers={peers}
