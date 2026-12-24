@@ -63,6 +63,7 @@ test('links two bowlers to one view and lets only the active phone deliver',asyn
   const contexts=await Promise.all([0,1].map(()=>browser.newContext({viewport:{width:390,height:844}})))
   try {
     const phones=await Promise.all(contexts.map(ctx=>ctx.newPage()))
+    await Promise.all(phones.map(stableArena))
     await page.goto('./')
     for(let i=0;i<2;i++){
       await pairPhone(page,phones[i],i>0)
@@ -78,18 +79,26 @@ test('links two bowlers to one view and lets only the active phone deliver',asyn
     const roll=phones.map(p=>p.getByRole('button',{name:'Lanzar',exact:true}))
     await expect(roll[1]).toBeDisabled()
     await expect(roll[0]).toBeEnabled()
+    const activeRow=card.locator('tbody tr[data-active="true"]')
+    await expect(activeRow).toContainText('Luz')
     await phones[0].bringToFront()
     // Put both deliveries in the same gutter without relying on pin randomness.
     for(let step=0;step<13;step++) await phones[0].getByRole('button',{name:'Mover a la derecha',exact:true}).click()
     for(let step=0;step<13;step++) await phones[0].getByRole('button',{name:'Girar a la derecha',exact:true}).click()
     for(let i=0;i<2;i++){
+      await phones[0].bringToFront()
       await expect(roll[0]).toBeEnabled()
       await roll[0].click()
+      // The console drives the simulation. WebKit can suspend a background
+      // page while the two controller contexts are still responding.
+      await page.bringToFront()
       await expect(card).toHaveAttribute('data-hidden','true')
       await expect(card).toHaveAttribute('data-hidden','false')
+      // The card reappears during the result, before the next bowler is ready.
+      await expect(activeRow).toContainText(i===0?'Luz':'Noa')
     }
     await expect(roll[1]).toBeEnabled()
     await expect(roll[0]).toBeDisabled()
-    await expect(card.locator('tbody tr[data-active="true"]')).toContainText('Noa')
+    await expect(activeRow).toContainText('Noa')
   } finally {await Promise.all(contexts.map(ctx=>ctx.close()))}
 })
