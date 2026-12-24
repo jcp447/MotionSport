@@ -17,7 +17,11 @@ export default defineConfig({
       ...devices['Desktop Firefox'],
       // Console and phone run on the same host. Linux runners may lack
       // multicast DNS, so also offer a local ICE route in this test profile.
-      launchOptions: { firefoxUserPrefs: { 'media.peerconnection.ice.loopback': true } },
+      launchOptions: { firefoxUserPrefs: {
+        'media.peerconnection.ice.loopback': true,
+        'webgl.disabled': false,
+        'webgl.force-enabled': true,
+      } },
     } },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } }
   ],

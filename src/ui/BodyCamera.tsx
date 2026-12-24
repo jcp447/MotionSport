@@ -81,6 +81,14 @@ interface Metrics {
   os:string;browser:string;permission:string;camera:string;video:string;model:string;pose:string;capabilities:string
   lastFrame:number;error:string;fallback:string;recoveries:number;detected:number;linked:number
 }
+function webglAvailable(){
+  try {
+    const gl=document.createElement('canvas').getContext('webgl')
+    if(!gl)return false
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    return true
+  }catch{return false}
+}
 function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HTMLCanvasElement|null,
     report:(metrics:Metrics)=>void,failed:(failure:CameraFailure,error:unknown)=>void){
   const video=document.createElement('video')
@@ -100,6 +108,7 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
   let people:Detection[]=[],ids=new Map<Detection,number>()
   let started=performance.now(),frames=0,poses=0,inferences=0,paints=0
   const {os,browser}=browserEnvironment(navigator)
+  const hasWebGL=webglAvailable()
   const metrics:Metrics={ms:0,hz:0,inferenceHz:0,capture:0,preview:0,inference:0,dropped:0,
     resolution:'',last:0,delegate:'CPU',hardwareTime:false,os,browser,permission:'unknown',camera:'checking',
     video:'waiting',model:'MediaPipe Pose Landmarker Lite',pose:'loading',lastFrame:0,
@@ -109,7 +118,7 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
       `Worker:${typeof Worker==='function'}`,`WebAssembly:${typeof WebAssembly==='object'}`,
       `ImageBitmap:${typeof createImageBitmap==='function'}`,`OffscreenCanvas:${typeof OffscreenCanvas==='function'}`,
       `requestVideoFrameCallback:${typeof HTMLVideoElement.prototype.requestVideoFrameCallback==='function'}`,
-      `WebGL:${typeof WebGLRenderingContext==='function'}`,
+      `WebGL:${hasWebGL}`,
     ].join(' · '),error:'',fallback:'none',recoveries:0}
   const publish=()=>report({...metrics,dropped:budget.dropped,recoveries})
   const loadMainModel=async(delegate:'CPU'|'GPU')=>{
