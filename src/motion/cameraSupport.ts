@@ -14,19 +14,20 @@ export type CameraFailure =
 export type CameraStage = 'camera' | 'playback' | 'model' | 'recognition'
 
 export function classifyCameraError(error: unknown, stage: CameraStage = 'camera'): CameraFailure {
-  const name = error instanceof Error ? error.name : ''
+  const name = error && typeof error === 'object' && 'name' in error ? error.name : ''
   if (name === 'InsecureContextError') return 'insecure-context'
   if (name === 'VideoPlaybackError') return 'playback'
   if (name === 'VideoFrameTimeoutError') return 'frozen'
   if (name === 'ModelInitError') return 'model'
+  // A denied play() or an unavailable model file is not a camera permission failure.
+  if (stage === 'playback') return 'playback'
+  if (stage === 'model') return 'model'
+  if (stage === 'recognition') return 'recognition'
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError')
     return 'permission-denied'
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return 'no-camera'
   if (name === 'NotReadableError' || name === 'TrackStartError') return 'camera-busy'
   if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') return 'constraints'
-  if (stage === 'playback') return 'playback'
-  if (stage === 'model') return 'model'
-  if (stage === 'recognition') return 'recognition'
   if (name === 'TypeError' || name === 'NotSupportedError') return 'unsupported'
   return 'unknown'
 }
@@ -42,26 +43,53 @@ export function browserEnvironment(navigator: Navigator) {
     userAgentData?: { platform?: string; brands?: Array<{ brand: string }> }
   }
   const brands = nav.userAgentData?.brands?.map(({ brand }) => brand).join(' ')
-  const browser = /SamsungBrowser/i.test(ua) ? 'Samsung Internet'
-    : /Edg\//i.test(ua) ? 'Microsoft Edge'
-    : /Firefox|FxiOS/i.test(ua) ? 'Firefox'
-    : /CriOS|Chrome/i.test(ua) ? 'Chrome'
-    : /Safari/i.test(ua) ? 'Safari'
-    : brands || 'Unknown'
+  const browser = /SamsungBrowser/i.test(ua)
+    ? 'Samsung Internet'
+    : /Edg\//i.test(ua)
+      ? 'Microsoft Edge'
+      : /Firefox|FxiOS/i.test(ua)
+        ? 'Firefox'
+        : /CriOS|Chrome/i.test(ua)
+          ? 'Chrome'
+          : /Safari/i.test(ua)
+            ? 'Safari'
+            : brands || 'Unknown'
   const platform = nav.userAgentData?.platform || navigator.platform || ua
-  const os = /Android/i.test(ua) ? 'Android'
-    : /iPhone|iPod/i.test(ua) ? 'iOS'
-    : /iPad/i.test(ua) || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1) ? 'iPadOS'
-    : /Mac/i.test(platform) ? 'macOS'
-    : /Win/i.test(platform) ? 'Windows'
-    : /Linux/i.test(platform) ? 'Linux'
-    : 'Unknown'
+  const os = /Android/i.test(ua)
+    ? 'Android'
+    : /iPhone|iPod/i.test(ua)
+      ? 'iOS'
+      : /iPad/i.test(ua) || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1)
+        ? 'iPadOS'
+        : /Mac/i.test(platform)
+          ? 'macOS'
+          : /Win/i.test(platform)
+            ? 'Windows'
+            : /Linux/i.test(platform)
+              ? 'Linux'
+              : 'Unknown'
   return { os, browser }
 }
 
 export const CAMERA_CONSTRAINTS: MediaStreamConstraints[] = [
-  { audio: false, video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } } },
-  { audio: false, video: { facingMode: { ideal: 'user' }, width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 24 } } },
+  {
+    audio: false,
+    video: {
+      facingMode: { ideal: 'user' },
+      width: { ideal: 640 },
+      height: { ideal: 480 },
+      frameRate: { ideal: 30 },
+    },
+  },
+  {
+    audio: false,
+    video: {
+      facingMode: { ideal: 'user' },
+      width: { ideal: 480 },
+      height: { ideal: 360 },
+      frameRate: { ideal: 24 },
+    },
+  },
   { audio: false, video: { facingMode: { ideal: 'user' } } },
   { audio: false, video: true },
 ]
@@ -94,37 +122,45 @@ export async function cameraPermission(): Promise<PermissionState | 'unknown'> {
   }
 }
 
-export type VideoReady = HTMLVideoElement
-
-export async function waitForVideo(video: VideoReady, timeout = 10000): Promise<void> {
-  const ready = () => video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0
-  if (ready()) return
-  await new Promise<void>((resolve, reject) => {
-    let timer = 0
-    const cleanup = () => {
-      clearTimeout(timer)
-      video.removeEventListener('loadedmetadata', check)
-      video.removeEventListener('loadeddata', check)
-      video.removeEventListener('canplay', check)
-      video.removeEventListener('error', failed)
-    }
+// Some engines won't decode the first frame until play() has been called.
+// Bound the playback promise as well as the media events, and cancel both on teardown.
+export function waitForVideo(video: HTMLVideoElement, signal: AbortSignal, timeout = 10000) {
+  return new Promise<void>((resolve, reject) => {
+    let playing = false
+    const events = ['loadedmetadata', 'loadeddata', 'canplay', 'playing', 'resize']
     const check = () => {
-      if (!ready()) return
-      cleanup()
-      resolve()
+      if (playing && video.readyState >= 2 && video.videoWidth && video.videoHeight) finish()
     }
-    const failed = () => {
-      cleanup()
-      reject(video.error ?? new Error('Video stream could not be decoded'))
+    const failed = () => finish(video.error ?? new Error('Video decoding failed'))
+    const cancel = () => finish(new DOMException('Camera stopped', 'AbortError'))
+    const timer = setTimeout(
+      () =>
+        finish(
+          Object.assign(new Error('Timed out waiting for camera playback'), {
+            name: 'VideoFrameTimeoutError',
+          }),
+        ),
+      timeout,
+    )
+    function finish(error?: unknown) {
+      clearTimeout(timer)
+      for (const event of events) video.removeEventListener(event, check)
+      video.removeEventListener('error', failed)
+      signal.removeEventListener('abort', cancel)
+      if (error) reject(error)
+      else resolve()
     }
-    video.addEventListener('loadedmetadata', check)
-    video.addEventListener('loadeddata', check)
-    video.addEventListener('canplay', check)
+    if (signal.aborted) return cancel()
+    signal.addEventListener('abort', cancel)
+    for (const event of events) video.addEventListener(event, check)
     video.addEventListener('error', failed)
-    timer = window.setTimeout(() => {
-      cleanup()
-      reject(Object.assign(new Error('Timed out waiting for camera video frames'), { name: 'VideoFrameTimeoutError' }))
-    }, timeout)
-    check()
+    try {
+      Promise.resolve(video.play()).then(() => {
+        playing = true
+        check()
+      }, finish)
+    } catch (error) {
+      finish(error)
+    }
   })
 }

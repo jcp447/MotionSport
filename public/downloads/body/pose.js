@@ -6,7 +6,7 @@ async function load(device){
   model=await vision.PoseLandmarker.createFromOptions(files,{
     ...(device==='GPU'?{canvas:new OffscreenCanvas(1,1)}:{}),
     baseOptions:{modelAssetPath:new URL('./lite.task',location.href).href,delegate},
-    runningMode:'VIDEO', numPoses:Math.min(6,players+1),
+    runningMode:'VIDEO', numPoses:players===1?1:Math.min(6,players+1),
     minPoseDetectionConfidence:.55, minTrackingConfidence:.55
   })
 }
@@ -35,6 +35,11 @@ onmessage = async ({data}) => {
     }
     if(data.players){
       players=data.players
+      // WASM also needs a texture context for image input. Fail over before
+      // loading the model twice if only DOM canvases support WebGL.
+      const gl=new OffscreenCanvas(1,1).getContext('webgl2')
+      if(!gl)throw Error('WebGL2 unavailable in worker')
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
       files=await vision.FilesetResolver.forVisionTasks(new URL('.',location.href).href.slice(0,-1))
       await loadWithFallback(data.gpu)
       postMessage({ready:true,delegate})

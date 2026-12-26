@@ -91,6 +91,37 @@ function webglAvailable(){
 }
 function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HTMLCanvasElement|null,
     report:(metrics:Metrics)=>void,failed:(failure:CameraFailure,error:unknown)=>void){
+  // A retry gets a fresh session. Late callbacks and bitmaps from an old
+  // worker must never change the budget or state of its replacement.
+  activeCapture?.()
+  let disposed=false,retryTimer=0,recoveries=0
+  let close:()=>void=()=>{}
+  function dispose(){
+    disposed=true
+    clearTimeout(retryTimer)
+    close()
+    if(activeCapture===dispose)activeCapture=undefined
+  }
+  function launch(){
+    close=session(body,config,m=>report({...m,recoveries}),canvas,(code,error,retry)=>{
+      if(disposed)return
+      if(retry&&recoveries<2){
+        recoveries++
+        retryTimer=window.setTimeout(launch,300*recoveries)
+      }else{
+        dispose()
+        failed(code,error)
+      }
+    })
+  }
+  activeCapture=dispose
+  launch()
+  return dispose
+}
+
+function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metrics:Metrics)=>void,
+    canvas:()=>HTMLCanvasElement|null,failed:(failure:CameraFailure,error:unknown,retry?:boolean)=>void){
+  const controller=new AbortController()
   const video=document.createElement('video')
   video.muted=true
   video.playsInline=true
@@ -98,13 +129,27 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
   video.setAttribute('playsinline','')
   let worker:Worker|undefined,stream:MediaStream|undefined,stopped=false,raf=0,videoFrame=0
   let videoTrack:MediaStreamTrack|undefined,mainLandmarker:PoseLandmarker|undefined
+  const resized=document.createElement('canvas')
   let mainDelegate:'CPU'|'GPU'|undefined,mainFallbackStarted=false,mainGPUAttempted=false
-  const gpuCanvas=document.createElement('canvas')
-  let inferTimer=0,initTimer=0,monitor=0,watchdog=0
+
+  let inferTimer=0,initTimer=0,monitor=0
   const budget=new CameraBudget()
   let lastVideo=-1,lastPaint=-Infinity,ready=false,stalls=0,recovering=false
-  let lastFrameAt=0,framesSinceStart=0,startedAt=performance.now()
-  let recoveries=0,changing=false,useAnimationFrame=false,slowInference=0,gpuAttempted=false
+  let lastFrameAt=0,frameCount=0,lastSent=-1
+  let probe:CanvasRenderingContext2D|null=null,previous:Uint8ClampedArray|undefined
+  // Firefox MediaStreams can advance currentTime with zero decoded frames.
+  // Only after a callback stall, verify progress at watchdog rate (4 Hz).
+  function checkProgress(now:number){
+    if(!probe||video.readyState<2)return
+    try {
+      probe.drawImage(video,0,0,8,8)
+      const pixels=probe.getImageData(0,0,8,8).data
+      if(previous&&pixels.some((v,i)=>v!==previous![i]))lastFrameAt=now
+      previous=pixels
+    }catch{probe=null}
+  }
+  let changing=false,useAnimationFrame=false,slowInference=0,gpuAttempted=false
+  let scratch:OffscreenCanvas|undefined
   let people:Detection[]=[],ids=new Map<Detection,number>()
   let started=performance.now(),frames=0,poses=0,inferences=0,paints=0
   const {os,browser}=browserEnvironment(navigator)
@@ -120,18 +165,19 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
       `requestVideoFrameCallback:${typeof HTMLVideoElement.prototype.requestVideoFrameCallback==='function'}`,
       `WebGL:${hasWebGL}`,
     ].join(' · '),error:'',fallback:'none',recoveries:0}
-  const publish=()=>report({...metrics,dropped:budget.dropped,recoveries})
+  const publish=()=>{if(!stopped)report({...metrics,dropped:budget.dropped})}
   const loadMainModel=async(delegate:'CPU'|'GPU')=>{
     const vision=await loadMainVision()
     const files=await vision.FilesetResolver.forVisionTasks(
-      new URL(import.meta.env.BASE_URL+'downloads/body/',location.origin).href)
+      new URL(import.meta.env.BASE_URL+'downloads/body',location.origin).href)
     return vision.PoseLandmarker.createFromOptions(files,{
-      ...(delegate==='GPU'?{canvas:gpuCanvas}:{}),
+      // Even the WASM delegate uploads textures. Some browsers expose OffscreenCanvas without WebGL.
+      canvas:document.createElement('canvas'),
       baseOptions:{
         modelAssetPath:new URL(import.meta.env.BASE_URL+'downloads/body/lite.task',location.origin).href,
         delegate,
       },
-      runningMode:'VIDEO',numPoses:Math.min(6,body.count+1),
+      runningMode:'VIDEO',numPoses:body.count===1?1:Math.min(6,body.count+1),
       minPoseDetectionConfidence:.55,minTrackingConfidence:.55,
     })
   }
@@ -144,7 +190,7 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
     metrics.inference=data.inference
     if(old!==budget.width&&!changing&&videoTrack?.applyConstraints){
       changing=true
-      const settings=videoTrack.getSettings()
+      const settings=videoTrack.getSettings?.()??{}
       videoTrack.applyConstraints({width:{ideal:budget.width},height:{ideal:budget.width*.75},
         frameRate:{ideal:30}}).then(()=>{metrics.fallback=`capture scaled to ${budget.width}px under load`})
         .catch(()=>{metrics.fallback=`browser retained ${settings.width??video.videoWidth}px camera mode`})
@@ -159,13 +205,17 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
     if(metrics.ms>250){
       budget.dropped++
       metrics.pose='slow'
-      if(++slowInference>=3&&!gpuAttempted&&
+      // Let adaptive downscaling take effect first. Software WebGL can
+      // starve the renderer if we promote an already overloaded device.
+      if(++slowInference>=5&&budget.level===3&&body.gameHz>=40&&hasWebGL&&!gpuAttempted&&
           (metrics.delegate==='CPU'||metrics.delegate.startsWith('CPU'))&&
           (mainLandmarker||typeof OffscreenCanvas==='function')){
         gpuAttempted=true
         metrics.fallback='CPU inference is slow; trying WebGL'
         if(mainLandmarker)void switchMainToGpu(new Error('CPU inference exceeded 250 ms'))
         else {
+          ready=false
+          initTimer=window.setTimeout(()=>void startMainThreadFallback(new Error('Backend switch timed out')),15000)
           try { worker?.postMessage({switchBackend:'GPU'}) }
           catch(error){void startMainThreadFallback(error)}
         }
@@ -181,10 +231,11 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
     metrics.detected=people.length
     metrics.linked=[...body.tracks.values()].filter(track=>!track.lost).length
     metrics.pose=people.length?'active':'no-body'
-    publish()
   }
   async function startMainThreadFallback(workerError:unknown){
     if(stopped||recovering||mainFallbackStarted)return
+    // Start conservatively when inference shares the render thread.
+    budget.level=3
     mainFallbackStarted=true
     recovering=true
     ready=false
@@ -219,7 +270,7 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
       }
     }
     recovering=false
-    fail('recognition',lastError)
+    fail('model',lastError)
   }
   async function switchMainToGpu(cpuError:unknown){
     if(stopped||recovering||mainGPUAttempted||!mainLandmarker)return
@@ -254,7 +305,7 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
     clearTimeout(inferTimer)
     clearTimeout(initTimer)
     clearInterval(monitor)
-    clearInterval(watchdog)
+    controller.abort()
   }
   function release(){
     cancelAnimationFrame(raf)
@@ -263,11 +314,12 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
     videoFrame=0
     worker?.terminate()
     worker=undefined
-    mainLandmarker?.close()
+    try { mainLandmarker?.close() } catch { /* context already lost */ }
     mainLandmarker=undefined
     mainDelegate=undefined
     mainFallbackStarted=false
     mainGPUAttempted=false
+    if(videoTrack)videoTrack.onended=null
     stream?.getTracks().forEach(track=>track.stop())
     stream=undefined
     video.pause()
@@ -278,7 +330,6 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
   function stop(){
     if(stopped)return
     stopped=true
-    if(activeCapture===stop)activeCapture=undefined
     clearTimers()
     release()
     body.clear()
@@ -286,6 +337,7 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
   function fail(failure:CameraFailure,error:unknown){
     if(stopped)return
     metrics.error=cameraErrorText(error)
+    if(failure==='permission-denied')metrics.permission='denied'
     if(!stream)metrics.camera=failure==='permission-denied'?'permission denied'
       :failure==='no-camera'?'not found':metrics.camera==='checking'?'not tested':'unavailable'
     metrics.video=stream?'stopped':'unavailable'
@@ -300,20 +352,23 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
     else raf=requestAnimationFrame(tick)
   }
   function tick(_:number,meta?:VideoFrameCallbackMetadata){
-    if(stopped)return
+    if(stopped||useAnimationFrame&&meta)return
     schedule()
-    const media=meta?.mediaTime??video.currentTime
+    const decoded=video.getVideoPlaybackQuality?.().totalVideoFrames
+    const media=meta?.presentedFrames??meta?.mediaTime??(decoded||video.currentTime)
     if(video.readyState<2||media===lastVideo||!video.videoWidth)return
     lastVideo=media
     const now=performance.now()
-    lastFrameAt=now
-    framesSinceStart++
+    if(!probe||decoded)lastFrameAt=now
+    frameCount=decoded??0
     metrics.lastFrame=now
     metrics.video='live'
     const stamp=meta?.captureTime
     metrics.hardwareTime=stamp!==undefined&&stamp>0&&stamp<=now
-    const at=Math.max(metrics.last+.01,mainLandmarker?now:
-      metrics.hardwareTime?stamp!:Math.min(meta?.presentationTime??now,now))
+    // Some tracks report captureTime on a different clock. A stale
+    // hardware stamp must not starve a live, newly presented stream.
+    if(metrics.hardwareTime&&now-stamp!>250)metrics.hardwareTime=false
+    const at=Math.max(lastSent+.01,metrics.hardwareTime?stamp!:Math.min(meta?.presentationTime??now,now))
     frames++
     // Always draw live video. Overlay only recently accepted landmarks.
     const view=canvas()
@@ -323,15 +378,22 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
       lastPaint=now
     }
     if(!ready)return
-    if(!mainLandmarker&&now-at>250){budget.dropped++;return}
+    if(now-at>250){budget.dropped++;return}
     if(!budget.begin(now))return
-    inferTimer=window.setTimeout(()=>void startMainThreadFallback(new Error('Pose worker inference timed out')),metrics.delegate==='GPU'?16000:6000)
+    lastSent=at
+    if(!mainLandmarker)inferTimer=window.setTimeout(()=>void startMainThreadFallback(new Error('Pose worker inference timed out')),metrics.delegate==='GPU'||!inferences?16000:6000)
     const w=Math.min(video.videoWidth,budget.width)
-    const h=Math.round(w*video.videoHeight/video.videoWidth)
+    const h=Math.max(1,Math.round(w*video.videoHeight/video.videoWidth))
     if(mainLandmarker){
       try {
         const inferenceStart=performance.now()
-        const result=mainLandmarker.detectForVideo(video,at)
+        let input:HTMLCanvasElement|HTMLVideoElement=video
+        if(w<video.videoWidth){
+          if(resized.width!==w||resized.height!==h){resized.width=w;resized.height=h}
+          const ctx=resized.getContext('2d')
+          if(ctx){ctx.drawImage(video,0,0,w,h);input=resized}
+        }
+        const result=mainLandmarker.detectForVideo(input,at)
         const inference=performance.now()-inferenceStart
         acceptPose({time:at,inference,people:result.landmarks.map((image,index)=>({
           image:image.map(point=>({x:point.x,y:point.y,z:point.z,visibility:point.visibility??0})),
@@ -353,12 +415,15 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
         }
       }
       if(typeof OffscreenCanvas==='function'){
-        metrics.fallback='createImageBitmap failed; using OffscreenCanvas'
-        const source=new OffscreenCanvas(w,h)
-        const context=source.getContext('2d')
-        if(!context)throw new Error('OffscreenCanvas 2D context is unavailable')
-        context.drawImage(video,0,0,w,h)
-        return source.transferToImageBitmap()
+        try {
+          metrics.fallback='createImageBitmap failed; using OffscreenCanvas'
+          if(!scratch||scratch.width!==w||scratch.height!==h)scratch=new OffscreenCanvas(w,h)
+          const source=scratch
+          const context=source.getContext('2d')
+          if(!context)throw new Error('OffscreenCanvas 2D context is unavailable')
+          context.drawImage(video,0,0,w,h)
+          return source.transferToImageBitmap()
+        } catch(error) { bitmapError=error }
       }
       if(typeof createImageBitmap==='function'){
         try {
@@ -371,9 +436,10 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
       if(typeof VideoFrame==='function')return new VideoFrame(video,{timestamp:Math.round(at*1000)})
       throw new Error(`This browser cannot transfer camera frames to the local pose worker: ${cameraErrorText(bitmapError)}`)
     }
+    const target=worker
     const bitmap=makeImage()
     bitmap.then(image=>{
-      if(stopped){image.close();return}
+      if(stopped||!target||target!==worker){image.close();return}
       if(performance.now()-at>250){
         image.close()
         clearTimeout(inferTimer)
@@ -384,13 +450,19 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
       const width='width' in image?image.width:image.displayWidth
       const height='height' in image?image.height:image.displayHeight
       metrics.resolution=video.videoWidth+'×'+video.videoHeight+' → '+width+'×'+height
-      try { worker!.postMessage({image,time:at},[image]) }
+      try { target.postMessage({image,time:at},[image]) }
       catch(error){image.close();void startMainThreadFallback(error)}
     }).catch(error=>void startMainThreadFallback(error))
   }
-  const reportTimer=window.setInterval(()=>{
+  let lastCheck=performance.now()
+  monitor=window.setInterval(()=>{
     if(stopped)return
     const now=performance.now(),elapsed=now-started
+    // A long synchronous WASM warm-up can suspend both timer and video
+    // callbacks. Give the decoder a chance to present before diagnosing a stall.
+    const blocked=now-lastCheck>950
+    lastCheck=now
+    if(blocked&&lastFrameAt)lastFrameAt=now
     if(elapsed>=950){
       metrics.capture=frames*1000/elapsed
       metrics.preview=paints*1000/elapsed
@@ -399,15 +471,27 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
       started=now
       frames=poses=inferences=paints=0
     }
-    if(!useAnimationFrame&&typeof video.requestVideoFrameCallback==='function'&&
-        now-startedAt>1800&&framesSinceStart===0){
+    if(lastFrameAt&&!useAnimationFrame&&typeof video.requestVideoFrameCallback==='function'&&
+        now-lastFrameAt>950){
+      // A stalled callback is not necessarily a stalled video. Try polling
+      // decoded frames before reopening the device, even after a good start.
+      if(!frameCount){
+        const thumb=document.createElement('canvas')
+        thumb.width=thumb.height=8
+        probe=thumb.getContext('2d',{willReadFrequently:true})
+      }
+      lastVideo=frameCount||video.currentTime
       if(videoFrame&&typeof video.cancelVideoFrameCallback==='function')video.cancelVideoFrameCallback(videoFrame)
       videoFrame=0
       useAnimationFrame=true
       metrics.fallback='requestVideoFrameCallback→requestAnimationFrame'
       schedule()
     }
-    if(stream&&ready&&lastFrameAt&&now-lastFrameAt>4000)void recover('frozen',new Error('No new camera video frame for more than 4 seconds'))
+    if(probe&&!frameCount)checkProgress(now)
+    if(lastFrameAt&&now-lastFrameAt>4000){
+      recover('frozen',new Error('No new camera video frame for more than 4 seconds'))
+      return
+    }
     publish()
   },250)
   async function start(){
@@ -416,8 +500,7 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
     if(typeof mediaDevices?.getUserMedia!=='function')throw Object.assign(new Error('navigator.mediaDevices.getUserMedia is unavailable'),{name:'NotSupportedError'})
     if(typeof WebAssembly!=='object')
       throw Object.assign(new Error('This browser needs WebAssembly for local pose tracking'),{name:'NotSupportedError'})
-    metrics.permission=await cameraPermission()
-    if(stopped)return
+    void cameraPermission().then(value=>{if(!stream)metrics.permission=value})
     metrics.error=''
     metrics.pose='loading model'
     publish()
@@ -429,24 +512,22 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
     const track=stream.getVideoTracks()[0]
     if(!track)throw Object.assign(new Error('Camera stream has no video track'),{name:'NotFoundError'})
     metrics.camera='available'
+    metrics.permission='granted'
+    videoTrack=track
     track.onended=()=>void recover('frozen',new Error('Camera video track ended'))
     video.srcObject=stream
     metrics.resolution='Waiting for camera metadata'
     try {
-      await waitForVideo(video)
-      await video.play()
+      await waitForVideo(video,controller.signal)
     } catch(error) {
       if(error instanceof Error&&error.name==='VideoFrameTimeoutError')throw error
       throw Object.assign(new Error(cameraErrorText(error)),{name:'VideoPlaybackError'})
     }
     if(stopped)return
-    const settings=track.getSettings()
+    const settings=track.getSettings?.()??{}
     metrics.resolution=`${settings.width??video.videoWidth}×${settings.height??video.videoHeight} @ ${settings.frameRate?.toFixed(1)??'?'} FPS`
     metrics.video='live'
-    videoTrack=track
     lastFrameAt=performance.now()
-    startedAt=lastFrameAt
-    framesSinceStart=0
     publish()
     schedule()
     if(typeof Worker!=='function'){
@@ -455,10 +536,11 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
     }
     try { worker=new Worker(new URL(import.meta.env.BASE_URL+'downloads/body/pose.js',location.origin)) }
     catch(error){await startMainThreadFallback(new Error(`Could not create the local pose worker: ${cameraErrorText(error)}`));return}
+    const source=worker
     worker.onerror=event=>void startMainThreadFallback(new Error(event.message||'Pose worker failed to load'))
     initTimer=window.setTimeout(()=>void startMainThreadFallback(new Error('Timed out loading the local pose model in a worker')),45000)
     worker.onmessage=({data})=>{
-      if(stopped)return
+      if(stopped||source!==worker)return
       if(data.error){
         const error=new Error(String(data.error))
         void startMainThreadFallback(error)
@@ -485,48 +567,22 @@ function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HT
     try { worker.postMessage({players:body.count,gpu:new URLSearchParams(location.search).get('bodyGPU')==='1'}) }
     catch(error){await startMainThreadFallback(new Error(`Could not initialize the pose worker: ${cameraErrorText(error)}`))}
   }
-  async function recover(failure:CameraFailure,error:unknown){
-    if(stopped||recovering)return
-    recovering=true
+  function recover(failure:CameraFailure,error:unknown){
+    if(stopped)return
     metrics.error=cameraErrorText(error)
     metrics.pose='recovering'
     metrics.camera='reconnecting'
     metrics.video='recovering'
-    metrics.recoveries=++recoveries
-    metrics.fallback=`automatic recovery ${recoveries}/2 after ${failure}`
+    metrics.fallback='automatic recovery after '+failure
     publish()
-    clearTimeout(inferTimer)
-    clearTimeout(initTimer)
-    release()
-    body.clear()
-    if(recoveries>2){
-      recovering=false
-      fail(failure,error)
-      return
-    }
-    try {
-      await new Promise(resolve=>window.setTimeout(resolve,300))
-      if(stopped)return
-      await start()
-      recovering=false
-    } catch(retryError) {
-      recovering=false
-      fail(classifyCameraError(retryError,'camera'),retryError)
-    }
+    stop()
+    failed(failure,error,true)
   }
-  activeCapture?.()
-  activeCapture=stop
   void start().catch(error=>{
     const failure=classifyCameraError(error,'camera')
     if(failure==='playback'||failure==='frozen')void recover(failure,error)
     else fail(failure,error)
   })
-  watchdog=window.setInterval(()=>{
-    if(stopped||recovering||!stream)return
-    const now=performance.now()
-    if(!lastFrameAt||now-lastFrameAt>4000)void recover('frozen',new Error('No new camera video frame for more than 4 seconds'))
-  },1000)
-  monitor=reportTimer
   return stop
 }
 const fmt=(v?:Vec3)=>v?[v.x,v.y,v.z].map(x=>x.toFixed(2)).join(' '):'—'
@@ -547,21 +603,31 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
   useEffect(()=>{
     if(!enabled||finished)return
     setStats(undefined)
-    const stop=capture(body,config,()=>view.current,metrics=>{
+    setError(null)
+    const connect=()=>capture(body,config,()=>view.current,metrics=>{
       setStats({...metrics,next:body.next})
     },(failure,raw)=>{
       setError({failure,message:cameraErrorText(raw)})
       callbacks.current.failed(`${failure}: ${cameraErrorText(raw)}`)
       callbacks.current.resume()
     })
-    const leave=()=>{stop();callbacks.current.failed()}
-    const hidden=()=>{if(document.hidden)leave()}
-    document.addEventListener('visibilitychange',hidden)
+    // Release on backgrounding without treating a tab switch as a
+    // permission failure. Keep the saved preference and restart on return.
+    let stop:(()=>void)|undefined
+    const leave=()=>{stop?.();stop=undefined}
+    const visible=()=>{
+      if(document.hidden)leave()
+      else stop??=connect()
+    }
+    visible()
+    document.addEventListener('visibilitychange',visible)
     window.addEventListener('pagehide',leave)
+    window.addEventListener('pageshow',visible)
     return ()=>{
-      document.removeEventListener('visibilitychange',hidden)
+      document.removeEventListener('visibilitychange',visible)
       window.removeEventListener('pagehide',leave)
-      stop()
+      window.removeEventListener('pageshow',visible)
+      leave()
     }
   },[body,config,enabled,finished,attempt])
 

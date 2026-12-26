@@ -4,6 +4,7 @@ import {
   browserEnvironment,
   classifyCameraError,
   requestCamera,
+  waitForVideo,
 } from '../src/motion/cameraSupport'
 
 describe('camera support', () => {
@@ -21,11 +22,14 @@ describe('camera support', () => {
   })
 
   it('uses capability-based browser details for diagnostics, including iPadOS desktop mode', () => {
-    expect(browserEnvironment({
-      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Version/17 Safari/605.1.15',
-      platform: 'MacIntel',
-      maxTouchPoints: 5,
-    } as Navigator)).toEqual({ os: 'iPadOS', browser: 'Safari' })
+    expect(
+      browserEnvironment({
+        userAgent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Version/17 Safari/605.1.15',
+        platform: 'MacIntel',
+        maxTouchPoints: 5,
+      } as Navigator),
+    ).toEqual({ os: 'iPadOS', browser: 'Safari' })
   })
 
   it('retries progressively weaker capture constraints before reporting configuration failure', async () => {
@@ -63,4 +67,29 @@ describe('camera support', () => {
     expect(getUserMedia).toHaveBeenCalledTimes(CAMERA_CONSTRAINTS.length)
     expect(CAMERA_CONSTRAINTS.at(-1)).toEqual({ audio: false, video: true })
   })
+})
+
+it('separates camera access errors from playback and model errors', () => {
+  expect(classifyCameraError({ name: 'NotAllowedError' }, 'playback')).toBe('playback')
+  expect(classifyCameraError({ name: 'NotFoundError' }, 'model')).toBe('model')
+  expect(classifyCameraError({ name: 'NotAllowedError' })).toBe('permission-denied')
+})
+
+it('plays before waiting for decoded data and cancels pending startup', async () => {
+  const video = Object.assign(new EventTarget(), {
+    readyState: 0,
+    videoWidth: 0,
+    videoHeight: 0,
+    play: vi.fn(async () => {}),
+  })
+  const controller = new AbortController()
+  const pending = waitForVideo(video as unknown as HTMLVideoElement, controller.signal)
+  expect(video.play).toHaveBeenCalledOnce()
+  Object.assign(video, { readyState: 2, videoWidth: 640, videoHeight: 480 })
+  video.dispatchEvent(new Event('loadeddata'))
+  await pending
+  video.play.mockImplementation(() => new Promise<void>(() => {}))
+  const cancelled = waitForVideo(video as unknown as HTMLVideoElement, controller.signal)
+  controller.abort()
+  await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
 })
