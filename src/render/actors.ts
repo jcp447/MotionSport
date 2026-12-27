@@ -318,6 +318,7 @@ export class Athlete extends THREE.Group {
       this.head.rotation.z+=rig.twist*.5
       this.arms.forEach((node,i)=>{
         const arm=rig.arms[i], side=i?1:-1
+        node.scale.setScalar(1.12)
         node.position.copy(e.gloves![i])
         const elbow=new THREE.Vector3().copy(arm.elbow)
         if(fall||celebrate||loss){

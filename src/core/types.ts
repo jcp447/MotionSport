@@ -92,7 +92,7 @@ export interface GameFrame {
   table?: {serving:boolean;point:boolean;rally:number};
   ringside?: {hp:number;stamina:number;falls:number;points:number;hits:number}[];
   fight?: {round:number; seconds:number; down?:number; count:number; notice?:LocalText;
-    impact?:{position:Vec3;age:number;strength:number;blocked:boolean} };
+    trails:{position:Vec3;age:number;strength:number}[][]; impact?:{position:Vec3;age:number;strength:number;blocked:boolean;attacker:number} };
   event?: { player?:number; cue?:string; call?:string; id: number; kind: "hit" | "score" | "win" | "miss" };
   tennis?: TennisTelemetry;
   volleyball?: VolleyballFrame;

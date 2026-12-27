@@ -37,6 +37,11 @@ function mitt(i: number) {
     world: new Vector3(),
     camera: new Vector3(),
     seen: false,
+    extension: 0,
+    sample: -1,
+    depth: 0,
+    rest: 0,
+    returning: false,
     ready: false,
     velocity: new Vector3(),
     rotation: new Quaternion(),
@@ -55,6 +60,7 @@ export function fighter() {
     phoneAge: 0,
     drive: new Vector3(),
     phoneReady: true,
+    retract: 0,
     x: 0,
     z: 0.56,
     duck: 0,
@@ -122,12 +128,26 @@ export function stance(f: Fighter, side: Side, b: BodyPose | undefined, dt: numb
   const [right, left] = f.hands.map((h) =>
     h.stroke ? (h.stroke.source === 'button' ? travel(h.stroke) : clamp((h.raw.z - 0.25) * 1.8)) : 0,
   )
-  const lean = clamp((b?.lean ?? 0) * weight, -0.36, 0.32)
-  const tilt = clamp((b?.tilt ?? 0) * weight, -0.49, 0.49)
+  const pitch = b?.lean ?? 0
+  const roll = b?.tilt ?? 0
+  const lean =
+    (pitch < 0 ? -Math.min(0.4, Math.max(0, -pitch - 0.023) * 2.65) : Math.min(0.32, pitch)) * weight
+  const tilt = Math.sign(roll) * Math.min(0.49, Math.max(0, Math.abs(roll) - 0.023) * 2.7) * weight
   const slip = f.cover > 0 && f.defense === 'dodge' ? f.offset : 0
   const sign = sideSign(side)
-  f.x += (-sign * clamp((b?.shift ?? 0) * weight - tilt * 0.52 + slip * 0.58, -0.52, 0.52) - f.x) * blend
-  f.z += (0.56 + f.stride + f.kick - Math.max(right, left) * 0.048 - lean * 0.19 - f.z) * blend
+  f.x +=
+    (-sign *
+      clamp(
+        Math.sign(b?.shift ?? 0) * Math.max(0, Math.abs(b?.shift ?? 0) - 0.014) * weight -
+          tilt * 0.52 +
+          slip * 0.58,
+        -0.52,
+        0.52,
+      ) -
+      f.x) *
+    blend
+  f.z +=
+    (0.56 + f.stride + f.kick - Math.max(right, left) * 0.048 - lean * (lean < 0 ? 0.46 : 0.19) - f.z) * blend
   f.duck += (clamp((b?.crouch ?? 0) * 1.46, 0, 0.42) * weight - f.duck) * blend
   f.lean += (lean * 0.62 + 0.035 + Math.max(right, left) * 0.04 - f.kick * 0.68 - f.lean) * blend
   f.tilt += (tilt * 0.84 - slip * 0.58 + f.twist * 0.24 - f.tilt) * blend
@@ -171,7 +191,7 @@ export function position(f: Fighter, side: Side, i: number, b: BodyPose | undefi
   if (b && confidence > 0) {
     // BodyFusion reports each wrist relative to its own shoulder in athlete axes.
     const tracked = b[key].clone().add(shoulder)
-    tracked.z += 0.082
+    tracked.z += 0.082 + h.depth
     if (phone) tracked.addScaledVector(forward, 0.044)
     p.lerp(tracked, confidence)
   }
@@ -184,7 +204,7 @@ export function position(f: Fighter, side: Side, i: number, b: BodyPose | undefi
       p.lerp(new Vector3(a.aim * 0.48 + s * 0.052, (a.low ? 1.048 : 1.615) - f.duck, 0.855), t)
       if (a.kind === 'hook') p.x += s * 0.24 * arc
       if (a.kind === 'uppercut') p.y -= 0.32 * arc
-    } else if (a.source === 'phone' && phone) {
+    } else if (phone && (a.source === 'phone' || f.drive.z > 0.14)) {
       // Inertial displacement is bounded. Keep steering the fist during extension.
       const thrust = Math.hypot(Math.max(0, f.drive.z), Math.max(0, f.drive.y) * 0.86, f.drive.x * 0.8)
       const reach = ease((thrust - 0.095) / 0.27) * clamp((a.duration + 0.12 - a.age) / 0.12)
@@ -196,11 +216,19 @@ export function position(f: Fighter, side: Side, i: number, b: BodyPose | undefi
       )
       if (a.kind === 'hook') target.x += s * 0.26 * arc
       if (a.kind === 'uppercut') target.y -= 0.35 * arc
+      // Even a high-confidence wrist can be foreshortened. Fuse depth
+      // separately, preserving lateral aim and the actual guard height.
+      const trackedZ = p.z
       p.lerp(target, reach * (1 - confidence))
+      if (a.kind === 'straight' && f.drive.z > 0) {
+        const missing = clamp((0.69 - trackedZ) / 0.28)
+        p.z += Math.max(0, target.z - p.z) * reach * confidence * missing
+        p.x += (target.x - p.x) * reach * confidence * missing * 0.54
+      }
     }
     // A small extension along the measured forearm, never a snap to the opponent.
     if (confidence > 0.45 && a.source !== 'button' && p.z > 0.38)
-      p.addScaledVector(p.clone().sub(shoulder).normalize(), 0.096 * confidence)
+      p.addScaledVector(p.clone().sub(shoulder).normalize(), 0.117 * confidence)
   }
   p.z = Math.max(0.107, p.z)
   const face = new Vector3(0, 1.65, 0).applyQuaternion(f.rotation).add(f.pivot)

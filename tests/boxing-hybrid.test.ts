@@ -1,3 +1,6 @@
+import { Quaternion } from 'three'
+import { BoxingGrip } from '../src/motion/boxingGrip'
+import { stringsToPhone } from '../src/motion/grip'
 import { describe, expect, it, vi } from 'vitest'
 import { Vector3 } from 'three'
 import { createGame } from '../src/games/boxing'
@@ -205,3 +208,168 @@ describe('boxing · shared glove contacts', () => {
     expect(g.frame().ringside![1].falls).toBe(3)
   })
 })
+
+describe('boxing · gesture and presentation regressions', () => {
+  it.each(['left', 'right'] as const)(
+    'uses the leading long edge and keeps world acceleration for %s',
+    (hand) => {
+      const grip = new BoxingGrip()
+      for (const sign of [-1, 1]) {
+        const raw = phone(0, hand, 6)
+        raw.epoch = sign + 2
+        raw.q = new Quaternion()
+          .setFromAxisAngle(new Vector3(0, 1, 0), (sign * Math.PI) / 2)
+          .multiply(stringsToPhone(hand))
+        const pose = grip.read(raw)
+        expect(new Vector3(0, 0, 1).applyQuaternion(pose.q).z).toBeCloseTo(1)
+        expect(pose.acceleration).toEqual(raw.acceleration)
+        const g = createGame(cfg)
+        for (let n = 0; n < 65; n++) {
+          const sample = {
+            ...raw,
+            time: n * 16,
+            acceleration: { x: 0, y: 0, z: n < 10 ? 0 : n < 21 ? 6 : n < 30 ? -6 : 0 },
+          }
+          g.track!(0, grip.read(sample), sample.time)
+          g.step(0.016)
+        }
+        expect(g.frame().ringside![0].hits).toBe(1)
+      }
+    },
+  )
+  it.each(['left', 'right'] as const)(
+    'fills in missing depth with the %s phone without a duplicate on return',
+    (hand) => {
+      const b = neutral()
+      b.hand = hand
+      b[hand].set(0, 0.24, 0.17)
+      const g = withBodies(b)
+      for (let n = 0; n < 90; n++) {
+        const sample = phone(n * 16, hand, n < 20 ? 0 : n < 33 ? 7 : n < 43 ? -6 : 0)
+        g.track!(0, sample, sample.time)
+        g.step(0.016)
+      }
+      expect(g.frame().ringside![0].hits).toBe(1)
+    },
+  )
+  it('distinguishes dead zone, slip, lean back and crouch', () => {
+    const b = neutral(),
+      g = withBodies(b)
+    b.tilt = 0.02
+    advance(g, 20)
+    const origin = g.frame().entities[0]
+    expect(origin.x).toBeCloseTo(0)
+    b.tilt = 0.17
+    advance(g, 15)
+    expect(Math.abs(g.frame().entities[0].x)).toBeGreaterThan(0.18)
+    b.tilt = 0
+    b.lean = -0.15
+    advance(g, 15)
+    expect(g.frame().entities[0].z - origin.z).toBeGreaterThan(0.14)
+    b.crouch = 0.2
+    advance(g, 15)
+    expect(g.frame().entities[0].crouch).toBeGreaterThan(0.24)
+    expect(g.drainRingSounds!().some((s) => s.cue === 'air')).toBe(false)
+  })
+  it.each([0, 1])('keeps the trace of a missed punch from corner %i without a flash', (i) => {
+    const g = createGame(cfg)
+    g.act(1 - i, action('dodge'))
+    g.act(i, action('jab'))
+    let seen = false
+    for (let j = 0; j < 40; j++) {
+      g.step(1 / 60)
+      const f = g.frame().fight!
+      seen ||= f.trails.slice(i * 2, i * 2 + 2).some((t) => t.length > 1)
+      expect(f.impact).toBeUndefined()
+    }
+    expect(seen).toBe(true)
+    expect(g.frame().fight!.trails.flat()).toHaveLength(0)
+  })
+  it('marks guards distinctly, preserves corner identity and scales strength', () => {
+    function hit(i: number, power: number, block = false) {
+      const g = createGame(cfg)
+      if (block) g.act(1 - i, action('block'))
+      g.act(i, action('straight', power))
+      for (let j = 0; j < 32; j++) {
+        g.step(1 / 60)
+        const impact = g.frame().fight!.impact
+        if (impact) return impact
+      }
+      throw Error('missing contact')
+    }
+    expect(hit(1, 0.9, true)).toMatchObject({ attacker: 1, blocked: true })
+    expect(hit(0, 0.7)).toMatchObject({ attacker: 0, blocked: false })
+    expect(hit(1, 1).strength).toBeGreaterThan(hit(1, 0.33).strength)
+  })
+  it('voices each digit exactly once through ten on a KO', () => {
+    const g = createGame(cfg)
+    let calls: string[] = []
+    for (let i = 0; i < 7200 && !g.frame().finished; i++) {
+      if (i % 40 === 0 && g.frame().fight!.down === undefined) g.act(0, action('uppercut', 1))
+      g.step(1 / 60)
+      for (const s of g.drainRingSounds!()) {
+        if (s.cue === 'down') calls = []
+        if (s.cue === 'count') calls.push(s.call!)
+      }
+    }
+    expect(calls).toEqual('1 2 3 4 5 6 7 8 9 10'.split(' '))
+    expect(g.frame().finished).toBe(true)
+  })
+})
+
+it('rejects isolated acceleration and braking on the way back', () => {
+  const g = createGame(cfg)
+  const values = [
+    0,
+    0,
+    24,
+    ...Array(24).fill(0),
+    ...Array(8).fill(-9),
+    ...Array(6).fill(9),
+    ...Array(25).fill(0),
+  ]
+  values.forEach((v, n) => {
+    g.track!(0, phone(n * 16, 'right', v), n * 16)
+    g.step(0.016)
+  })
+  expect(g.drainRingSounds!().some((s) => s.cue === 'air')).toBe(false)
+})
+
+it.each(['right', 'left'] as const)(
+  'uses elbow opening for a foreshortened %s direct and ignores retraction',
+  (hand) => {
+    const body = new BodyFusion(1)
+    const g = createGame({ ...cfg, body })
+    const point = (x: number, y: number, z = 0) => ({ x, y, z, visibility: 1 })
+    const side = hand === 'right' ? -1 : 1
+    const k = hand === 'right' ? 12 : 11
+    let extended = 0
+    for (let n = 0; n < 150; n++) {
+      const t = (n * 1000) / 60
+      if (n % 2 === 0) {
+        const world = Array.from({ length: 33 }, () => point(0, 0))
+        for (const j of [11, 12]) {
+          const s = j === 11 ? 1 : -1
+          world[j] = point(0.18 * s, -0.5)
+          world[j + 2] = point(0.21 * s, -0.23)
+          world[j + 4] = point(0.23 * s, 0.04)
+          world[j + 12] = point(0.1 * s, 0)
+          world[j + 14] = point(0.1 * s, 0.4)
+          world[j + 16] = point(0.1 * s, 0.82)
+        }
+        const u = Math.max(0, Math.min(1, (n - 70) / 12, (98 - n) / 12))
+        world[k + 2] =
+          n < 36
+            ? point(0.2 * side, -0.78)
+            : point(side * (0.4 - 0.27 * u), -0.32 - 0.27 * u, -0.08 - 0.1 * u)
+        world[k + 4] = n < 36 ? point(0.2 * side, -1.06) : point(side * 0.085, -0.68, -0.17 - 0.15 * u)
+        body.ingest([{ image: world.map((p) => point(0.5 + 0.4 * p.x, 0.56 + 0.4 * p.y)), world }], t)
+      }
+      body.step(t)
+      g.step(1 / 60)
+      if (n >= 70) extended = Math.max(extended, g.frame().entities[0].gloves![k === 12 ? 0 : 1].z)
+    }
+    expect(extended).toBeGreaterThan(0.6)
+    expect(g.frame().ringside![0].hits).toBe(1)
+  },
+)

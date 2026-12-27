@@ -4,7 +4,7 @@
 
 Deja espacio para golpear al aire. Sujeta el móvil con seguridad y usa movimientos cortos. No hace falta golpear fuerte ni acercarse al contrincante real.
 
-- **Cámara y móvil.** Levanta la mano del mando al ver tu nombre. La cámara aporta la postura y ambas muñecas. El móvil mide el giro, la aceleración y la intensidad del guante que lo sostiene. Vuelve a la guardia entre golpes.
+- **Cámara y móvil.** Levanta la mano del mando al ver tu nombre. Después de calibrar el teléfono en plano, ponte en guardia con el borde largo de los cuatro dedos hacia el rival. El boxeo reconoce cualquiera de los dos bordes y conserva la selección hasta que recalibres o cambies de mano. La cámara aporta la postura, los codos y ambas muñecas. El móvil mide el giro, la aceleración y la intensidad del guante que lo sostiene. Vuelve a la guardia entre golpes.
 - **Solo cámara.** Activa la cámara y elige jugar desde la consola sin vincular un mando. Para un duelo, marca «Dos jugadores solo con cámara» y levantad la mano por turnos durante la calibración.
 - **Solo móvil.** Usa el gesto para el guante del mando. Los botones permiten usar la otra mano, protegerte, atacar al cuerpo, esquivar y cambiar la distancia. El control de dirección permite escoger el lado de la esquiva.
 
@@ -18,10 +18,12 @@ Cada mano tiene su propio recorrido, gasto de energía y recuperación. El motor
 
 ## Referencia y validación
 
-Se revisaron muestras cada cinco segundos a lo largo del vídeo de referencia de 18 min 45 s y fotogramas consecutivos de secuencias seleccionadas. La referencia permite observar el resultado visual de la IA y el ritmo, sin revelar su algoritmo. Los tiempos y las reglas de puntuación de MotionSport son decisiones propias.
+En la revisión de guantes y esquivas se examinaron muestras cada diez segundos a lo largo del vídeo de referencia de 18 min 45 s y fotogramas consecutivos de secuencias seleccionadas. La referencia permite observar el resultado visual de la IA y el ritmo, sin revelar su algoritmo. Los tiempos y las reglas de puntuación de MotionSport son decisiones propias.
 
 | Secuencia | Observación | Aplicación |
 | --- | --- | --- |
+| 00:24,8–00:25,3 | El contacto destaca en la guardia con un destello de color. | Estela del recorrido, anillo de bloqueo y destello radial al conectar. |
+| 00:39–00:50 | La vista se eleva, la cuenta ocupa el centro y se interrumpe al levantarse el rival. | Dígito animado por segundo y reloj de siete segmentos detenido durante la cuenta. |
 | 04:59–05:01 | El contacto se distingue por un destello breve, la reacción del rival y la vuelta a la guardia. | Destello en el punto de contacto, respuesta del torso y cabeza, recuperación de cada mano. |
 | 17:29–17:31 | La cámara cercana mantiene visible al rival a través del primer luchador. | Cuerpo semitransparente y guantes opacos en individual. En duelo, cámara oblicua compartida para ver ambos lados. |
 | 17:49–17:54 | Se distinguen el intercambio, el golpe, la caída y la reacción del público. | Impacto, pérdida de equilibrio y sonido de llegada al suelo separados. |

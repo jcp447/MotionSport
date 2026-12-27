@@ -26,3 +26,23 @@
   .ring-hud section {width:32%;padding:.28em .38em}
   .ring-hud section small {display:none}
 }
+.ring-clock {
+  background:linear-gradient(180deg,#182339,#060d1c 45%);
+  border:1px solid #718398;box-shadow:0 .2em .5em #0005,inset 0 0 0 3px #050c18;
+  padding:.22em .75em .38em;
+}
+.ring-clock small {color:#ebf3ff;letter-spacing:.17em;font-size:.52em;margin-bottom:.3em}
+.ring-led {color:#ffb446;filter:drop-shadow(0 0 3px #ff692e88);width:3.1em;display:block}
+.ring-number {
+  position:absolute;left:50%;top:42%;transform:translate(-50%,-50%) skewX(-8deg);
+  font:1000 clamp(58px,11cqw,168px)/1 system-ui;color:#ffdd52;
+  -webkit-text-stroke:.025em #fff7cf;
+  text-shadow:0 .045em #e8571b,0 .085em #56270e,0 .1em .16em #0008;
+  animation:ring-pulse .84s ease-out both;
+}
+@keyframes ring-pulse {
+  0% {scale:1.28;opacity:.1}
+  18%,72% {scale:1;opacity:1}
+  100% {scale:.92;opacity:.72}
+}
+@media (prefers-reduced-motion:reduce){.ring-number{animation:none}}

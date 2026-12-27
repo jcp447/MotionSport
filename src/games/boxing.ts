@@ -47,6 +47,7 @@ export function createGame(config: GameConfig): GameEngine {
     champion: Side | undefined,
     notice = 0
   let flash: NonNullable<GameFrame['fight']>['impact']
+  const traces = Array.from({ length: 4 }, () => [] as NonNullable<GameFrame['fight']>['trails'][number])
   let message = words('Al centro del cuadrilátero', 'Meet in the ring')
   function show(text: LocalText, seconds = 0.65) {
     message = text
@@ -68,6 +69,9 @@ export function createGame(config: GameConfig): GameEngine {
       f.cover = f.stride = f.stagger = f.offset = f.combo = f.nod = f.twist = f.kick = 0
       for (const h of f.hands) {
         h.stroke = null
+        h.depth = h.extension = 0
+        h.sample = -1
+        h.returning = false
         h.seen = h.ready = false
         h.cooldown = 0
         h.velocity.setScalar(0)
@@ -94,7 +98,7 @@ export function createGame(config: GameConfig): GameEngine {
   }
   function getUp(i: Side) {
     const f = fighters[i]
-    if (down !== i || count < 0.65 || f.recovery > 0) return
+    if (down !== i || count >= 10 || count < 0.65 || f.recovery > 0) return
     f.recovery = 0.42
     rise += 0.47
   }
@@ -175,16 +179,24 @@ export function createGame(config: GameConfig): GameEngine {
     if (!prev || !p || prev.epoch !== p.epoch || p.hand !== prev.hand || p.time - prev.time > 125) {
       f.drive.setScalar(0)
       f.phoneReady = true
+      f.retract = 0
       return
     }
     const dt = Math.min(0.06, (p.time - prev.time) * 0.001)
     const accel = new Vector3().copy(p.acceleration).clampLength(0, 27)
     const decay = Math.exp(-dt * 8)
-    f.drive.multiplyScalar(decay).addScaledVector(accel, (1 - decay) / 8)
+    f.drive.multiplyScalar(decay)
+    // Only integrate intervals with consistent direction. An isolated sample
+    // does not establish how long the acceleration has been acting.
+    const sustained = accel.dot(prev.acceleration) > 0
+    if (sustained) f.drive.addScaledVector(accel, (1 - decay) / 8)
     const { x, y, z } = f.drive
     const impulse = Math.hypot(x, Math.max(0, y), Math.max(0, z))
     const spin = Math.min(10, new Vector3().copy(p.omega).length())
-    if (impulse < 0.105 || z < -0.15) f.phoneReady = true
+    // Braking at the end of a retraction can look like a second cross.
+    // Wait for the return impulse to settle before rearming the phone.
+    f.retract = z < -0.15 ? 0.115 : Math.max(0, f.retract - dt)
+    if (impulse < 0.105 && !f.retract) f.phoneReady = true
     const j = p.hand === 'right' ? 0 : 1,
       h = f.hands[j]
     const b = config.body?.get(i)
@@ -195,12 +207,14 @@ export function createGame(config: GameConfig): GameEngine {
       if (z < -0.12) h.stroke.age = Math.max(h.stroke.age, h.stroke.duration)
     }
     if (impulse < 0.19 || !f.phoneReady || accel.length() < 2.1 || z < -0.055) return
+    if (f.retract || !sustained) return
     if (down !== undefined) {
       getUp(i)
       f.phoneReady = false
       return
     }
-    if (visible && b[p.hand].z < 0.2 && h.velocity.z < 0.24) return
+    const direct = z > 0.19 && z > Math.max(Math.abs(x), Math.abs(y)) && accel.z > 1.5
+    if (visible && (h.returning || (b[p.hand].z < 0.2 && h.velocity.z < 0.24 && !direct))) return
     if (visible && b[p.hand].z > 0.46 && !h.ready && !h.stroke) return
     f.phoneReady = false
     if (h.stroke) return
@@ -221,20 +235,62 @@ export function createGame(config: GameConfig): GameEngine {
       const h = f.hands[j],
         hand = hands[j]
       if (!b || b.weight * b.confidence[hand] < 0.52) {
+        h.depth = h.extension = 0
+        h.sample = -1
+        h.returning = false
         h.seen = h.ready = false
         h.velocity.setScalar(0)
         continue
       }
-      const v = b[hand]
+      const wrist = b[hand]
+      const track = config.body?.tracks.get(i)
+      // Shoulder-relative reach from the elbow angle. Use it only as
+      // corroboration of forward travel, never on a new/lost skeleton.
+      if (track && track.at !== h.sample) {
+        const k = j === 0 ? 12 : 11
+        const [shoulder, elbow, fist] = [k, k + 2, k + 4].map((n) => track.world[n])
+        const good =
+          !track.lost &&
+          !track.locked &&
+          Math.min(shoulder.visibility, elbow.visibility, fist.visibility) > 0.62
+        const upper = new Vector3().copy(elbow).sub(shoulder)
+        const lower = new Vector3().copy(fist).sub(elbow)
+        const extension = upper.clone().add(lower).length() / Math.max(0.15, upper.length() + lower.length())
+        const dtSample = (track.at - h.sample) / 1000
+        if (good && h.sample >= 0 && dtSample > 0 && dtSample < 0.24 && wrist.z > 0.12 && lower.z < -0.035) {
+          const opening = extension - h.extension
+          const depth = Math.sqrt(Math.max(0, (0.65 * extension) ** 2 - wrist.x ** 2 - wrist.y ** 2))
+          h.depth = clamp(h.depth + opening * 0.85, 0, Math.min(0.19, Math.max(0, depth - wrist.z)))
+        } else h.depth = 0
+        h.extension = extension
+        h.sample = good ? track.at : -1
+      }
+      const v = wrist.clone()
+      v.z += h.depth
       if (h.seen) {
         const delta = v.clone().sub(h.camera)
         if (delta.length() > 0.55) h.ready = false
         h.velocity.lerp(delta.divideScalar(dt).clampLength(0, 9), 1 - Math.exp(-dt * 36))
         const vel = h.velocity,
           speed = vel.length()
-        if ((v.z < 0.34 && speed < 0.65) || (vel.z < -0.4 && v.z < 0.36)) h.ready = true
+        if (vel.z < -0.36) h.returning = true
+        if (v.z < 0.37 && speed < 0.58 && !h.stroke) {
+          h.ready = true
+          h.returning = false
+          h.rest = v.z
+        }
+        if (h.returning && v.z < 0.34 && vel.z > 0.24 && !h.stroke) {
+          h.returning = false
+          h.ready = true
+        }
+        if (h.returning) h.rest = Math.min(h.rest, v.z)
         const arc = Math.max(vel.y, Math.abs(vel.x))
-        if (h.ready && v.z > 0.32 && (vel.z > 0.52 || (arc > 1.15 && vel.z > -0.12 && v.z > 0.34))) {
+        if (
+          h.ready &&
+          !h.returning &&
+          v.z > 0.245 &&
+          ((vel.z > 0.42 && v.z - h.rest > 0.052) || (arc > 1.15 && vel.z > -0.12 && v.z > 0.34))
+        ) {
           h.ready = false
           const kind =
             vel.y > Math.max(0.9, vel.z * 0.8, Math.abs(vel.x))
@@ -248,7 +304,10 @@ export function createGame(config: GameConfig): GameEngine {
         }
         if (h.stroke && h.stroke.source !== 'button' && !h.stroke.spent)
           h.stroke.power = Math.max(h.stroke.power, clamp(speed * 0.19))
-      } else h.ready = v.z < 0.31
+      } else {
+        h.ready = v.z < 0.35
+        h.rest = v.z
+      }
       h.seen = true
       h.camera.copy(v)
     }
@@ -314,7 +373,14 @@ export function createGame(config: GameConfig): GameEngine {
       think = 0.59 + (1 - difficulty) * 0.83 + Math.random() * 0.48
     }
   }
-  function impact(i: Side, h: Fighter['hands'][number], zone: number, speed: number, normal: Vector3) {
+  function impact(
+    i: Side,
+    h: Fighter['hands'][number],
+    zone: number,
+    speed: number,
+    normal: Vector3,
+    contact: Vector3,
+  ) {
     const a = h.stroke!,
       f = fighters[i],
       other = opposite(i),
@@ -327,8 +393,9 @@ export function createGame(config: GameConfig): GameEngine {
     let damage = punches[a.kind].damage * force
     flash = {
       age: 0,
+      attacker: i,
       strength: force,
-      position: h.world.clone().addScaledVector(normal, -gloveRadius),
+      position: contact.addScaledVector(normal, -gloveRadius),
       blocked,
     }
     if (blocked) {
@@ -400,7 +467,14 @@ export function createGame(config: GameConfig): GameEngine {
     if (closing < 0.31 || -move.dot(normal) / dt < 0.24 || move.z * sideSign(i) > 0.003) return
     const speed =
       a.source === 'button' ? closing : -a.speed.dot(normal) + to.clone().sub(from).dot(normal) / dt
-    impact(i, h, zone, Math.max(0, speed), normal)
+    impact(
+      i,
+      h,
+      zone,
+      Math.max(0, speed),
+      normal,
+      from.clone().lerp(to, first).addScaledVector(normal, radius),
+    )
   }
   function update(i: Side, dt: number) {
     const f = fighters[i]
@@ -451,7 +525,6 @@ export function createGame(config: GameConfig): GameEngine {
     f.recovery -= dt
     if (before < 0.52 && count >= 0.52) sound('down')
     const n = Math.floor(count)
-    if (n > Math.floor(before) && n < 10) sound('count', 0.46, String(n))
     if (slots[i].human >= 0 && count > 0.8) {
       const b = config.body?.get(i)
       if (b && b.weight > 0.55 && hands.some((key) => b.confidence[key] > 0.55 && b[key].y > 0.22)) getUp(i)
@@ -465,10 +538,10 @@ export function createGame(config: GameConfig): GameEngine {
     // Only begin the rise once there is enough time to finish before ten.
     const recoverable = rise + (10 - count) * recoveryRate >= needed
     f.fall = ease(count / 0.59) * (f.falls >= 3 || !recoverable ? 1 : ease((needed - rise) / 1.3))
-    if (count >= 10 || (f.falls >= 3 && count > 1.2)) {
+    if (count >= 10.74 || (f.falls >= 3 && count > 1.2)) {
       f.fall = 1
       finish(opposite(i), f.falls >= 3 ? 'TKO' : 'KO')
-    } else if (rise >= needed) {
+    } else if (count < 10 && rise >= needed) {
       f.hp = 54
       f.stamina = 68
       f.fall = 0
@@ -477,18 +550,30 @@ export function createGame(config: GameConfig): GameEngine {
       think = 0.65
       show(words('¡En pie!', 'Up!'))
       sound('crowd', 0.52)
-    } else if (n >= 1)
+    } else if (n >= 1) {
+      if (n > Math.floor(before) && n <= 10) sound('count', 0.46, String(n))
       show(
         words(
-          slots[i].name + ' · ' + n + (slots[i].human >= 0 ? ' · Eleva la guardia o pulsa' : ''),
-          slots[i].name + ' · ' + n + (slots[i].human >= 0 ? ' · Raise guard or tap' : ''),
+          slots[i].name + (slots[i].human >= 0 ? ' · Eleva la guardia o pulsa' : ''),
+          slots[i].name + (slots[i].human >= 0 ? ' · Raise guard or tap' : ''),
         ),
       )
+    }
   }
 
   function step(seconds: number) {
     if (finished || seconds <= 0) return
     if (flash) flash = flash.age + seconds > 0.18 ? undefined : { ...flash, age: flash.age + seconds }
+    for (const trace of traces) {
+      for (let k = trace.length - 1; k >= 0; k--) {
+        const point = trace[k]
+        if (point.age + seconds > 0.15) {
+          trace.splice(0, k + 1)
+          break
+        }
+        trace[k] = { ...point, age: point.age + seconds }
+      }
+    }
     notice -= seconds
     if (down !== undefined) {
       countDown(seconds)
@@ -513,6 +598,23 @@ export function createGame(config: GameConfig): GameEngine {
         for (const j of sides) {
           collide(i, j, dt)
           solveGlove(fighters[i], i, j)
+          const h = fighters[i].hands[j]
+          if (h.stroke && !h.stroke.spent && h.stroke.age < h.stroke.duration) {
+            const speed = h.world.distanceTo(h.previous) / dt
+            const trace = traces[i * 2 + j]
+            if (
+              speed > 1.05 &&
+              h.stroke.origin.distanceTo(h.raw) > 0.024 &&
+              (trace.length === 0 || trace[trace.length - 1].age > seconds - (n + 1) * dt + 0.011)
+            ) {
+              trace.push({
+                position: h.world.clone(),
+                age: seconds - (n + 1) * dt,
+                strength: clamp((speed - 0.95) / 4.4),
+              })
+              if (trace.length > 12) trace.shift()
+            }
+          }
           if (down !== undefined) return
         }
     }
@@ -544,9 +646,10 @@ export function createGame(config: GameConfig): GameEngine {
         round,
         seconds,
         down,
-        count: Math.floor(count),
+        count: Math.min(10, Math.floor(count)),
         notice: notice > 0 || finished ? message : undefined,
         impact: flash,
+        trails: traces.map((t) => t.slice()),
       },
       ringside: fighters.map(({ hp, stamina, falls, points, hits }) => ({
         hp,

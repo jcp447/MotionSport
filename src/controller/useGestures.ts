@@ -1,3 +1,4 @@
+import { BoxingGrip } from '../motion/boxingGrip'
 import { BowlingSwing } from '../motion/bowlingSwing'
 import { stringsToPhone } from '../motion/grip'
 import { Quaternion } from 'three/src/math/Quaternion.js'
@@ -32,6 +33,7 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
   const [bowlingSwing] = useState(() => new BowlingSwing())
   const bowlingHeld = useRef(false)
   const [fusion] = useState(() => new GripFusion(true))
+  const [boxingGrip] = useState(() => new BoxingGrip())
   const [access, setAccess] = useState<Access>('off')
   const [telemetry, setTelemetry] = useState(emptyTelemetry)
   const recording=useRef<unknown[]>([])
@@ -141,7 +143,7 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
       if(capture.current && recording.current.length<3600)
         recording.current.push({raw:reading,scale:fusion.basis.scale,normalized:next,hz:fusion.hz,ageMs:performance.now()-reading.t})
       if (next && bowlingHeld.current && sport==='bowling') bowlingSwing.update(next)
-      if (next) callbacks.current.tracking.onPose(next)
+      if (next) callbacks.current.tracking.onPose(sport==='boxing'?boxingGrip.read(next):next)
       else if (wasReady && !fusion.ready) callbacks.current.tracking.onEnd()
       if (sport==='bowling' && !next) return
       if (reading.t - lastDisplay < 100) return

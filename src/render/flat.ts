@@ -1,3 +1,4 @@
+import {cornerColors} from './ringEffects'
 import {table} from '../core/table'
 import {grove} from '../core/linksCourse'
 import { baseballRadius } from '../core/baseballBat'
@@ -465,7 +466,7 @@ export class FlatView {
           e.gloves.forEach((g,i)=>{
             const x=i?1:-1
             const pt=this.project(...local(rig.champion?{x:x*.41,y:2,z:.14}:fall?{x:x*.64,y:1,z:.13}:g))
-            this.oval(pt.x,pt.y,.15*pt.scale,.15*pt.scale,e.id==='p0'?'#eb3746':'#3463ec')
+            this.oval(pt.x,pt.y,.165*pt.scale,.165*pt.scale,e.id==='p0'?'#eb3746':'#3463ec')
           })
           break
         }
@@ -764,9 +765,34 @@ export class FlatView {
       const trail=frame.bowling.debug?.trail??[]
       for(let i=1;i<trail.length;i++) this.line(vec(trail[i-1]),vec(trail[i]),'#ffb85f',1.5)
     } else if(frame.fight) {
+      frame.fight.trails.forEach((trail,j)=>{
+        c.save()
+        for(const sample of trail){
+          const pt=this.project(...vec(sample.position))
+          c.globalAlpha=.52*sample.strength*(1-sample.age/.15)
+          this.oval(pt.x,pt.y,.112*pt.scale,.112*pt.scale,cornerColors[j>>1])
+        }
+        c.restore()
+      })
       for(const fighter of ordered){
         this.shadow({x:fighter.x,y:.52,z:fighter.z},.52,.46,.37)
         this.drawEntity(fighter,time)
+      }
+      const hit=frame.fight.impact
+      if(hit){
+        const p=this.project(...vec(hit.position)),t=hit.age/.18
+        const r=p.scale*(.09+.18*hit.strength)*(1+t*.48)
+        c.save()
+        c.globalAlpha=1-t
+        c.strokeStyle=cornerColors[hit.attacker]
+        c.lineWidth=Math.max(2,r*.16)
+        c.beginPath()
+        if(hit.blocked)c.arc(p.x,p.y,r*.78,0,2*Math.PI)
+        else for(let j=0;j<12;j++){
+          const x=r*Math.cos(j*Math.PI/6),y=r*Math.sin(j*Math.PI/6)
+          c.moveTo(p.x+x*.34,p.y+y*.34);c.lineTo(p.x+x,p.y+y)
+        }
+        c.stroke();c.restore()
       }
     } else if (this.sport === 'baseball') {
       const tail = frame.baseball?.trail ?? []
