@@ -55,6 +55,10 @@ export function playRingSound({ cue, strength }: RingSound, mix: TennisMix) {
     rustle(510, 1450, 1.94, mix.crowd * 0.88 * strength, 0.24)
     rustle(2440, 900, 1.82, mix.crowd * 0.44 * strength, 0.37)
   }
+  if (cue === 'clash') {
+    for (const f of [635, 1473, 2690]) tone(f, f*.96, .31, .092)
+    rustle(5100, 900, .115, volume*.55)
+  }
   if (cue === 'count') tone(730, 390, .095, .14)
   if (cue === 'air') rustle(2100, 390, 0.18, 0.23 * volume, 0.048)
   if (cue === 'punch' || cue === 'guard') {

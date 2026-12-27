@@ -54,6 +54,7 @@ function classify(sport: SportId, v: Vec, rotation: Vec, sign: number): string {
     case 'tennis': return up ? 'serve' : backhand ? 'backhand' : 'forehand'
     case 'bowling': return 'roll'
     case 'golf': return 'swing'
+    case 'sword': return 'slash'
     case 'boxing': {
       const angular = length(rotation)
       if (length(v) < 3.9 && angular > 115) {

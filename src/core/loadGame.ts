@@ -3,6 +3,7 @@ const games = {
   tennis: () => import("../games/tennis"),
   bowling: () => import("../games/bowling"),
   golf: () => import("../games/golf"),
+  sword: () => import("../games/sword"),
   boxing: () => import("../games/boxing"),
   baseball: () => import("../games/baseball"),
   pingpong: () => import("../games/pingpong"),

@@ -201,7 +201,7 @@ export class Renderer {
         this.tennisShadows = new TennisShadows(this.sunDirection);
         this.scene.add(this.tennisShadows);
       }
-      if(sport==="boxing"){
+      if(sport==="boxing"||sport==="sword"){
         this.tennisShadows=new TennisShadows([.23,1,-.17])
         const light=new THREE.DirectionalLight('#c3eaff',1.25)
         light.position.set(-1,4,-3)

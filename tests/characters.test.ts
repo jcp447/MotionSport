@@ -63,7 +63,7 @@ describe('character data',()=>{
   })
 })
 
-it.each(['tennis','volleyball','bowling','golf','baseball','boxing','badminton','pingpong'] as SportId[])(
+it.each(['tennis','volleyball','bowling','golf','baseball','boxing','sword','badminton','pingpong'] as SportId[])(
   'uses the same custom profile in %s and catalogue identities for opponents',async(sport)=>{
     const game=await loadGame({...config,sport})
     try {

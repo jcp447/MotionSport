@@ -155,6 +155,14 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
       const pan=clamp(x,-1,1)*.39
       return {eye:[1.08+pan,2.66+portrait*.64,4.78+portrait*1.5],target:[pan,.99,z*.095],fov:41+portrait*15}
     }
+    case 'sword': {
+      const [front,back]=frame.entities
+      const center=(front.z+back.z)*.5
+      const winner=frame.entities.find(e=>e.boxing?.champion)
+      if(winner)return {eye:[winner.x+3.18+portrait,1.55,winner.z+(winner===front?-2.24:2.24)],target:[winner.x,1.42,winner.z],fov:56+portrait*15}
+      if(!front.boxing?.ghost)return {eye:[3.65+portrait*2,1.86,center+1.32],target:[0,1.18,center],fov:52+portrait*26}
+      return {eye:[.68+front.x*.5,1.58,center+3.06+portrait*1.35],target:[back.x*.55,1.24,center-.34],fov:54+portrait*22}
+    }
     case 'boxing': {
       const [front, back] = frame.entities
       const center = ((front?.x ?? 0) + (back?.x ?? 0)) * .48

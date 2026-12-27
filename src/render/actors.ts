@@ -115,6 +115,7 @@ export class Athlete extends THREE.Group {
   private tennisFeet: THREE.Mesh[] = []
   private footwork?: TennisLocomotion
   private head: CharacterHead
+  private blade?: THREE.Mesh
   private action = ''
   private actionTime = 0
   private lastX = NaN
@@ -125,7 +126,7 @@ export class Athlete extends THREE.Group {
 
   constructor(private sport: SportId, entity: Entity, material: THREE.Material, preview = false) {
     super()
-    const articulated = sport === 'boxing' || sport === 'tennis' || sport === 'volleyball' || sport === 'bowling' || sport === 'baseball'
+    const articulated = sport === 'sword' || sport === 'boxing' || sport === 'tennis' || sport === 'volleyball' || sport === 'bowling' || sport === 'baseball'
     if (articulated) this.footwork = new TennisLocomotion()
     this.seed = identity(entity.id)
     this.appearance = entity.character
@@ -138,10 +139,24 @@ export class Athlete extends THREE.Group {
     this.head = new CharacterHead(p,this.matte)
     this.trunk.add(this.head)
     this.add(this.trunk)
+    if(sport==='sword'){
+      const blade=new Shapes(), dye=entity.id==='p0'?'#ff2848':'#167eff'
+      blade.segment([0,0,-.17],[0,0,.135],.033,'#162842')
+      blade.orb([0,0,-.17],[.051,.051,.035],'#ffbb3c',12)
+      blade.segment([0,0,.095],[0,0,.135],.147,'#192d47',.128,20)
+      blade.loop([0,0,.122],.13,.014,'#ffcb59')
+      blade.segment([0,0,.135],[0,0,1.23],.055,dye,.047,16)
+      blade.orb([0,0,1.23],[.047,.047,.048],dye,16)
+      blade.segment([.054,0,.25],[.047,0,1.18],.008,cream)
+      for(const z of [.16,.212,1.14]) blade.segment([0,0,z],[0,0,z+.022],z>1?.049:.057,cream)
+      this.blade=blade.mesh(material)
+      this.add(this.blade)
+    }
     const build = 1+p.build*.032
     for (const side of [-1, 1]) {
       const arm = new Shapes()
-      if(sport!=='boxing')arm.orb([side * .19, -.41, .231], [.075, .080, .083], skin, 14)
+      if(sport==='sword')arm.orb([0,0,0],[.083,.091,.092],skin,16)
+      else if(sport!=='boxing')arm.orb([side * .19, -.41, .231], [.075, .080, .083], skin, 14)
       if (sport === 'baseball' && side < 0 && entity.id !== 'batter') {
         arm.orb([-.20, -.39, .258], [.135,.125,.077],'#804126',14)
         arm.orb([-.20, -.39, .307], [.096,.087,.039],'#512e25',12)
@@ -171,7 +186,7 @@ export class Athlete extends THREE.Group {
       const node = arm.mesh(sport==="boxing"?material:this.matte)
       node.name = side<0?'left-fallback-hand':'right-fallback-hand'
       node.position.set(side * .272, 1.29, .005)
-      if(sport==="boxing")this.add(node)
+      if(sport==="boxing"||sport==="sword")this.add(node)
       else this.trunk.add(node)
       this.arms.push(node)
       if(sport==='pingpong'&&side>0){
@@ -305,7 +320,7 @@ export class Athlete extends THREE.Group {
       this.bowlingOpacity(rig.ghost && !loss && !rig.champion ? .83*(1-fall) : 0)
       // Fall in fighter space, so both corners land on their backs.
       this.rotation.set(-1.54*fall,e.yaw??0,Math.sin(fall*Math.PI)*.17,'YXZ')
-      this.position.y=.235*fall+.042*celebrate*Math.abs(Math.sin(time*6))
+      this.position.y=e.y+.235*fall+.042*celebrate*Math.abs(Math.sin(time*6))
       this.trunk.position.copy(rig.pivot)
       this.trunk.quaternion.copy(rig.rotation)
       if(buckle>0){
@@ -318,7 +333,7 @@ export class Athlete extends THREE.Group {
       this.head.rotation.z+=rig.twist*.5
       this.arms.forEach((node,i)=>{
         const arm=rig.arms[i], side=i?1:-1
-        node.scale.setScalar(1.12)
+        node.scale.setScalar(e.sword?1:1.12)
         node.position.copy(e.gloves![i])
         const elbow=new THREE.Vector3().copy(arm.elbow)
         if(fall||celebrate||loss){
@@ -329,6 +344,11 @@ export class Athlete extends THREE.Group {
           const solved=solveArmReach(shoulder,reach.clone(),side,[.37,.352])
           node.position.lerp(solved.wrist.addScaledVector(reach.normalize(),.104),celebrate||fall||.8)
           elbow.lerp(solved.elbow,celebrate||fall||.8)
+        }
+        if(this.blade&&e.sword?.hand===i){
+          this.blade.position.copy(node.position)
+          this.blade.quaternion.copy(e.sword.rotation)
+          if(celebrate)this.blade.quaternion.slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(-.48,side*.88,0)),celebrate)
         }
         const axis=direction.subVectors(node.position,elbow).normalize()
         node.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),axis)
@@ -671,8 +691,8 @@ export function sportsProp(sport: SportId, e: Entity, material: THREE.Material) 
     s.cylinder([0, .085, 0], .13, .052, .20, cream, 10)
     s.loop([0, .18, 0], .122, .017, cream, [1, 1, 1], [-Math.PI / 2, 0, 0])
   } else {
-    const radius = ({ bowling: bowlingLane.ballRadius, tennis: tennisBallRadius, golf: .09, baseball: baseballRadius, pingpong: table.ball, volleyball: .245, badminton: .1, boxing: .1 })[sport]
-    const color = ({ bowling: '#325e6c', tennis: tennisColors.lime, golf: '#fffce9', baseball: '#fff5db', volleyball: '#ffcb68', pingpong: '#ffb558', badminton: cream, boxing: red })[sport]
+    const radius = ({ bowling: bowlingLane.ballRadius, tennis: tennisBallRadius, golf: .09, baseball: baseballRadius, pingpong: table.ball, volleyball: .245, badminton: .1, boxing: .1, sword: .1 })[sport]
+    const color = ({ bowling: '#325e6c', tennis: tennisColors.lime, golf: '#fffce9', baseball: '#fff5db', volleyball: '#ffcb68', pingpong: '#ffb558', badminton: cream, boxing: red, sword: red })[sport]
     s.orb([0, 0, 0], [radius, radius, radius], e.color ?? color, sport === 'baseball' ? 36 : 16)
     if(sport==='pingpong'){
       s.loop([0,0,0],table.ball,.0025,'#c8582f',[1,1,1],[0,.6,.3])

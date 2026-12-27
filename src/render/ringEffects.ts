@@ -20,7 +20,7 @@ export class RingEffects extends T.Group {
   private burst = new T.Sprite(
     new T.SpriteMaterial({ depthWrite: false, depthTest: false, transparent: true }),
   )
-  private textures = [0, 1, 2].map((block) => {
+  private textures = [0, 1, 2, 3].map((block) => {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 128
     const c = canvas.getContext('2d')!
@@ -32,7 +32,16 @@ export class RingEffects extends T.Group {
     c.fillStyle = glow
     c.fillRect(-64, -64, 128, 128)
     c.fillStyle = c.strokeStyle = 'white'
-    if (block === 1) {
+    if (block === 3) {
+      c.lineWidth=4
+      for(let j=0;j<14;j++){
+        c.rotate(Math.PI/7)
+        c.beginPath()
+        c.moveTo(12+j%3*7,0)
+        c.lineTo(j%2?42:60,0)
+        c.stroke()
+      }
+    } else if (block === 1) {
       c.lineWidth = 6
       c.beginPath()
       c.arc(0, 0, 38, 0, 2 * Math.PI)
@@ -73,8 +82,9 @@ export class RingEffects extends T.Group {
     if (!hit) return
     const t = hit.age / 0.18
     this.burst.position.copy(hit.position)
-    this.burst.material.map = this.textures[+hit.blocked]
+    this.burst.material.map = this.textures[fight.wins && hit.blocked ? 3 : +hit.blocked]
     this.burst.material.color.copy(this.colors[hit.attacker])
+    if(fight.wins && hit.blocked)this.burst.material.color.set(0xffcf58)
     this.burst.material.opacity = (1 - t * t) * Math.min(1, 0.52 + hit.strength * 0.55)
     this.burst.scale.setScalar((0.32 + hit.strength * 0.55) * (0.75 + 0.53 * t) * (hit.blocked ? 0.76 : 1))
   }

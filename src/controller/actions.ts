@@ -1,6 +1,7 @@
 import type { Lang, SportId } from '../core/types'
 
 export const sportNames: Record<SportId, [string, string]> = {
+  sword: ['Espadas', 'Swords'],
   tennis: ['Tenis', 'Tennis'], bowling: ['Bolos', 'Bowling'], golf: ['Golf', 'Golf'], boxing: ['Boxeo', 'Boxing'],
   baseball: ['Béisbol', 'Baseball'], pingpong: ['Ping-pong', 'Table tennis'], badminton: ['Bádminton', 'Badminton'], volleyball: ['Voleibol', 'Volleyball']
 }
@@ -8,6 +9,7 @@ export const sportActions: Record<SportId, string[]> = {
   tennis: ['serve', 'forehand', 'backhand', 'volley'],
   bowling: ['roll'],
   golf: ['swing', 'club', 'address', 'aimleft', 'aimright', 'drive', 'iron', 'putt'],
+  sword: ['slash', 'chop', 'diagonal', 'parry', 'brace'],
   boxing: ['jab', 'straight', 'hook', 'uppercut', 'body', 'lowguard', 'block', 'dodge', 'advance', 'retreat'],
   baseball: ['swing', 'pitch', 'bunt', 'power'],
   pingpong: ['serve', 'forehand', 'backhand', 'topspin', 'backspin', 'block', 'smash', 'drop'],
@@ -15,6 +17,8 @@ export const sportActions: Record<SportId, string[]> = {
   volleyball: ['serve','receive','set','spike','tip','underhand','overhand','float']
 }
 const labels: Record<string, [string, string]> = {
+  slash: ['Corte lateral', 'Slash'], chop: ['Corte vertical', 'Chop'], diagonal: ['Diagonal', 'Diagonal'],
+  parry: ['Guardia —', 'Guard —'], brace: ['Guardia |', 'Guard |'],
   toss: ['Lanzar la pelota', 'Toss ball'],
   serve: ['Sacar', 'Serve'], forehand: ['Derecha', 'Forehand'], backhand: ['Revés', 'Backhand'], volley: ['Volea', 'Volley'],
   roll: ['Lanzar', 'Roll'], swing: ['Golpear', 'Swing'], club: ['Cambiar palo', 'Cycle club'], drive: ['Driver', 'Driver'],

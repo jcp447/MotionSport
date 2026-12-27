@@ -18,6 +18,7 @@ export const arenas = {
   volleyball: { width: beachCourt.width, depth: beachCourt.depth, sky: '#a4cdd1', court: '#e2ba81', under: '#e0b67c', net: beachCourt.net },
   bowling: { width: bowlingLane.halfWidth, depth: 10, sky: '#3a565a', court: '#d8ab73', under: '#395e60', net: 0 },
   golf: { width: 6, depth: 12, sky: '#c9ebe1', court: '#79af6e', under: '#94bc7c', net: 0 },
+  sword: { width: 3.12, depth: 3.12, sky: '#8dd8f6', court: '#b1dcd3', under: '#188cbb', net: 0 },
   boxing: { width: 3.2, depth: 3.2, sky: '#121a30', court: '#57a8b7', under: '#1f3450', net: 0 },
   baseball: { width: baseballFenceHalfWidth, depth: 54, sky: '#abcde0', court: '#78ae69', under: '#82ae78', net: 0 },
 } as const
@@ -307,6 +308,42 @@ function court(s: Shapes, sport: 'tennis' | 'badminton' | 'pingpong' | 'volleyba
   }
   if (sport !== 'tennis') rectangle(s, w, d, white, y + .019, table ? .046 : .075)
   if (sport !== 'tennis') net(s, w, h, y, sport === 'volleyball' ? '#b5a87b' : '#5a7770', sport === 'volleyball' ? 1.4 : sport === 'badminton' ? .86 : .045)
+}
+
+// Tidecourt: a brass-rimmed training deck above a turquoise lagoon.
+function swordCourt(s:Shapes,crowd:Shapes){
+  const rng=seeded(181), ink='#173a52', brass='#ffc55c'
+  s.box([0,-3.3,0],[144,.1,144],'#24bace')
+  for(let i=0;i<122;i++)s.box([rng()*48-24,-3.241,rng()*48-24],[.2+rng()*2,.01,.095],i%2?'#8be2e4':'#54c7d4')
+  s.cylinder([0,-1.9,0],2.65,1.9,3.55,ink,64)
+  s.cylinder([0,-.165,0],3.16,3.08,.305,ink,96)
+  s.cylinder([0,-.022,0],3.12,3.12,.044,arenas.sword.court,96)
+  for(const [r,t,c] of [[3.06,.072,brass],[2.91,.042,ink],[2.6,.015,white],[1.56,.014,white],[.5,.023,ink]] as const)
+    s.loop([0,.003,0],r,t,c,[1,1,.12],[-Math.PI/2,0,0])
+  for(let i=0;i<48;i++){
+    const a=i*Math.PI/24,x=Math.sin(a),z=Math.cos(a)
+    s.segment([x*2.83,.006,z*2.83],[x*(i%4?2.75:2.52),.006,z*(i%4?2.75:2.52)],.017,ink)
+    if(i%6===0){
+      const rock=new Shapes(),fans=new Shapes()
+      rock.cylinder([0,-1.8,0],3.47,2.52,3.57,ink,8)
+      stands(rock,fans,0,0,7)
+      for(const sign of [-1,1]){
+        rock.cylinder([sign*2.88,1.95,-.85],.042,.085,4,brass)
+        rock.box([sign*2.61,3.05,-.85],[.51,1.62,.02],i%12?'#ed5a44':'#15719b')
+        rock.box([sign*2.61,3.31,-.82],[.28,.28,.02],white,.785)
+        rock.box([sign*2.61,2.42,-.82],[.51,.06,.02],brass)
+      }
+      s.append(rock,a,-x*10,-z*10);crowd.append(fans,a,-x*10,-z*10)
+    }
+    const h=3+rng()*7
+    s.cylinder([x*26,h/2-3.3,z*26],2,5,h,'#4e9199',7)
+    s.orb([x*26,h-3.3,z*26],[2.5,1.12,2.5],'#69b593',8)
+    if(i%3===0)s.orb([x*33,8+rng()*4,z*33],[5,.77,4],'#fffae8',10)
+  }
+  for(const sign of [-1,1]){
+    s.box([0,.005,sign*.84],[.86,.008,.075],sign>0?'#f84a4c':'#2876ef')
+    s.segment([.28*sign,.009,-.28],[-.28*sign,.009,.28],.036,ink)
+  }
 }
 
 function boxing(s: Shapes, crowd: Shapes) {
@@ -628,6 +665,8 @@ export function buildArena(sport: SportId) {
     bowling(scenery)
   } else if (sport === 'baseball') {
     baseball(scenery, crowd)
+  } else if(sport==='sword'){
+    swordCourt(scenery,crowd)
   } else if(sport==='boxing'){
     boxing(scenery,crowd)
   } else {

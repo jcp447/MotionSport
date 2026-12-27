@@ -272,7 +272,7 @@ it('ignores a cold start once but downscales on persistent stale results',()=>{
   }
 })
 
-it.each(['boxing','golf'] as const)('combines camera posture with the phone in %s without striking from rest',async sport=>{
+it.each(['boxing','golf','sword'] as const)('combines camera posture with the phone in %s without striking from rest',async sport=>{
   const body=calibrated()
   const config={sport,mode:'quick' as const,difficulty:'normal' as const,doubles:false,players:[{id:'p',color:'#abcdef',name:'P'}]}
   const on=await loadGame({...config,body}),off=await loadGame(config)
@@ -291,7 +291,13 @@ it.each(['boxing','golf'] as const)('combines camera posture with the phone in %
   const athlete=on.frame().entities.find(e=>e.id==='p0')!
   const original=off.frame().entities.find(e=>e.id==='p0')!
   expect(athlete.body!.turn).toBeGreaterThan(.5)
-  if(sport==='boxing'){
+  if(sport==='sword'){
+    // The test pose crouches while lifting its right hand. Measure elevation relative to the shoulder.
+    const height=(e:typeof athlete)=>e.gloves![0].y-e.boxing!.arms[0].shoulder.y
+    expect(height(athlete)).toBeGreaterThan(height(original)+.25)
+    expect(athlete.sword!.rotation).toEqual(original.sword!.rotation)
+    expect(on.frame().ringside![1].hp).toBe(100)
+  }else if(sport==='boxing'){
     expect(athlete.gloves![0].y).toBeGreaterThan(original.gloves![0].y+.1)
     expect(on.frame().ringside![1].hp).toBe(100)
   }else{

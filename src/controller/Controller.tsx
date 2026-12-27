@@ -149,7 +149,7 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
     if (pairing || document.hidden) return
     const sent = inGame && link.sendAction(action)
     setLast({ action, time: performance.now(), sent: !!sent })
-    if (prefs.vibration && sport!=='boxing' && sport!=='golf' && sport!=='pingpong' && sport!=='volleyball' && sport!=='baseball') navigator.vibrate?.(sent ? 22 : 10)
+    if (prefs.vibration && sport!=='boxing' && sport!=='sword' && sport!=='golf' && sport!=='pingpong' && sport!=='volleyball' && sport!=='baseball') navigator.vibrate?.(sent ? 22 : 10)
   }
   const bowlingTurn = !inGame || state.bowlingReady!==false && state.status==='playing'
   // Calibration must work before the host can authorize a pose stream.
@@ -182,6 +182,29 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
     volleyballButton.current?.animate?.([{ boxShadow:'inset 0 0 0 6px #fff9', offset:0 },
       { boxShadow:'inset 0 0 0 0 transparent', offset:1 }],{duration:110})
   }),[link,prefs.vibration,motion.protectImpact])
+  const swordPlaying = inGame && !settingsOpen && !pairing && connected && sport==='sword' && state.status==='playing' && tracked
+  const guard = useRef<number|null>(null)
+  const [blocking,setBlocking]=useState(false)
+  const sendGuard = useCallback((held:boolean)=>{
+    link.sendAction({kind:held?'guardon':'guardoff',power:0,aim:0,spin:0})
+  },[link])
+  const releaseGuard = useCallback(()=>{
+    if(guard.current===null)return
+    window.clearInterval(guard.current)
+    guard.current=null
+    setBlocking(false)
+    sendGuard(false)
+  },[sendGuard])
+  useEffect(()=>{
+    if(!swordPlaying)return
+    window.addEventListener('blur',releaseGuard)
+    document.addEventListener('visibilitychange',releaseGuard)
+    return ()=>{
+      releaseGuard()
+      window.removeEventListener('blur',releaseGuard)
+      document.removeEventListener('visibilitychange',releaseGuard)
+    }
+  },[swordPlaying,releaseGuard])
   const canHold = sport === 'bowling' && motion.access === 'listening' && motion.telemetry.ready
     && !pairing && bowlingTurn && state.status !== 'paused'
   const cancelHold=useCallback(()=>{
@@ -309,6 +332,22 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
         <button type="button" className="ctrl-outline" onClick={touchMode}>{t('Solo táctil','Touch only')}</button>
       </div>}
       {compact && motion.active && <small className="ctrl-ready">{metric.ready?t('Calibrado','Calibrated'):t('Calibrando · deja el móvil plano','Calibrating · lay phone flat')}</small>}
+      {swordPlaying && <div className="ctrl-volleyball-input">
+        <button className="ctrl-volleyball-jump" type="button" aria-pressed={blocking}
+          onPointerDown={e=>{
+            if(!e.isPrimary || e.button!==0 || guard.current!==null)return
+            e.preventDefault()
+            e.currentTarget.setPointerCapture(e.pointerId)
+            sendGuard(true)
+            guard.current=window.setInterval(()=>sendGuard(true),160)
+            setBlocking(true)
+          }}
+          onPointerUp={releaseGuard} onLostPointerCapture={releaseGuard}
+          onPointerCancel={releaseGuard} onContextMenu={e=>e.preventDefault()}>
+          {blocking?t('EN GUARDIA','GUARDING'):t('BLOQUEAR','BLOCK')}
+        </button>
+        <small>{prefs.hand==='left'?t('Pantalla hacia tu derecha','Screen facing right'):t('Pantalla hacia tu izquierda','Screen facing left')} · {t('Mantén y cruza la hoja','Hold and cross the blade')}</small>
+      </div>}
       {volleyballPlaying && <div className="ctrl-volleyball-input">
         <button type="button" className="ctrl-volleyball-jump" ref={volleyballButton}
           onPointerDown={event => {
@@ -424,12 +463,12 @@ export default function Controller({ lang, onExit }: { lang: Lang; onExit: () =>
           </details>
         </div>}
         {actionButtons.length > 0 && <div className="ctrl-actions">{actionButtons.map((kind, i) => <button key={kind} className={i === 0 ? 'primary-action' : ''} type="button" disabled={sport==='bowling'&&!bowlingTurn} onClick={() => sendTouch(kind)}>{i === 0 && <Zap size={18}/>} {actionName(kind, lang)}</button>)}</div>}
-        <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), ...(['toss','jump'].includes(last.action.kind) ? [] : [Math.round(last.action.power * 100) + '%']), last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : dancing?t('Apunta el extremo superior del teléfono en la dirección del brazo.','Point the top of your phone along your arm.'):tracked && sport==='pingpong' ? t('Saca con un gesto corto. Tras el bote, inclina la pala y roza hacia arriba o abajo para dar efecto.', 'Serve with a short stroke. After the bounce, tilt the paddle and brush up or down for spin.') : tracked && sport==='baseball' ? t('El móvil sigue el movimiento del bate o de la mano de lanzamiento.', 'The phone tracks your bat or pitching hand.') : tracked && sport!=='boxing' && sport!=='golf' && sport!=='bowling' ? sport === 'volleyball' ? t('Las manos siguen la orientación del móvil.', 'The hands follow phone orientation.') : t('La raqueta sigue la orientación del móvil al calibrarse.', 'The racket follows phone orientation after calibration.') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
+        <div className="ctrl-action-log" role="status" key={last?.time ?? 0}><Activity size={17}/>{last ? [actionName(last.action.kind, lang), ...(['toss','jump'].includes(last.action.kind) ? [] : [Math.round(last.action.power * 100) + '%']), last.sent ? t('Enviado', 'Sent') : t('Local', 'Local')].join(' · ') : dancing?t('Apunta el extremo superior del teléfono en la dirección del brazo.','Point the top of your phone along your arm.'):tracked && sport==='sword' ? t('El extremo superior apunta a la punta de la espada.', 'The top edge points to the blade tip.') : tracked && sport==='pingpong' ? t('Saca con un gesto corto. Tras el bote, inclina la pala y roza hacia arriba o abajo para dar efecto.', 'Serve with a short stroke. After the bounce, tilt the paddle and brush up or down for spin.') : tracked && sport==='baseball' ? t('El móvil sigue el movimiento del bate o de la mano de lanzamiento.', 'The phone tracks your bat or pitching hand.') : tracked && sport!=='boxing' && sport!=='golf' && sport!=='bowling' ? sport === 'volleyball' ? t('Las manos siguen la orientación del móvil.', 'The hands follow phone orientation.') : t('La raqueta sigue la orientación del móvil al calibrarse.', 'The racket follows phone orientation after calibration.') : t('Acciona un botón o realiza un gesto.', 'Press a button or perform a gesture.')}</div>
         {!dancing && !tracked && (!inGame || sport!=='baseball' || !!state.baseballRole) && <Panel icon={<SlidersHorizontal/>} title={t('Ajustes de golpe', 'Shot controls')}>
           <Range label={t('Potencia táctil', 'Touch power')} value={power} min={.1} max={1} show={Math.round(power * 100) + '%'} change={setPower}/>
           {!baseballPitcher && <Range label={t('Dirección táctil', 'Touch direction')} value={aim} min={-1} max={1} show={aim.toFixed(2)} change={setAim}/>}
-          {!baseballPitcher && sport!=='boxing' && <Range label={t('Efecto táctil', 'Touch spin')} value={spin} min={-1} max={1} show={spin.toFixed(2)} change={setSpin}/>}
-          {sport!=='baseball' && <label className="ctrl-field"><span>{t('Acción al mover el mando', 'Action on gesture')}</span><select value={effectiveOverride ?? ''} onChange={e => setOverride(e.target.value)}><option value="">{t('Reconocer gesto', 'Recognize gesture')}</option>{sportActions[sport].filter(id => id !== 'club').map(id => <option key={id} value={id}>{actionName(id, lang)}</option>)}</select></label>}
+          {!baseballPitcher && sport!=='boxing' && sport!=='sword' && <Range label={t('Efecto táctil', 'Touch spin')} value={spin} min={-1} max={1} show={spin.toFixed(2)} change={setSpin}/>}
+          {sport!=='baseball' && sport!=='sword' && <label className="ctrl-field"><span>{t('Acción al mover el mando', 'Action on gesture')}</span><select value={effectiveOverride ?? ''} onChange={e => setOverride(e.target.value)}><option value="">{t('Reconocer gesto', 'Recognize gesture')}</option>{sportActions[sport].filter(id => id !== 'club').map(id => <option key={id} value={id}>{actionName(id, lang)}</option>)}</select></label>}
         </Panel>}
       </section>
       <div hidden={compact} className="ctrl-options">

@@ -8,7 +8,7 @@ MotionSport es un club deportivo 3D para jugar en casa. Usa una tablet como cons
 
 1. **Android**. Abre MotionSport en Chrome. En el menú ⋮ toca «Instalar aplicación» o «Añadir a pantalla de inicio».
 2. **iPhone o iPad**. Abre MotionSport en Safari. Usa «Compartir» → «Añadir a pantalla de inicio».
-3. En cada dispositivo abre la aplicación con Internet una vez. En la pantalla principal, espera «Lista sin conexión» al pie. El Service Worker guarda los ocho deportes, las fuentes, los sonidos generados por código y los recursos de vinculación. Si los datos se eliminan por falta de espacio, vuelve a abrir la aplicación con Internet.
+3. En cada dispositivo abre la aplicación con Internet una vez. En la pantalla principal, espera «Lista sin conexión» al pie. El Service Worker guarda los nueve deportes, las fuentes, los sonidos generados por código y los recursos de vinculación. Si los datos se eliminan por falta de espacio, vuelve a abrir la aplicación con Internet.
 4. Si juegas en la tablet, elige un deporte, deja activo el control en pantalla y pulsa «Comenzar partida».
 5. Para usar teléfonos, conéctalos a la misma Wi-Fi que la tablet. En la tablet pulsa «Vincular mando». Escanea el QR con el teléfono. Si hay varios fragmentos, usa la cámara dentro de «Usar como mando» y espera a que se lean todos.
 6. La pantalla del teléfono muestra un QR de respuesta. En la tablet pulsa «Leer respuesta del móvil» y escanéalo. En ambas direcciones también puedes copiar el código completo y pegarlo en el campo del otro dispositivo. Repite por cada mando.
@@ -67,14 +67,16 @@ El [informe de física de bolos](https://jcp447.github.io/MotionSport/downloads/
 | Bolos | 1–4 | Guía de puntería, suelta por gesto, efecto por fricción, diez cuadros y tiradas extra. Turnos con hasta 4 participantes, incluidos rivales de IA opcionales. |
 | Golf | 1–4 | Hoyos cortos, palos, terreno, viento y puntuación por golpes. |
 | Boxeo | 1–2 | Directo, gancho, uppercut, esquiva, bloqueo, resistencia y vida. |
+| Espadas | 1–2 | Gana dos rondas por expulsión o por puntos en 45 segundos. En caso de empate, decide el siguiente punto. |
 | Béisbol | 1–2 | Entradas cortas, conteo de bolas y strikes, bases, carreras y eliminaciones. |
 | Ping-pong | 1–2 | Saque con doble bote, alternancia de servicio, efectos y puntos con ventaja de dos. |
 | Voleibol | 1–4 | Voleibol de playa 2 contra 2 con manos controladas por movimiento, saques, recepción, colocación, saltos, remates y bloqueos. Partidos a 5, 10, 15 o 21 puntos. |
 
-### Boxeo, golf y ping-pong por movimiento
+### Espadas, boxeo, golf y ping-pong por movimiento
 
 Vincula un mando por persona y activa los sensores. Calibra cada móvil sobre una superficie plana con la parte superior hacia la consola. La cámara es opcional. Si juegas sin sensores, elige **Solo táctil**. En partida, el engranaje permite volver a la calibración. Despeja la zona, mantén el móvil bien sujeto y usa gestos cortos.
 
+- **Espadas**. El extremo superior del teléfono es la punta. Tras calibrar, apunta a la consola y gira la pantalla hacia la izquierda si eres diestro o hacia la derecha si eres zurdo. Usa cortes cortos y deja espacio alrededor. Mantén **Bloquear** y cruza la hoja en la trayectoria del golpe. Una guardia vertical corta un barrido horizontal y una horizontal intercepta un ataque descendente. Suelta para contraatacar. Un desvío parcial reduce el retroceso. Una parada limpia suma un punto y un impacto directo vale de dos a cinco. La barra principal representa el equilibrio y la fina, la resistencia. Dos jugadores comparten una vista lateral. En modo táctil puedes elegir cortes y guardias temporales.
 - **Boxeo**. Golpea hacia delante para un directo, hacia un lado para un gancho y hacia arriba para un uppercut. Inclina el mando hacia abajo para atacar el cuerpo. Con cámara puedes usar la mano libre y esquivar inclinándote. Sin cámara, combina los botones de ataque, guardia alta y baja, pasos y esquiva. Si te derriban, pulsa repetidamente para levantarte durante la cuenta. Se disputan tres asaltos de 40 segundos y el tercero de los derribos causa un TKO. Los golpes limpios puntúan más que los bloqueados.
 - **Golf**. Cada partida recorre tres hoyos cortos en el mismo campo. Se juega por turnos. Usa las flechas de orientación y **Cambiar palo**. Ensaya un giro hacia atrás y vuelve a la posición inicial. Cuando estés listo pulsa **Preparar / práctica** y repite el gesto. Solo el siguiente swing preparado puede golpear. Los botones **Driver**, **Hierro** y **Putt** ejecutan el tiro táctil directamente. El agua y los límites añaden un golpe de penalización. El turno en ese hoyo termina si se alcanza el par más cinco.
 - **Ping-pong**. Saca con un gesto corto desde la orientación de calibración. La pelota debe botar primero en tu campo y luego en el contrario. Devuelve tras el bote. Orienta la cara para dirigir la bola y roza hacia arriba o abajo para cambiar el efecto. El servicio cambia cada dos puntos y, desde 10 iguales, en cada punto. Gana quien llegue a 11 con dos de ventaja.

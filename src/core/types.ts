@@ -9,6 +9,7 @@ export type SportId =
   | "tennis"
   | "bowling"
   | "golf"
+  | "sword"
   | "boxing"
   | "baseball"
   | "pingpong"
@@ -50,6 +51,7 @@ export interface Action {
 export interface Entity {
   clubAngle?:number;
   gloves?: Vec3[];
+  sword?: { hand:number; rotation:Quat; guarding:boolean };
   boxing?: { pivot:Vec3; rotation:Quat; nod:number; twist:number; champion:boolean; ghost:boolean;
     arms:{shoulder:Vec3;elbow:Vec3;wrist:Vec3;rotation:Quat}[] };
   fall?: number;
@@ -91,7 +93,7 @@ export interface GameFrame {
   golf?: {armed:boolean;power:number;wind:number;bearing:number;angle:number;club:LocalText;card:number[][]};
   table?: {serving:boolean;point:boolean;rally:number};
   ringside?: {hp:number;stamina:number;falls:number;points:number;hits:number}[];
-  fight?: {round:number; seconds:number; down?:number; count:number; notice?:LocalText;
+  fight?: {wins?:number[]; round:number; seconds:number; down?:number; count:number; notice?:LocalText;
     trails:{position:Vec3;age:number;strength:number}[][]; impact?:{position:Vec3;age:number;strength:number;blocked:boolean;attacker:number} };
   event?: { player?:number; cue?:string; call?:string; id: number; kind: "hit" | "score" | "win" | "miss" };
   tennis?: TennisTelemetry;
@@ -151,7 +153,7 @@ export type BaseballSound = {
   strength: number;
 };
 export interface RingSound {
-  cue: 'bell'|'punch'|'guard'|'air'|'step'|'down'|'crowd'|'count'|'win';
+  cue: 'clash'|'bell'|'punch'|'guard'|'air'|'step'|'down'|'crowd'|'count'|'win';
   strength:number; call?:string; player?:number;
 }
 export interface GameEngine {

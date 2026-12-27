@@ -148,7 +148,7 @@ export function Match({
       cleanup = () => engine.dispose?.();
       const [{Renderer}, tennisSound, bowlingSound, baseballVoice, baseballSound] = await Promise.all([
         import("../render/Renderer"),
-        advanced || config.sport === "boxing" ? import("../audio/tennisAudio") : undefined,
+        advanced || config.sport === "boxing" || config.sport === "sword" ? import("../audio/tennisAudio") : undefined,
         bowling ? import("../audio/bowlingAudio") : undefined,
         config.sport === "baseball" ? import("../audio/baseballAnnouncer") : undefined,
         config.sport === "baseball" ? import("../audio/baseballEffects") : undefined,
@@ -186,7 +186,7 @@ export function Match({
       const ringVoice: TennisEvent[] = [];
       const act = (i: number, a: Action) => {
         if (i >= 0 && !pause.current && !done &&
-            (sport.actions.includes(a.kind) || (bowling && bowlingActions.some(kind=>kind===a.kind)) || (config.sport === "tennis" && a.kind === "toss")))
+            (sport.actions.includes(a.kind) || (config.sport === "sword" && ["guardon","guardoff"].includes(a.kind)) || (bowling && bowlingActions.some(kind=>kind===a.kind)) || (config.sport === "tennis" && a.kind === "toss")))
           engine.act(i, a);
       };
       handler.current = act;
@@ -224,7 +224,7 @@ export function Match({
         if (!pause.current && !done) {
           // A slow draw should not put the ball on a different clock from the
           // racket. Tennis catches up in fixed substeps after a missed frame.
-          const gameDt = advanced || bowling || config.sport === "baseball" || config.sport === "boxing" ? Math.min(wallDt, 0.125) : dt;
+          const gameDt = advanced || bowling || config.sport === "baseball" || config.sport === "boxing" || config.sport === "sword" ? Math.min(wallDt, 0.125) : dt;
           engine.step(presentation?.step(gameDt) ?? gameDt, now);
           for (const contact of engine.drainVolleyballContacts?.() ?? []) {
             const player = config.players[contact.player];

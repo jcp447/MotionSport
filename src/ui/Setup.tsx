@@ -132,6 +132,7 @@ export function Setup({
           onChange={(e) => sl(e.target.checked)}
         />
       </label>
+      {sport.id==="sword" && <p>{t("Gana dos rondas por puntos o expulsión. Calibra en plano con la punta hacia la consola. Luego gira la pantalla a la izquierda si eres diestro o a la derecha si eres zurdo. Mantén pulsado y cruza la hoja con el corte para bloquear. Deja espacio libre y sujeta bien el móvil.", "Win two rounds by points or ring-out. Calibrate flat with the top toward the console. Turn the screen left for right-handers or right for left-handers. Hold and angle across the cut to parry. Allow space and keep a firm grip.")}</p>}
       {sport.id==="boxing" && <p>{t("Sin móvil, activa la cámara y juega desde la consola. Levanta una mano al ver tu nombre. Deja espacio para golpear al aire.","For hands-free play, enable the camera and play on the console. Raise one hand at your name. Leave room to shadowbox.")}</p>}
       {cameraDuel && <label className="check"><span>{t("Dos jugadores solo con cámara","Two players with camera only")}</span>
         <input type="checkbox" checked={secondBoxer} onChange={e=>setSecondBoxer(e.target.checked)}/>

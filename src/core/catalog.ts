@@ -47,6 +47,15 @@ export const sports: Sport[] = [
     actions: ["swing", "club", "address", "aimleft", "aimright", "drive", "iron", "putt"],
   },
   {
+    id: "sword",
+    name: ["Espadas", "Swords"],
+    category: "combat",
+    max: 2,
+    color: "#88d6db",
+    description: ["Cruza tu espada, desvía el ataque y empuja al rival fuera del círculo.", "Parry, counter and drive your rival out of the circle."],
+    actions: ["slash", "chop", "diagonal", "parry", "brace"],
+  },
+  {
     id: "boxing",
     name: ["Boxeo", "Boxing"],
     category: "combat",
@@ -113,6 +122,8 @@ export const sports: Sport[] = [
   },
 ];
 export const names: Record<string, [string, string]> = {
+  slash: ['Corte lateral', 'Slash'], chop: ['Corte vertical', 'Chop'], diagonal: ['Diagonal', 'Diagonal'],
+  parry: ['Guardia —', 'Guard —'], brace: ['Guardia |', 'Guard |'],
   all: ["Todos", "All"],
   racket: ["Raqueta", "Racket"],
   precision: ["Precisión", "Precision"],

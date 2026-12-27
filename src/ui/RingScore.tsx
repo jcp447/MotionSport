@@ -32,7 +32,7 @@ export function RingScore({ frame, lang }: { frame: GameFrame; lang: Lang }) {
   return (
     <div className="ring-hud">
       {frame.ringside!.map((fighter, i) => (
-        <section key={i}>
+        <section key={i} data-guard={frame.entities[i]?.sword?.guarding}>
           <header>
             <strong>{frame.scores[i].label}</strong>
             <b>{fighter.points} PTS</b>
@@ -44,8 +44,8 @@ export function RingScore({ frame, lang }: { frame: GameFrame; lang: Lang }) {
             <i style={{ width: fighter.stamina + '%' }} />
           </div>
           <small>
-            {fighter.hits} {lang === 'es' ? 'golpes' : 'hits'} · {fighter.falls}{' '}
-            {lang === 'es' ? 'caídas' : 'downs'}
+            {fight.wins ? <>{'◆'.repeat(fight.wins[i])}{'◇'.repeat(2-fight.wins[i])} · {frame.entities[i]?.sword?.guarding ? (lang==='es'?'Guardia':'Guard') : (lang==='es'?'Equilibrio':'Balance')} {Math.ceil(fighter.hp)}%</> : <>{fighter.hits} {lang === 'es' ? 'golpes' : 'hits'} · {fighter.falls}{' '}
+            {lang === 'es' ? 'caídas' : 'downs'}</>}
           </small>
         </section>
       ))}

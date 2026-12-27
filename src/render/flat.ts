@@ -62,7 +62,7 @@ export class FlatView {
     this.ctx = ctx
     this.depth = arenas[sport].depth
     this.fieldWidth = arenas[sport].width
-    if (isPoseSport(sport) || sport==='bowling' || sport==='baseball' || sport==='boxing') this.tennisCamera = new PerspectiveCamera(47,1,.1,180)
+    if (isPoseSport(sport) || sport==='bowling' || sport==='baseball' || sport==='boxing' || sport==='sword') this.tennisCamera = new PerspectiveCamera(47,1,.1,180)
   }
   private cameraDepth(x: number, y: number, z: number) {
     const camera = this.tennisCamera
@@ -117,7 +117,7 @@ export class FlatView {
         this.line([sign*width,y,-depth],[sign*width,y,depth],white)
       }
     }
-    if (this.sport === 'boxing') {
+    if (this.sport === 'boxing' || this.sport === 'sword') {
       // In the shoulder view the camera is inside the ropes. Clip before projection.
       const clip = (points: V[], closed: boolean) => {
         const visible: V[] = []
@@ -132,6 +132,13 @@ export class FlatView {
           a = b
         }
         return visible
+      }
+      if(this.sport==='sword'){
+        for(const r of [3.12,2.92,2.84]){
+          const circle=Array.from({length:72},(_,k):V=>[r*Math.sin(k*Math.PI/36),0,r*Math.cos(k*Math.PI/36)])
+          this.polygon(clip(circle,true),r===3.12?'#ffcd56':r===2.92?'#1e4555':color)
+        }
+        return
       }
       const corners = (h:number):V[] => [[-w,h,-d],[w,h,-d],[w,h,d],[-w,h,d]]
       this.polygon(clip(corners(0),true),color)
@@ -448,7 +455,7 @@ export class FlatView {
             .multiply(new Quaternion().setFromAxisAngle(new Vector3(1,0,0),-1.54*fall))
           const local=(v:Vec3):V=>{
             const point=new Vector3().copy(v).applyQuaternion(rotation)
-            return [point.x+e.x,point.y+.235*fall,point.z+e.z]
+            return [point.x+e.x,point.y+e.y+.235*fall,point.z+e.z]
           }
           const torso=(y:number)=>local(new Vector3(0,y,0).applyQuaternion(rig.rotation).add(rig.pivot))
           const ctx=this.ctx
@@ -466,6 +473,14 @@ export class FlatView {
           e.gloves.forEach((g,i)=>{
             const x=i?1:-1
             const pt=this.project(...local(rig.champion?{x:x*.41,y:2,z:.14}:fall?{x:x*.64,y:1,z:.13}:g))
+            if(e.sword){
+              if(e.sword.hand===i){
+                const tip=new Vector3(0,0,1.23).applyQuaternion(e.sword.rotation).add(g)
+                this.line(local(g),local(tip),e.id==='p0'?'#ff2848':'#167eff',scale*.092)
+              }
+              this.oval(pt.x,pt.y,.084*pt.scale,.084*pt.scale,skin)
+              return
+            }
             this.oval(pt.x,pt.y,.165*pt.scale,.165*pt.scale,e.id==='p0'?'#eb3746':'#3463ec')
           })
           break
@@ -750,7 +765,7 @@ export class FlatView {
     if (this.tennisCamera && isPoseSport(this.sport)) this.drawTennisTerraces()
     this.court()
     const side = Math.sign(this.tennisCamera?.position.z ?? 1)
-    const ordered = [...frame.entities].sort((a,b) => this.sport === 'baseball' || this.sport === 'boxing'
+    const ordered = [...frame.entities].sort((a,b) => this.sport === 'baseball' || this.sport === 'boxing' || this.sport === 'sword'
       ? this.cameraDepth(b.x,b.y,b.z)-this.cameraDepth(a.x,a.y,a.z) : side*(a.z-b.z))
     if (frame.bowling) {
       if(frame.bowling.guide) bowlingDashes(frame.bowling.guide,(a,b)=>this.line(vec(a),vec(b),'#36784c',3))
