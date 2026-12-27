@@ -6,7 +6,7 @@ async function load(device){
   model=await vision.PoseLandmarker.createFromOptions(files,{
     ...(device==='GPU'?{canvas:new OffscreenCanvas(1,1)}:{}),
     baseOptions:{modelAssetPath:new URL('./lite.task',location.href).href,delegate},
-    runningMode:'VIDEO', numPoses:players===1?1:Math.min(6,players+1),
+    runningMode:'VIDEO', numPoses:Math.max(1,Math.min(6,players)),
     minPoseDetectionConfidence:.55, minTrackingConfidence:.55
   })
 }

@@ -51,7 +51,7 @@ export interface Action {
 export interface Entity {
   clubAngle?:number;
   gloves?: Vec3[];
-  sword?: { hand:number; rotation:Quat; guarding:boolean };
+  sword?: { lift?:number; hand:number; rotation:Quat; guarding:boolean };
   boxing?: { pivot:Vec3; rotation:Quat; nod:number; twist:number; champion:boolean; ghost:boolean;
     arms:{shoulder:Vec3;elbow:Vec3;wrist:Vec3;rotation:Quat}[] };
   fall?: number;
@@ -93,8 +93,9 @@ export interface GameFrame {
   golf?: {armed:boolean;power:number;wind:number;bearing:number;angle:number;club:LocalText;card:number[][]};
   table?: {serving:boolean;point:boolean;rally:number};
   ringside?: {hp:number;stamina:number;falls:number;points:number;hits:number}[];
-  fight?: {wins?:number[]; round:number; seconds:number; down?:number; count:number; notice?:LocalText;
-    trails:{position:Vec3;age:number;strength:number}[][]; impact?:{position:Vec3;age:number;strength:number;blocked:boolean;attacker:number} };
+  fight?: {duel?:{radius:number;danger:boolean[];falling:number[];splashes:{x:number;z:number;age:number}[]};
+    sparks?:RingImpact[];wins?:number[]; round:number; seconds:number; down?:number; count:number; notice?:LocalText;
+    trails:{position:Vec3;age:number;strength:number}[][]; impact?:RingImpact };
   event?: { player?:number; cue?:string; call?:string; id: number; kind: "hit" | "score" | "win" | "miss" };
   tennis?: TennisTelemetry;
   volleyball?: VolleyballFrame;
@@ -152,8 +153,9 @@ export type BaseballSound = {
   kind: 'swing' | 'glove' | 'dirt' | 'grass' | 'wall' | 'step' | 'slide' | 'crowd';
   strength: number;
 };
+export type RingImpact={position:Vec3;age:number;strength:number;blocked:boolean;attacker:number}
 export interface RingSound {
-  cue: 'clash'|'bell'|'punch'|'guard'|'air'|'step'|'down'|'crowd'|'count'|'win';
+  cue: 'splash'|'clash'|'bell'|'punch'|'guard'|'air'|'step'|'down'|'crowd'|'count'|'win';
   strength:number; call?:string; player?:number;
 }
 export interface GameEngine {

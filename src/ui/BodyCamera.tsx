@@ -79,15 +79,18 @@ interface Metrics {
   ms:number;hz:number;inferenceHz:number;capture:number;preview:number;inference:number;dropped:number
   resolution:string;last:number;delegate:string;hardwareTime:boolean
   os:string;browser:string;permission:string;camera:string;video:string;model:string;pose:string;capabilities:string
-  lastFrame:number;error:string;fallback:string;recoveries:number;detected:number;linked:number
+  firstPose?:number;lastFrame:number;error:string;fallback:string;recoveries:number;detected:number;linked:number
 }
-function webglAvailable(){
+function webglSupport(){
   try {
     const gl=document.createElement('canvas').getContext('webgl')
-    if(!gl)return false
+    if(!gl)return 'none'
+    const info=gl.getExtension('WEBGL_debug_renderer_info')
+    const renderer=info?String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)):''
     gl.getExtension('WEBGL_lose_context')?.loseContext()
-    return true
-  }catch{return false}
+    // A software GL implementation shares CPU time with inference and rendering.
+    return /swiftshader|llvmpipe|softpipe|software rasterizer|basic render driver/i.test(renderer)?'software':'available'
+  }catch{return 'none'}
 }
 function capture(body:BodyFusion,config:Pick<GameConfig,'players'>,canvas:()=>HTMLCanvasElement|null,
     report:(metrics:Metrics)=>void,failed:(failure:CameraFailure,error:unknown)=>void){
@@ -133,7 +136,7 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
   let mainDelegate:'CPU'|'GPU'|undefined,mainFallbackStarted=false,mainGPUAttempted=false
 
   let inferTimer=0,initTimer=0,monitor=0
-  const budget=new CameraBudget()
+  const budget=new CameraBudget(body.count)
   let lastVideo=-1,lastPaint=-Infinity,ready=false,stalls=0,recovering=false
   let lastFrameAt=0,frameCount=0,lastSent=-1
   let probe:CanvasRenderingContext2D|null=null,previous:Uint8ClampedArray|undefined
@@ -152,8 +155,11 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
   let scratch:OffscreenCanvas|undefined
   let people:Detection[]=[],ids=new Map<Detection,number>()
   let started=performance.now(),frames=0,poses=0,inferences=0,paints=0
+  const opened=started
   const {os,browser}=browserEnvironment(navigator)
-  const hasWebGL=webglAvailable()
+  const webgl=webglSupport()
+  if(webgl==='software'&&body.count>1)budget.level=1
+  let lastResult=-Infinity
   const metrics:Metrics={ms:0,hz:0,inferenceHz:0,capture:0,preview:0,inference:0,dropped:0,
     resolution:'',last:0,delegate:'CPU',hardwareTime:false,os,browser,permission:'unknown',camera:'checking',
     video:'waiting',model:'MediaPipe Pose Landmarker Lite',pose:'loading',lastFrame:0,
@@ -163,7 +169,7 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
       `Worker:${typeof Worker==='function'}`,`WebAssembly:${typeof WebAssembly==='object'}`,
       `ImageBitmap:${typeof createImageBitmap==='function'}`,`OffscreenCanvas:${typeof OffscreenCanvas==='function'}`,
       `requestVideoFrameCallback:${typeof HTMLVideoElement.prototype.requestVideoFrameCallback==='function'}`,
-      `WebGL:${hasWebGL}`,
+      `WebGL:${webgl}`,
     ].join(' · '),error:'',fallback:'none',recoveries:0}
   const publish=()=>{if(!stopped)report({...metrics,dropped:budget.dropped})}
   const loadMainModel=async(delegate:'CPU'|'GPU')=>{
@@ -177,7 +183,7 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
         modelAssetPath:new URL(import.meta.env.BASE_URL+'downloads/body/lite.task',location.origin).href,
         delegate,
       },
-      runningMode:'VIDEO',numPoses:body.count===1?1:Math.min(6,body.count+1),
+      runningMode:'VIDEO',numPoses:Math.max(1,Math.min(6,body.count)),
       minPoseDetectionConfidence:.55,minTrackingConfidence:.55,
     })
   }
@@ -203,11 +209,11 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     }
     stalls=0
     if(metrics.ms>250){
-      budget.dropped++
       metrics.pose='slow'
       // Let adaptive downscaling take effect first. Software WebGL can
       // starve the renderer if we promote an already overloaded device.
-      if(++slowInference>=5&&budget.level===3&&body.gameHz>=40&&hasWebGL&&!gpuAttempted&&
+      if(++slowInference>=5&&budget.level>=(body.count>1?1:3)&&body.gameHz>=40&&
+          webgl==='available'&&!gpuAttempted&&
           (metrics.delegate==='CPU'||metrics.delegate.startsWith('CPU'))&&
           (mainLandmarker||typeof OffscreenCanvas==='function')){
         gpuAttempted=true
@@ -220,14 +226,28 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
           catch(error){void startMainThreadFallback(error)}
         }
       }
-      publish()
-      return
-    }
-    slowInference=0
+      // Multi-person CPU inference can exceed one quarter second. Retain
+      // only a bounded sample; fusion already attenuates it by capture age.
+      if(body.count===1||metrics.ms>350||!ready){
+        budget.dropped++
+        publish()
+        return
+      }
+    }else slowInference=0
     poses++
     metrics.last=data.time
+    lastResult=now
     people=data.people
     ids=body.ingest(people,data.time)
+    if(people.length)metrics.firstPose??=now-opened
+    // A slow worker can finish between two widely spaced frame callbacks.
+    // Present the newly associated skeletons immediately in that case.
+    const preview=canvas()
+    if(body.count>1&&preview&&video.readyState>=2&&now-lastPaint>55){
+      draw(preview,video,people,ids,config)
+      paints++
+      lastPaint=now
+    }
     metrics.detected=people.length
     metrics.linked=[...body.tracks.values()].filter(track=>!track.lost).length
     metrics.pose=people.length?'active':'no-body'
@@ -372,8 +392,11 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     frames++
     // Always draw live video. Overlay only recently accepted landmarks.
     const view=canvas()
-    if(view&&now-lastPaint>=30){
-      draw(view,video,now-metrics.last<250?people:[],ids,config)
+    if(view&&now-lastPaint>=(budget.level>1?55:30)){
+      // The preview has its own age budget. A valid slow result should
+      // survive at least one paint without changing the gameplay timestamp.
+      const show=now-metrics.last<250 || (body.count>1&&now-lastResult<290)
+      draw(view,video,show?people:[],ids,config)
       paints++
       lastPaint=now
     }
@@ -516,6 +539,8 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     videoTrack=track
     track.onended=()=>void recover('frozen',new Error('Camera video track ended'))
     video.srcObject=stream
+    // Load local assets in parallel with video startup. No frame is submitted until both are ready.
+    void startPose().catch(error=>fail('model',error))
     metrics.resolution='Waiting for camera metadata'
     try {
       await waitForVideo(video,controller.signal)
@@ -530,6 +555,8 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     lastFrameAt=performance.now()
     publish()
     schedule()
+  }
+  async function startPose(){
     if(typeof Worker!=='function'){
       await startMainThreadFallback(new Error('Web Workers are unavailable'))
       return
@@ -637,7 +664,7 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
     let since=0
     const id=window.setInterval(()=>{
       const now=performance.now()
-      const stable=body.next===-1&&[...body.tracks.values()].every(t=>!t.lost&&now-t.at<390&&
+      const stable=body.next===-1&&[...body.tracks.values()].every(t=>!t.lost&&now-t.at<(body.count>1?710:390)&&
         Math.abs(t.vx)<.00025&&Math.abs(t.center.y-t.calibration.origin.y)<.06&&Math.abs(t.center.x-t.calibration.origin.x)<.09)
       if(!stable){since=0;count(0);return}
       since ||= now
@@ -649,6 +676,9 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
   },[body,paused,enabled,calibrating])
   const next=stats?.next??0
   const prompt=countdown>0?t('Reanudando en ','Resuming in ')+countdown:body.lowerHands?t('Bajad las manos para volver a vincular','Lower hands to link again'):!stats?t('Iniciando cámara…','Starting camera…'):next>=0?
+    body.count>1&&next===0&&!body.tracks.size?
+    handsFree?t('De izquierda a derecha en el vídeo, levantad una mano · ','Left to right in preview, raise one hand · ')+config.players.map(p=>p.name).join(' → '):
+    t('De izquierda a derecha en el vídeo, levantad la mano del mando o hacedlo por turnos · ','Left to right in preview, raise controller hands together or take turns · ')+config.players.map(p=>p.name).join(' → '):
     config.players[next]?.name+(handsFree?t(' · Levanta una mano',' · Raise one hand'):t(' · Levanta solo la mano del mando',' · Raise only your controller hand')):
     t('Seguimiento activo','Tracking active')
   const failureText=error&&({
@@ -702,6 +732,7 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
       <br/>{t('Cámara / permisos / flujo','Camera / permission / stream')} {stats.camera} / {stats.permission} / {stats.video} · {stats.resolution}
       <br/>{t('Reconocimiento / modelo / backend','Pose / model / backend')} {poseState} ({stats.detected} {t('poses','poses')} / {stats.linked} {t('vinculadas','linked')}) / {stats.model} / {stats.delegate}
       <br/>{t('Capacidades','Capabilities')} {stats.capabilities}
+      <br/>{t('Primera pose','First pose')} {stats.firstPose?.toFixed()??'—'} ms · {t('Plazas','Slots')} {body.count}
       <br/>FPS {t('juego / cámara / vista / inferencia / pose','game / camera / preview / inference / pose')} {[body.gameHz,stats.capture,stats.preview,stats.inferenceHz,stats.hz].map(n=>n.toFixed(1)).join(' / ')}
       <br/>{t('Inferencia','Inference')} {stats.inference.toFixed(1)} ms · {t('Latencia','Latency')} {stats.hardwareTime?'':'≈'}{stats.ms.toFixed()} ms · {t('Edad de pose / fotograma','Pose / frame age')} {stats.last?(performance.now()-stats.last).toFixed():'—'} / {stats.lastFrame?(performance.now()-stats.lastFrame).toFixed():'—'} ms
       <br/>{t('Descartados','Dropped')} {stats.dropped} · {t('Recuperaciones','Recoveries')} {stats.recoveries} · {t('Alternativa','Fallback')} {stats.fallback}

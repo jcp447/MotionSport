@@ -164,3 +164,19 @@ it.each([.80, 1.33, 1.90])('frames each tennis end and deep balls behind the foc
     }
   }
 })
+
+it.each(['boxing','sword'] as const)('uses the single-player rear perspective per %s pane',async sport=>{
+  const create=sport==='boxing'?boxing:(await import('../src/games/sword')).createGame
+  const solo=create({...config,sport,players:config.players.slice(0,1)}).frame()
+  const pair=create({...config,sport}).frame()
+  for(const aspect of [.72,1.8]){
+    const a=cameraShot(sport,pair,aspect,4,'p0')
+    const b=cameraShot(sport,pair,aspect,4,'p1')
+    expect(a).toEqual(cameraShot(sport,solo,aspect,4,'p0'))
+    expect(a.eye[2]).toBeGreaterThan(pair.entities[0].z)
+    expect(b.eye[2]).toBeLessThan(pair.entities[1].z)
+    expect(b.eye[0]).toBeCloseTo(-a.eye[0])
+    expect(b.target[2]).toBeCloseTo(-a.target[2])
+    if(sport==='boxing')expect(a.eye[0]).toBeCloseTo(0)
+  }
+})

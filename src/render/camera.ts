@@ -160,8 +160,21 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
       const center=(front.z+back.z)*.5
       const winner=frame.entities.find(e=>e.boxing?.champion)
       if(winner)return {eye:[winner.x+3.18+portrait,1.55,winner.z+(winner===front?-2.24:2.24)],target:[winner.x,1.42,winner.z],fov:56+portrait*15}
-      if(!front.boxing?.ghost)return {eye:[3.65+portrait*2,1.86,center+1.32],target:[0,1.18,center],fov:52+portrait*26}
-      return {eye:[.68+front.x*.5,1.58,center+3.06+portrait*1.35],target:[back.x*.55,1.24,center-.34],fov:54+portrait*22}
+      const duel=frame.fight?.duel
+      if(duel?.falling.length){
+        const index=duel.falling.includes(Number(focus.slice(1)))?Number(focus.slice(1)):duel.falling[0]
+        const e=frame.entities[index], splash=duel.splashes[duel.falling.indexOf(index)]
+        const x=splash?.x??e.x,z=splash?.z??e.z
+        const reach=Math.hypot(x,z)||1, dx=x/reach,dz=z/reach
+        const side=3.45+portrait
+        const height=Math.max(-3.2,e.y+.75)
+        return {eye:[x+dx*2.35+dz*side,2.4+height*.48,z+dz*2.35-dx*side],
+          target:[x,height,z],fov:56+portrait*15}
+      }
+      const sign=focus==='p1'?-1:1
+      const player=sign===1?front:back, rival=sign===1?back:front
+      return {eye:[.68*sign+(front.x+back.x)*.5,1.58,center+sign*(3.06+portrait*1.35)],
+        target:[rival.x*.78+player.x*.22,1.24,center-sign*.34],fov:54+portrait*22}
     }
     case 'boxing': {
       const [front, back] = frame.entities
@@ -173,13 +186,13 @@ export function cameraShot(sport: SportId, frame: GameFrame, aspect: number, dep
         const dir=winner.z>0?1:-1
         return {eye:[winner.x+2.32+portrait,1.12,winner.z-dir*1.46],target:[winner.x,1.13,winner.z],fov:56+portrait*14}
       }
-      const solo=front?.boxing?.ghost
-      // Give both local players an equally readable side view.
-      const offset=solo?.86:2.13
+      const sign=focus==='p1'?-1:1
       const side=fallen?.z>0?1:-1
-      return {eye:[center+offset+(2.6-offset)*fall,1.52+fall*2.35,
-        (solo?2.54:1.13)*(1-fall)+side*.32*fall+portrait*.36],
-        target:[center,1.26-.84*fall,-.18+side*.84*fall],fov:(solo?54:58)+portrait*23+fall*7}
+      const near=sign===1?front:back
+      const rear=(near?.x??0)*.62+center*.38
+      return {eye:[rear+(2.6-rear)*fall,1.97+fall*1.9,
+        sign*(2.68+portrait*.54)*(1-fall)+side*.32*fall],
+        target:[center,1.28-.86*fall,-sign*.18*(1-fall)+side*.84*fall],fov:54+portrait*23+fall*7}
     }
     default:
       return { eye: [depth * .71, Math.max(4, depth * .96) * Math.max(1, 1.3 / aspect), depth * 1.52 + 3.1], target: [0, .35, -depth * .13], fov: 42 }

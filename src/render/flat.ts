@@ -108,7 +108,7 @@ export class FlatView {
     const c = this.ctx
     c.beginPath(); c.ellipse(x,y,Math.max(.5,rx),Math.max(.5,ry),0,0,Math.PI*2); c.fillStyle = color; c.fill()
   }
-  private court() {
+  private court(frame:GameFrame) {
     const c = this.ctx, { width: w, depth: d, court: color, net } = arenas[this.sport]
     const y = this.sport === 'pingpong' ? table.top : 0
     const bounds = (width: number, depth: number) => {
@@ -134,9 +134,10 @@ export class FlatView {
         return visible
       }
       if(this.sport==='sword'){
-        for(const r of [3.12,2.92,2.84]){
+        const radius=frame.fight?.duel?.radius??4.12
+        for(const r of [radius,radius-.20,radius-.28]){
           const circle=Array.from({length:72},(_,k):V=>[r*Math.sin(k*Math.PI/36),0,r*Math.cos(k*Math.PI/36)])
-          this.polygon(clip(circle,true),r===3.12?'#ffcd56':r===2.92?'#1e4555':color)
+          this.polygon(clip(circle,true),r===radius?'#ffcd56':r===radius-.20?'#1e4555':color)
         }
         return
       }
@@ -460,7 +461,7 @@ export class FlatView {
           const torso=(y:number)=>local(new Vector3(0,y,0).applyQuaternion(rig.rotation).add(rig.pivot))
           const ctx=this.ctx
           ctx.save()
-          if(rig.ghost&&!rig.champion)ctx.globalAlpha=.43+.57*fall
+          if(e.id===this.focus&&!rig.champion&&e.action!=="boxing-defeat")ctx.globalAlpha=.43+.57*fall
           const {legs}=solveTennisLegs(e,this.footsteps.get(e.id)!)
           for(const {hip,knee,ankle} of legs){
             this.line(local(hip),local(knee),lower,scale*.16)
@@ -763,7 +764,7 @@ export class FlatView {
     c.fillStyle = arenas[this.sport].sky; c.fillRect(0,0,w,h)
     c.fillStyle = arenas[this.sport].under; c.fillRect(0,horizon,w,h-horizon)
     if (this.tennisCamera && isPoseSport(this.sport)) this.drawTennisTerraces()
-    this.court()
+    this.court(frame)
     const side = Math.sign(this.tennisCamera?.position.z ?? 1)
     const ordered = [...frame.entities].sort((a,b) => this.sport === 'baseball' || this.sport === 'boxing' || this.sport === 'sword'
       ? this.cameraDepth(b.x,b.y,b.z)-this.cameraDepth(a.x,a.y,a.z) : side*(a.z-b.z))
@@ -790,11 +791,23 @@ export class FlatView {
         c.restore()
       })
       for(const fighter of ordered){
-        this.shadow({x:fighter.x,y:.52,z:fighter.z},.52,.46,.37)
+        if(fighter.sword&&fighter.y< -3.76)continue
+        if(!fighter.sword||!fighter.fall)this.shadow({x:fighter.x,y:.52,z:fighter.z},.52,.46,.37)
         this.drawEntity(fighter,time)
       }
-      const hit=frame.fight.impact
-      if(hit){
+      for(const {x,z,age} of frame.fight.duel?.splashes??[]){
+        const p=this.project(x,-3.22,z),r=(.2+age*1.5)*p.scale
+        c.save()
+        c.globalAlpha=Math.max(0,1-age/1.3)
+        c.lineWidth=3;c.strokeStyle=white
+        c.beginPath();c.ellipse(p.x,p.y,r,r*.44,0,0,2*Math.PI);c.stroke()
+        for(let i=0;i<18;i++){
+          const h=age*(3+i%6*.55-7*age)
+          if(h>0)this.oval(p.x+Math.sin(i*2.4)*r,p.y-h*p.scale,3,5,white)
+        }
+        c.restore()
+      }
+      for(const hit of frame.fight.sparks??(frame.fight.impact?[frame.fight.impact]:[])){
         const p=this.project(...vec(hit.position)),t=hit.age/.18
         const r=p.scale*(.09+.18*hit.strength)*(1+t*.48)
         c.save()

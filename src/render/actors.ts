@@ -284,7 +284,7 @@ export class Athlete extends THREE.Group {
       this.arms[0].position.set(-.272,1.29,.005)
       this.arms[1].position.set(.272,1.29,.005)
     }
-    const buckle=e.boxing && !e.boxing.champion ? Math.sin(Math.PI*(e.fall??0))*.265 : 0
+    const buckle=!e.sword && e.boxing && !e.boxing.champion ? Math.sin(Math.PI*(e.fall??0))*.265 : 0
     const bend=buckle||(body&&!e.airborne&&this.sport!=='bowling'?body.crouch*body.weight:0)
     this.head.rotation.y=0
     if(this.sport==='pingpong')this.trunk.position.set(0,0,0)

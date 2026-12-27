@@ -42,6 +42,7 @@ test('duel links a motion phone, holds a guard then frees it on cancellation', a
     await page.getByRole('button', { name: 'Espadas', exact: true }).click()
     await page.getByLabel('Jugar con la pantalla de la consola').check()
     await page.getByRole('button', { name: 'Comenzar partida' }).click()
+    await expect(page.getByTestId("match-arena")).toHaveAttribute("data-split","true")
     const guard = phone.locator('.ctrl-volleyball-jump')
     await expect(guard).toHaveText('BLOQUEAR')
     await expect(page.getByTestId('match-arena').locator('canvas[aria-hidden="true"]')).toBeVisible()

@@ -1427,3 +1427,6 @@ html:has(.game-shell[data-immersive=true]),body:has(.game-shell[data-immersive=t
 }
 .table-call[data-point=true]{border-color:#b4ff53;background:#164637}
 @media(max-width:700px){.table-call{top:auto;bottom:5%;max-width:55%}}
+
+/* A live preview already composites a video layer over the paused match. */
+.ms-modal:has(.camera-settings canvas)::backdrop { backdrop-filter:none; }

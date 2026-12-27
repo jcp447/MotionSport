@@ -17,9 +17,26 @@ export class RingEffects extends T.Group {
     this.geometry,
     new T.PointsMaterial({ size: 0.52, vertexColors: true, transparent: true, depthWrite: false }),
   )
-  private burst = new T.Sprite(
-    new T.SpriteMaterial({ depthWrite: false, depthTest: false, transparent: true }),
+  private bursts = [0, 1].map(
+    () => new T.Sprite(new T.SpriteMaterial({ depthWrite: false, depthTest: false, transparent: true })),
   )
+  private water = [0, 1].map(() => {
+    const foam = new T.Group()
+    const material = new T.MeshBasicMaterial({
+      color: 0xe9ffff,
+      transparent: true,
+      side: T.DoubleSide,
+      depthWrite: false,
+    })
+    const ripples = [0, 1].map(() => new T.Mesh(new T.RingGeometry(0.94, 1, 48), material))
+    const drops = new T.InstancedMesh(new T.SphereGeometry(0.067, 6, 5), material, 36)
+    drops.frustumCulled = false
+    ripples.forEach((r) => (r.rotation.x = -Math.PI / 2))
+    foam.add(...ripples, drops)
+    foam.visible = false
+    return { foam, ripples, drops, material }
+  })
+  private droplet = new T.Object3D()
   private textures = [0, 1, 2, 3].map((block) => {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 128
@@ -33,12 +50,12 @@ export class RingEffects extends T.Group {
     c.fillRect(-64, -64, 128, 128)
     c.fillStyle = c.strokeStyle = 'white'
     if (block === 3) {
-      c.lineWidth=4
-      for(let j=0;j<14;j++){
-        c.rotate(Math.PI/7)
+      c.lineWidth = 4
+      for (let j = 0; j < 14; j++) {
+        c.rotate(Math.PI / 7)
         c.beginPath()
-        c.moveTo(12+j%3*7,0)
-        c.lineTo(j%2?42:60,0)
+        c.moveTo(12 + (j % 3) * 7, 0)
+        c.lineTo(j % 2 ? 42 : 60, 0)
         c.stroke()
       }
     } else if (block === 1) {
@@ -62,9 +79,11 @@ export class RingEffects extends T.Group {
     super()
     this.trail.frustumCulled = false
     this.trail.material.map = this.textures[2]
-    this.burst.renderOrder = 5
-    this.burst.material.map = this.textures[0]
-    this.add(this.trail, this.burst)
+    for (const burst of this.bursts) {
+      burst.renderOrder = 5
+      burst.material.map = this.textures[0]
+    }
+    this.add(this.trail, ...this.bursts, ...this.water.map((w) => w.foam))
   }
   update(fight: Fight) {
     let n = 0
@@ -77,21 +96,49 @@ export class RingEffects extends T.Group {
     })
     this.geometry.setDrawRange(0, n)
     if (n) this.xyz.needsUpdate = this.rgba.needsUpdate = true
-    const hit = fight.impact
-    this.burst.visible = !!hit
-    if (!hit) return
-    const t = hit.age / 0.18
-    this.burst.position.copy(hit.position)
-    this.burst.material.map = this.textures[fight.wins && hit.blocked ? 3 : +hit.blocked]
-    this.burst.material.color.copy(this.colors[hit.attacker])
-    if(fight.wins && hit.blocked)this.burst.material.color.set(0xffcf58)
-    this.burst.material.opacity = (1 - t * t) * Math.min(1, 0.52 + hit.strength * 0.55)
-    this.burst.scale.setScalar((0.32 + hit.strength * 0.55) * (0.75 + 0.53 * t) * (hit.blocked ? 0.76 : 1))
+    this.water.forEach(({ foam, ripples, drops, material }, i) => {
+      const p = fight.duel?.splashes[i]
+      foam.visible = !!p && p.age < 1.32
+      if (!p || !foam.visible) return
+      const t = p.age
+      foam.position.set(p.x, -3.22, p.z)
+      material.opacity = 0.95 * (1 - t / 1.32)
+      ripples.forEach((ring, k) => ring.scale.setScalar((0.19 + t * 1.57) * (1 - 0.36 * k)))
+      for (let j = 0; j < drops.count; j++) {
+        const a = j * 2.4,
+          r = 0.17 + t * (0.62 + (j % 4) * 0.35)
+        const h = Math.max(0, t * (2.7 + (j % 7) * 0.56) - 7 * t * t)
+        const o = this.droplet
+        o.position.set(r * Math.cos(a), h, r * Math.sin(a))
+        o.scale.set(1, 1 + h, 1).multiplyScalar(Math.min(1, h * 10))
+        o.updateMatrix()
+        drops.setMatrixAt(j, o.matrix)
+      }
+      drops.instanceMatrix.needsUpdate = true
+    })
+    this.bursts.forEach((burst, i) => {
+      const hit = fight.sparks?.[i] ?? (i === 0 ? fight.impact : undefined)
+      burst.visible = !!hit
+      if (!hit) return
+      const t = hit.age / 0.18
+      burst.position.copy(hit.position)
+      burst.material.map = this.textures[fight.wins && hit.blocked ? 3 : +hit.blocked]
+      burst.material.color.copy(this.colors[hit.attacker])
+      if (fight.wins && hit.blocked) burst.material.color.set(0xffcf58)
+      burst.material.opacity = (1 - t * t) * Math.min(1, 0.52 + hit.strength * 0.55)
+      burst.scale.setScalar((0.32 + hit.strength * 0.55) * (0.75 + 0.53 * t) * (hit.blocked ? 0.76 : 1))
+    })
   }
   dispose() {
     this.geometry.dispose()
     this.trail.material.dispose()
-    this.burst.material.dispose()
+    this.bursts.forEach((b) => b.material.dispose())
+    for (const { ripples, drops, material } of this.water) {
+      ripples.forEach((r) => r.geometry.dispose())
+      material.dispose()
+      drops.geometry.dispose()
+      drops.dispose()
+    }
     this.textures.forEach((t) => t.dispose())
   }
 }

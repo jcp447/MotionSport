@@ -47,6 +47,7 @@ export function RingScore({ frame, lang }: { frame: GameFrame; lang: Lang }) {
             {fight.wins ? <>{'◆'.repeat(fight.wins[i])}{'◇'.repeat(2-fight.wins[i])} · {frame.entities[i]?.sword?.guarding ? (lang==='es'?'Guardia':'Guard') : (lang==='es'?'Equilibrio':'Balance')} {Math.ceil(fighter.hp)}%</> : <>{fighter.hits} {lang === 'es' ? 'golpes' : 'hits'} · {fighter.falls}{' '}
             {lang === 'es' ? 'caídas' : 'downs'}</>}
           </small>
+          {fight.duel?.danger[i] && <div role="status" className="ring-danger">{lang==='es'?'¡CUIDADO!':'WATCH OUT!'}</div>}
         </section>
       ))}
       <div className="ring-clock">

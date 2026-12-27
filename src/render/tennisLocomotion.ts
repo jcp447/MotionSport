@@ -192,7 +192,13 @@ export function solveTennisLegs(e: Entity,walk: TennisLocomotion) {
   }
   offset.y = hipHeight-.763
   const legs = hips.map((hip,i)=>{
-    hip.add(offset)
+    if(e.sword && e.boxing){
+      // The duel torso already owns the duck and hip pivot. Walk controls
+      // foot planting only, including through recoil and whole-body falls.
+      hip.set((i-.5)*.24,.775,0).applyQuaternion(e.boxing.rotation).add(e.boxing.pivot)
+      if(i===1)ankles[i].y+=(e.sword.lift??0)
+      ankles[i].sub(hip).clampLength(.14,maxReach).add(hip)
+    }else hip.add(offset)
     const ankle = ankles[i], axis = ankle.clone().sub(hip)
     if (dive && axis.lengthSq()>maxReach**2) {
       const ratio=Math.sqrt(Math.max(0,maxReach**2-axis.y**2))/Math.max(.001,Math.hypot(axis.x,axis.z))

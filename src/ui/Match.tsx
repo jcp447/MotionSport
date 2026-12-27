@@ -61,11 +61,12 @@ export function Match({
   const advanced = isPoseSport(config.sport);
   const local = config.players.findIndex((p) => p.id === "local");
   const focus = Math.max(0,local);
-  const focusSlot = beach ? volleyballSlot(focus,config.volleyballTogether) : focus;
+  const combat=config.sport==="sword"||config.sport==="boxing";
+  const focusSlot = combat ? 0 : beach ? volleyballSlot(focus,config.volleyballTogether) : focus;
   const otherSlot = beach ? (focusSlot%2===0 ? 1 : 0) : 1;
   const splitCourt = useSyncExternalStore(room.subscribe, () => {
     const peers=room.getSnapshot();
-    return usesSplitTennis(config,peers)||usesSplitVolleyball(config,peers);
+    return (combat && config.players.length===2)||usesSplitTennis(config,peers)||usesSplitVolleyball(config,peers);
   });
   const panels = beach ? [focusSlot,otherSlot].map(slot => ({
     side:slot%2,
@@ -114,6 +115,7 @@ export function Match({
     bowlingFade = useRef<HTMLDivElement>(null),
     handler = useRef<(i: number, a: Action) => void>(() => {}),
     pause = useRef(paused),
+    cameraOn = useRef(cameraEnabled),
     replaying = useRef(false),
     split = useRef(splitCourt),
     diagnostics = useRef(false),
@@ -124,7 +126,8 @@ export function Match({
   }, [finish]);
   useEffect(() => {
     pause.current = paused;
-  }, [paused]);
+    cameraOn.current = cameraEnabled;
+  }, [paused,cameraEnabled]);
   useEffect(() => { diagnostics.current = details }, [details]);
   useEffect(() => { mix.current = tennisMix }, [tennisMix]);
   useEffect(() => { split.current = splitCourt }, [splitCourt]);
@@ -211,6 +214,7 @@ export function Match({
       }
       setFrame(read());
       lastBaseballContact = read().baseball?.contact;
+      let lastDraw=-Infinity
       let endAt=0, previousPlay:GameFrame|undefined
       const startAt=performance.now()
       function tick(now: number) {
@@ -237,7 +241,7 @@ export function Match({
           for (const effect of engine.drainRingSounds?.() ?? []) {
             const player = effect.player === undefined ? undefined : config.players[effect.player];
             if (player) {
-              const pulse = effect.cue === 'guard' ? 10 : effect.strength > .77 ? 24 : effect.strength > .45 ? 19 : 14;
+              const pulse = config.sport==='sword'?Math.round(7+effect.strength*17):effect.cue === 'guard' ? 10 : effect.strength > .77 ? 24 : effect.strength > .45 ? 19 : 14;
               room.sendSportContact(player.id, pulse);
             }
             if (effect.cue === 'count' && effect.call)
@@ -325,7 +329,12 @@ export function Match({
             }
           }
         }
-        renderer.render(displayed, dt, diagnostics.current, split.current);
+        // The paused arena is behind the calibration panel. Keep sampling
+        // motion at full rate without repainting two static views each tick.
+        if(!pause.current||!cameraOn.current||replaying.current||now-lastDraw>=160){
+          renderer.render(displayed, dt, diagnostics.current, split.current);
+          lastDraw=now;
+        }
         const court = arena.current;
         if (court && court.dataset.courtLayout !== renderer.courtLayout)
           court.dataset.courtLayout = renderer.courtLayout;
@@ -466,7 +475,7 @@ export function Match({
           </button>
         </div>
       </div>
-      <div ref={arena} className="arena-wrap" data-split={splitCourt} data-testid="match-arena">
+      <div ref={arena} className="arena-wrap" data-split={splitCourt} data-combat-split={combat&&splitCourt} data-testid="match-arena">
         <canvas
           ref={canvas}
           aria-label={t("Escenario deportivo", "Sports arena")}
@@ -528,7 +537,7 @@ export function Match({
             )}
           </div>
         )}
-        {splitCourt && <div className="tennis-split-hud">
+        {splitCourt && !combat && <div className="tennis-split-hud">
           {panels.map((player,index) => (
             <section key={index} className="tennis-pane" aria-label={t("Vista de ", "View for ")+player.name}>
               <span className="tennis-pane-name"><i style={{background:player.color}}/>{player.name}</span>

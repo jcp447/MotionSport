@@ -46,3 +46,17 @@
   100% {scale:.92;opacity:.72}
 }
 @media (prefers-reduced-motion:reduce){.ring-number{animation:none}}
+.ring-danger {
+  direction:ltr; text-align:center; font-weight:900; margin:.48em 0 -.22em;
+  background:#ffcd46; color:#23172a; border-radius:.3em; padding:.13em;
+  animation:rim-alert .52s ease-in-out infinite alternate;
+}
+@keyframes rim-alert { to { transform:scale(1.055);background:#ff9850 } }
+@media(prefers-reduced-motion:reduce){.ring-danger{animation:none}}
+.arena-wrap[data-combat-split=true]::after {
+  content:""; position:absolute; inset:0 auto 0 50%; width:2px; pointer-events:none;
+  transform:translateX(-1px); background:#142036b0;
+}
+.arena-wrap[data-combat-split=true][data-court-layout=stacked]::after {
+  inset:50% 0 auto; width:100%; height:2px; transform:translateY(-1px);
+}

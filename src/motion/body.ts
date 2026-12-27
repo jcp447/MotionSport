@@ -110,7 +110,7 @@ export class BodyFusion {
   lowerHands=false
   losses=0
   recoveries=0
-  private pending?:{at:number;x:number;id:number;hand:Hand}
+  private pending=new Map<number,{at:number;last:number;x:number;hand:Hand;samples:number}>()
   private last=0
   private capture=-Infinity
   constructor(readonly count:number){}
@@ -123,7 +123,7 @@ export class BodyFusion {
     this.consumed.clear()
     this.capture=-Infinity
     this.frames=this.since=this.gameHz=0
-    this.pending=undefined
+    this.pending.clear()
     this.lowerHands=false
     this.losses=this.recoveries=0
   }
@@ -135,13 +135,15 @@ export class BodyFusion {
   ingest(people:Detection[],at:number){
     const ids=new Map<Detection,number>()
     if(!Number.isFinite(at)||at<=this.capture)return ids
-    if(at-this.capture>420)this.pending=undefined
+    if(at-this.capture>420)this.pending.clear()
     this.capture=at
     const candidates=people.filter(valid)
     const claims=new Map<Detection,number[]>()
     const ambiguous=new Set<Detection>()
     for(const [id,t] of this.tracks){
-      if(t.locked)continue
+      // Coast through a brief occlusion only while there is reliable motion
+      // evidence. A long or stationary overlap requires a new hand signal.
+      if(t.locked&&(at-t.at>260||Math.abs(t.vx)<.00025))continue
       const elapsed=at-t.at
       if(elapsed>850){t.locked=true;continue}
       const predicted=t.center.x+t.vx*Math.min(180,elapsed)
@@ -150,6 +152,11 @@ export class BodyFusion {
         return Math.abs(Math.log(h/t.center.h))<.64 &&
           Math.hypot(x-predicted,(y-t.center.y)*.65)<clamp(t.center.h*.49,.075,.19)
       })
+      if(close.length>1){
+        const error=(d:Detection)=>Math.abs(torso(d).x-predicted)
+        close.sort((a,b)=>error(a)-error(b))
+        if(error(close[1])-error(close[0])>.055)close.length=1
+      }
       if(close.length>1){
         t.locked=true
         close.forEach(d=>ambiguous.add(d))
@@ -183,7 +190,7 @@ export class BodyFusion {
       t.at=at
       t.target=reconstruct(d,t.calibration,t.target)
       if(t.lost)this.recoveries++
-      t.lost=false
+      t.locked=t.lost=false
       ids.set(d,id)
     }
     for(const [id,t] of this.tracks)if(!t.lost&&(t.locked||at-t.at>240)){
@@ -191,26 +198,44 @@ export class BodyFusion {
       t.lost=true
       this.losses++
     }
+    const slots=Array.from({length:this.count},(_,i)=>i).filter(i=>!this.tracks.has(i)||this.tracks.get(i)?.locked)
+    if(!slots.length){this.lowerHands=false;return ids}
     if(this.lowerHands){
-      this.pending=undefined
-      if(candidates.length&&!ambiguous.size&&candidates.every(d=>!raised(d,'left')&&!raised(d,'right')))this.lowerHands=false
+      this.pending.clear()
+      if(candidates.length&&!ambiguous.size&&candidates.every(d=>ids.has(d)||(!raised(d,'left')&&!raised(d,'right'))))this.lowerHands=false
       return ids
     }
-    const id=this.next
-    const hand=this.phones.get(id)?.pose.hand
-    const signals=candidates.filter(d=>!ids.has(d)&&!ambiguous.has(d)&&
-      raised(d,'left')!==raised(d,'right')&&(!hand||raised(d,hand)))
-    if(id<0||signals.length!==1){this.pending=undefined;return ids}
-    const d=signals[0],dominant=hand??(raised(d,'right')?'right':'left'),center=torso(d)
-    const prev=this.pending
-    if(!prev||prev.id!==id||prev.hand!==dominant||Math.abs(center.x-prev.x)>.065){
-      this.pending={at,x:center.x,id,hand:dominant}
-    }else if(at-prev.at>=360){
+    // When everyone signals together use the advertised order in the mirrored
+    // preview, never MediaPipe's detection order. One signal links by name.
+    const signals=candidates.filter(d=>!ids.has(d)&&!ambiguous.has(d)&&raised(d,'left')!==raised(d,'right'))
+      .sort((a,b)=>torso(b).x-torso(a).x)
+    // After an unresolved crossing the players may have exchanged sides.
+    // Ask by name, never silently reassign by their new screen order.
+    if(signals.length>1&&slots.some(id=>this.tracks.has(id)))return ids
+    if(ambiguous.size||!signals.length||signals.length!==1&&signals.length!==slots.length||
+      signals.some((d,k)=>k>0&&torso(signals[k-1]).x-torso(d).x<.08))return ids
+    const links=signals.map((d,k)=>{
+      const id=slots[k],hand=this.phones.get(id)?.pose.hand
+      const dominant:Hand=raised(d,'right')?'right':'left'
+      return {id,d,dominant,center:torso(d),wrong:hand&&hand!==dominant}
+    })
+    if(links.some(link=>link.wrong)){this.pending.clear();return ids}
+    for(const {id,dominant,center} of links){
+      const prev=this.pending.get(id)
+      if(!prev||at-prev.last>420||prev.hand!==dominant||Math.abs(center.x-prev.x)>.055){
+        this.pending.set(id,{at,last:at,x:center.x,hand:dominant,samples:1})
+      }else{prev.last=at;prev.samples++}
+    }
+    if(links.some(({id})=>{
+      const p=this.pending.get(id)!
+      return at-p.at<240||p.samples<3
+    }))return ids
+    for(const {id,d,dominant,center} of links){
       const c=calibration(d,dominant),target=reconstruct(d,c)
       if(this.tracks.has(id))this.recoveries++
       this.tracks.set(id,{points:d.image,world:d.world,at,center,vx:0,calibration:c,target,value:{...target,left:target.left.clone(),
         right:target.right.clone(),confidence:{...target.confidence},weight:0},lost:false,locked:false})
-      this.pending=undefined
+      this.pending.delete(id)
       ids.set(d,id)
     }
     return ids

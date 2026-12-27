@@ -7,7 +7,7 @@ import type { BodyPose } from '../motion/body'
 
 export const length = 1.23,
   radius = 0.052,
-  edge = 3.12
+  edge = 4.12
 const forward = new V(0, 0, 1)
 // Local blade +Z = phone top (+Y). +X stripe faces the screen on a right grip.
 // Undo the racket adaptor, preserving the calibrated athlete basis and roll.
@@ -59,6 +59,16 @@ export function duelist() {
     cool: 0,
     lock: 0,
     speed: 0,
+    recoil: 0,
+    pull: 0,
+    rest: 0,
+    cost: 0,
+    fatigue: 1,
+    lane: 0,
+    danger: 0,
+    pressure: 0,
+    wobble: 0,
+    exposed: 0,
     charge: 0,
   })
 }
@@ -130,7 +140,11 @@ function steer(f: Duelist, dt: number) {
   // Spread packet steps across simulation substeps. A fresh calibration
   // can reposition the blade but cannot initiate an attack.
   const rate = f.phone ? (f.safe > 0 ? 21 : clamp(f.effort * 1.52, 4.5, 21)) : 17
-  if (f.lock <= 0) f.q.rotateTowards(f.goal, dt * rate)
+  if (f.exposed > 0) {
+    // Roll the blade away from the contact, instead of allowing the
+    // remainder of a parried swing to cut through the guard.
+    f.q.rotateTowards(home(), dt * 6.4)
+  } else if (f.lock <= 0) f.q.rotateTowards(f.goal, dt * rate)
   f.effort *= Math.exp(-dt * 10)
   f.twist *= Math.exp(-dt * 7)
   f.kick *= Math.exp(-dt * 9)
@@ -140,7 +154,10 @@ function steer(f: Duelist, dt: number) {
 
 export function updateBlade(f: Duelist, i: Side, b: BodyPose | undefined, dt: number) {
   const attacking = steer(f, dt)
+  f.x -= f.lane
   stance(f, i, b, dt)
+  f.x += f.lane
+  for (const zone of f.zones) zone.x += f.lane
   const d = forward.clone().applyQuaternion(f.q)
   const s = f.hand ? 1 : -1
   for (const j of sides) {
@@ -204,7 +221,16 @@ export function updateBlade(f: Duelist, i: Side, b: BodyPose | undefined, dt: nu
   if (!f.active && f.charge > 0.16) {
     f.active = true
     f.attacks++
+    f.fatigue = 0.31 + 0.69 * clamp(f.stamina / 45)
+    f.cost = 0
     f.lastLine = Math.atan2(f.line.y, f.line.x)
+  }
+  if (f.active) {
+    // Charge once at commitment, then only for additional peak effort.
+    const cost = 14 + 10 * clamp((f.speed - 2) / 18)
+    f.stamina = Math.max(0, f.stamina - Math.max(0, cost - f.cost))
+    f.cost = Math.max(cost, f.cost)
+    f.rest = 0.35
   }
   return f.active
 }
@@ -255,4 +281,45 @@ export function contact(u: Sweep, v: Sweep, r: number) {
     if (bound < 1e-9) break
     t += gap / bound
   }
+}
+
+// Resolve the visible wrist independently of the unimpeded input sweep.
+// Cast along the full rigid blade to find the first safe depth, then ease
+// back out. Neither a correction nor its release can initiate a new attack.
+export function constrainWrist(f: Duelist, i: Side, b: Duelist, dt: number) {
+  const h = f.hands[f.hand],
+    p = h.world
+  const ray = { a: p, b: p, c: f.tip, d: f.tip }
+  const [head, chest, hip] = b.zones
+  const face = contact(ray, { a: head, b: head, c: head, d: head }, 0.32)
+  const trunk = contact(ray, { a: chest, b: hip, c: chest, d: hip }, 0.3)
+  const safe = Math.min(face?.t ?? 1, trunk?.t ?? 1)
+  f.pull = Math.max((1 - safe) * length, f.recoil, f.pull - dt * 3.4)
+  f.recoil = Math.max(0, f.recoil - dt * 1.1)
+  if (!f.pull) return
+  const retreat = p.clone().sub(f.tip).setLength(f.pull)
+  p.add(retreat)
+  solveGlove(f, i, f.hand)
+}
+
+export function intercept(a: Duelist, b: Duelist) {
+  const sweep = blade(a),
+    guard = blade(b)
+  // Limit assistance to the swept neighbourhood of the defending blade.
+  const strike = contact(sweep, guard, 0.255)
+  if (!strike) return
+  const axis = guard.b
+    .clone()
+    .lerp(guard.d, strike.t)
+    .sub(guard.a.clone().lerp(guard.c, strike.t))
+    .normalize()
+  const path = sweep.c.clone().sub(sweep.a).lerp(sweep.d.clone().sub(sweep.b), strike.l)
+  path.z = 0
+  if (path.lengthSq() < 1e-8) path.copy(a.line)
+  else path.normalize()
+  // World-space cross product along the combat axis discounts a guard
+  // pointed lengthwise at the attacker, even if its XY projection looks good.
+  const across = Math.abs(axis.x * path.y - axis.y * path.x)
+  if (across < 0.44) return
+  return { ...strike, kind: across >= 0.71 ? 'guard' : 'partial' }
 }

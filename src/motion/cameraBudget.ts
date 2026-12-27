@@ -8,9 +8,10 @@ export class CameraBudget {
   private sent=-Infinity
   private cost=0
   private warming=true
-  get width(){return [640,512,384,320][this.level]}
+  constructor(private players=1){}
+  get width(){return Math.max(this.players>1?512:320,[640,512,384,320][this.level])}
   begin(now:number){
-    const period=this.cost>75?Math.min(180,this.cost):31
+    const period=31
     if(this.busy||now-this.sent<period){this.dropped++;return false}
     this.sent=now
     this.busy=true

@@ -112,6 +112,7 @@ export class Renderer {
   });
   private objects = new Map<string, THREE.Object3D>();
   private crowd?: THREE.Mesh;
+  private platform?:THREE.Mesh;
   private ringEffects?: RingEffects;
   private trace?: TennisTrace;
   private volleyTrace?: THREE.LineSegments<THREE.BufferGeometry,THREE.LineBasicMaterial>;
@@ -174,7 +175,11 @@ export class Renderer {
       const sun = new THREE.DirectionalLight("#fff3cf", 2.0);
       sun.position.set(...this.sunDirection);
       this.scene.add(sun);
-      const { scenery, crowd, courtNet, shadowTrees } = buildArena(sport);
+      const { scenery, crowd, courtNet, shadowTrees, platform } = buildArena(sport);
+      if(platform){
+        this.platform=platform.mesh(this.material);
+        this.scene.add(this.platform);
+      }
       this.crowd = crowd.mesh(this.material);
       this.scene.add(scenery.mesh(this.material), this.crowd);
       if (courtNet) {
@@ -369,6 +374,10 @@ export class Renderer {
         panel.texture.needsUpdate = true;
       }
     }
+    if(this.platform && frame.fight?.duel){
+      const size=frame.fight.duel.radius/3.12;
+      this.platform.scale.set(size,1,size);
+    }
     if(frame.fight)this.ringEffects?.update(frame.fight)
     const shadows = this.tennisShadows;
     if (shadows) {
@@ -484,7 +493,7 @@ export class Renderer {
           shadows.addShadow(e,base+height*.026,depth+height*.021,.61-height*.032);
         }
         if (this.sport==="bowling" && e.kind==="pin" && e.y>=-.025) shadows.addShadow(this.shadowPoint.set(e.x,.065+e.y,e.z),.116,.085,.33);
-        if (e.kind !== "player") continue;
+        if (e.kind !== "player" || e.sword && e.fall) continue;
         const height = this.sport === "volleyball" || this.sport === "baseball" ? e.y : 0;
         shadows.addShadow(this.shadowPoint.set(e.x,.62+height,e.z),.59,.48,.39);
         if (e.baseballBat) {
@@ -593,6 +602,13 @@ export class Renderer {
       const y = (this.canvas.height-pane.y-pane.height)/ratio;
       view.setViewport(pane.x/ratio,y,pane.width/ratio,pane.height/ratio);
       if (split) view.setScissor(pane.x/ratio,y,pane.width/ratio,pane.height/ratio);
+      if(frame.fight && split){
+        const focus=index===0?this.focus:this.secondary;
+        for(const e of frame.entities){
+          const actor=this.objects.get(e.id);
+          if(actor instanceof Athlete)actor.bowlingOpacity(e.id===focus&&!e.boxing?.champion&&e.action!=="boxing-defeat"&&!frame.fight.duel?.falling.length ? .83*(1-(e.fall??0)):0);
+        }
+      }
       view.render(this.scene,camera);
     }
     view.setScissorTest(false);

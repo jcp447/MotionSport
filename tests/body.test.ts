@@ -308,3 +308,42 @@ it.each(['boxing','golf','sword'] as const)('combines camera posture with the ph
   on.step(.02,960)
   expect(on.frame().entities.some(e=>e.body)).toBe(false)
 })
+
+it('links simultaneous controllers by mirrored preview order and survives a short moving crossing',()=>{
+  const b=new BodyFusion(2)
+  for(let t=0;t<=300;t+=50){
+    const pair=[person(.75),person(.25)]
+    b.ingest(t%100?pair:pair.reverse(),t)
+  }
+  expect(b.next).toBe(-1)
+  expect(b.tracks.get(0)?.center.x).toBe(.75)
+  for(let n=1;n<=4;n++)b.ingest([person(.75-n*.055),person(.25+n*.055)],300+n*50)
+  expect(b.ingest([person(.5)],550).size).toBe(0)
+  const left=person(.42),right=person(.58)
+  const ids=b.ingest([right,left],600)
+  expect(ids.get(left)).toBe(0)
+  expect(ids.get(right)).toBe(1)
+})
+it('uses distinct slots for four people, keeps useful input detail and never queues a frame',()=>{
+  const b=new BodyFusion(4),budget=new CameraBudget(4)
+  for(let i=0;i<30;i++){
+    expect(budget.begin(i*100)).toBe(true)
+    expect(budget.begin(i*100+60)).toBe(false)
+    budget.finish(i*100+90,50)
+    b.ingest([.35,.15,.85,.65].map(x=>person(x)),i*100)
+  }
+  expect([...b.tracks.values()].map(t=>t.center.x)).toEqual([.85,.65,.35,.15])
+  expect(budget.width).toBeGreaterThanOrEqual(512)
+})
+it('requires a named relink after prolonged ambiguity, even if both hands rise together',()=>{
+  const b=new BodyFusion(2)
+  for(let t=0;t<=300;t+=50)b.ingest([person(.41),person(.59)],t)
+  expect(b.next).toBe(-1)
+  b.ingest([person(.5)],350)
+  b.ingest([person(.3,'none'),person(.7,'none')],1200)
+  for(let t=1300;t<=1800;t+=50)b.ingest([person(.3),person(.7)],t)
+  expect(b.next).toBe(0)
+  for(let t=1900;t<=2400;t+=50)b.ingest([person(.3),person(.7,'none')],t)
+  expect(b.next).toBe(1)
+  expect(b.tracks.get(0)?.center.x).toBeCloseTo(.3)
+})
