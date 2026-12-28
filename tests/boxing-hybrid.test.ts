@@ -373,3 +373,180 @@ it.each(['right', 'left'] as const)(
     expect(g.frame().ringside![0].hits).toBe(1)
   },
 )
+
+describe('boxing · intent and reach', () => {
+  it('lands each committed punch at normal range, with both corners and varied aim and power', () => {
+    const misses: string[] = []
+    for (const seat of [0, 1])
+      for (const kind of ['jab', 'straight', 'hook', 'uppercut', 'body'])
+        for (const aim of [-1, 0, 1])
+          for (const power of [0.18, 0.55, 1]) {
+            const g = createGame(cfg)
+            g.act(seat, action(kind, power, aim))
+            advance(g, 40)
+            const r = g.frame().ringside![seat]
+            if (r.hits !== 1 || r.points !== (kind === 'body' ? 1 : 2))
+              misses.push([seat, kind, aim, power, r.points].join('/'))
+          }
+    expect(misses).toEqual([])
+  })
+  it('honours the chosen guard and misses an opponent who steps out', () => {
+    for (const kind of ['jab', 'straight', 'hook', 'uppercut', 'body']) {
+      const g = createGame(cfg)
+      g.act(1, action(kind === 'body' ? 'lowguard' : 'block'))
+      g.act(0, action(kind))
+      advance(g, 30)
+      expect(g.frame().event?.cue, kind).toBe('guard')
+      const far = createGame(cfg)
+      far.act(1, action('retreat'))
+      advance(far, 6)
+      far.act(0, action(kind))
+      advance(far, 28)
+      expect(far.frame().ringside![0].hits, kind).toBe(0)
+    }
+  })
+  it('shows a lateral arc, a rising arc, and stronger shoulder rotation for a cross', () => {
+    function path(kind: string) {
+      const g = createGame(cfg)
+      const j = kind === 'jab' ? 1 : 0
+      g.act(0, action(kind))
+      return Array.from({ length: 36 }, () => {
+        g.step(1 / 60)
+        const e = g.frame().entities[0]
+        return { ...e.gloves![j], yaw: Math.abs(e.boxing!.rotation.y) }
+      })
+    }
+    const hook = path('hook'),
+      upper = path('uppercut')
+    expect(Math.min(...hook.map((v) => v.x))).toBeLessThan(-0.43)
+    expect(Math.min(...upper.map((v) => v.y))).toBeLessThan(1.2)
+    expect(Math.max(...upper.map((v) => v.y))).toBeGreaterThan(1.45)
+    expect(Math.max(...path('straight').map((v) => v.yaw))).toBeGreaterThan(
+      Math.max(...path('jab').map((v) => v.yaw)),
+    )
+    expect(hook.at(-1)!.z).toBeLessThan(0.35)
+  })
+  it('charges heavy and repeated punches more than alternating punches and recovers at rest', () => {
+    function series(kinds: string[], power: number) {
+      const g = createGame(cfg)
+      for (const kind of kinds) {
+        g.act(0, action(kind, power))
+        advance(g, 24)
+      }
+      expect(g.frame().ringside![0].hits).toBe(kinds.length)
+      const energy = g.frame().ringside![0].stamina
+      advance(g, 180)
+      expect(g.frame().ringside![0].stamina).toBe(100)
+      return energy
+    }
+    const combo = ['jab', 'straight', 'jab', 'straight', 'jab', 'straight']
+    const energy = series(combo, 0.8)
+    expect(energy).toBeGreaterThan(60)
+    expect(energy).toBeGreaterThan(series(Array(6).fill('jab'), 0.8))
+    expect(series(combo, 0.3)).toBeGreaterThan(energy)
+  })
+  it.each(['left', 'right'] as const)(
+    'interprets curved, rising and short gestures from the %s wrist',
+    (hand) => {
+      for (const source of ['phone', 'camera', 'both'])
+        for (const kind of ['hook', 'uppercut', 'straight']) {
+          const b = neutral()
+          b.hand = hand
+          const g = withBodies(source === 'phone' ? undefined : b)
+          const sign = hand === 'right' ? 1 : -1
+          const dx = kind === 'hook' ? sign * 0.31 : 0,
+            dy = kind === 'uppercut' ? 0.31 : 0,
+            dz = kind === 'straight' ? 0.16 : 0.17
+          const kinds = new Set()
+          for (let n = 0; n < 65; n++) {
+            const w = Math.min(1, Math.max(0, (n - 12) / 9))
+            b[hand].set(-sign * 0.08 + w * dx, 0.04 + w * dy, 0.21 + w * dz)
+            if (source !== 'camera') {
+              const p = phone(n * 16, hand, 0)
+              if (n > 12 && n < 22) p.acceleration = { x: dx * 29, y: dy * 29, z: dz * 29 }
+              g.track!(0, p, n * 16)
+            }
+            g.step(0.016)
+            kinds.add(g.frame().entities[0].action)
+          }
+          expect([...kinds], source).toContain(kind)
+          expect(g.frame().ringside![0].hits, source + '/' + kind).toBe(1)
+        }
+    },
+  )
+})
+
+it('classifies a short lead hook without measurable depth and preserves body height', () => {
+  const b = neutral()
+  const g = withBodies(b)
+  b.left.set(0.21, -0.19, 0.23)
+  advance(g, 20)
+  for (let n = 0; n < 9; n++) {
+    b.left.x -= 0.035
+    g.step(1 / 60)
+  }
+  expect(g.frame().entities[0].action).toBe('hook')
+  advance(g, 40)
+  expect(g.frame().ringside![0]).toMatchObject({ hits: 1, points: 1 })
+})
+it('uses all four strike families with real AI decisions and ordinary contact physics', () => {
+  const seen = new Set()
+  let seed = 23
+  const dice = vi
+    .spyOn(Math, 'random')
+    .mockImplementation(() => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
+  try {
+    for (const difficulty of ['easy', 'normal', 'hard'] as const) {
+      const g = createGame({ ...cfg, difficulty, players: [cfg.players[0]] })
+      let attacking = ''
+      for (let n = 0; n < 1500 && !g.frame().finished; n++) {
+        g.step(1 / 60)
+        const f = g.frame()
+        if (['jab', 'straight', 'hook', 'uppercut'].includes(f.entities[1].action ?? ''))
+          attacking = f.entities[1].action!
+        if (f.fight!.impact?.age === 0 && f.fight!.impact.attacker === 1) seen.add(attacking)
+      }
+      expect(g.frame().ringside![1].hits).toBeGreaterThan(0)
+    }
+    expect(seen).toEqual(new Set(['jab', 'straight', 'hook', 'uppercut']))
+  } finally {
+    dice.mockRestore()
+  }
+})
+
+it('does not throw an uppercut just for bringing the guard up', () => {
+  const b = neutral()
+  const g = withBodies(b)
+  b.left.set(0.1, -0.18, 0.26)
+  advance(g, 20)
+  for (let n = 0; n < 12; n++) {
+    b.left.y += 0.04
+    g.step(1 / 60)
+  }
+  advance(g, 40)
+  expect(g.drainRingSounds!().some((s) => s.cue === 'air')).toBe(false)
+})
+
+it('lands short calibrated phone gestures at the selected height across sample rates', () => {
+  for (const hand of ['right', 'left'] as const)
+    for (const kind of ['straight', 'hook', 'uppercut'])
+      for (const hz of [30, 60, 120])
+        for (const strength of [3.5, 6, 9, 13])
+          for (const pitch of [0, 0.45]) {
+            const g = createGame(cfg)
+            for (let n = 0; n < hz; n++) {
+              const a = n / hz > 0.15 && n / hz < 0.32 ? strength : 0
+              const p = phone((n * 1000) / hz, hand, kind === 'straight' ? a : 0.25 * a)
+              p.acceleration.x = kind === 'hook' ? (hand === 'left' ? -a : a) : 0
+              p.acceleration.y = kind === 'uppercut' ? a : 0
+              p.omega.y = a * 0.2
+              p.q = { x: Math.sin(pitch * 0.5), y: 0, z: 0, w: Math.cos(pitch * 0.5) }
+              g.track!(0, p, p.time)
+              g.step(1 / hz)
+            }
+            expect(g.frame().ringside![0], [hand, kind, hz, strength, pitch].join('/')).toMatchObject({
+              hits: 1,
+              points: pitch ? 1 : 2,
+            })
+          }
+}, 15000)

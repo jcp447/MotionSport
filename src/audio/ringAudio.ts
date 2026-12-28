@@ -4,7 +4,7 @@ import type { TennisMix } from './tennisMix'
 
 // Local synthesis only. All transients share one noise buffer per AudioContext.
 let noise: AudioBuffer | undefined
-export function playRingSound({ cue, strength }: RingSound, mix: TennisMix) {
+export function playRingSound({ cue, strength }: RingSound, mix: TennisMix, boxing = false) {
   const ctx = runningSoundContext()
   if (!ctx) return
   const t = ctx.currentTime
@@ -65,6 +65,14 @@ export function playRingSound({ cue, strength }: RingSound, mix: TennisMix) {
     rustle(5100, 900, .115, volume*.55)
   }
   if (cue === 'count') tone(730, 390, .095, .14)
+  if (cue === 'whiff') rustle(1250, 290, .13, volume * .17, .013)
+  if (boxing && cue === 'punch') {
+    const heavy = Math.min(1, Math.max(0, (strength - .48) / .48))
+    tone(196 - heavy * 44, 94 - heavy * 47, .114 + .118 * heavy, .19 + .18 * heavy)
+    rustle(2840, 570, .072 + heavy * .05, .49 * volume)
+    rustle(460, 110, .13 + .15 * heavy, (.22 + .59 * heavy) * volume)
+    return
+  }
   if (cue === 'air') rustle(2100, 390, 0.18, 0.23 * volume, 0.048)
   if (cue === 'punch' || cue === 'guard') {
     const blocked = cue === 'guard'

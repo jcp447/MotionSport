@@ -155,7 +155,7 @@ export type BaseballSound = {
 };
 export type RingImpact={position:Vec3;age:number;strength:number;blocked:boolean;attacker:number}
 export interface RingSound {
-  cue: 'splash'|'clash'|'bell'|'punch'|'guard'|'air'|'step'|'down'|'crowd'|'count'|'win';
+  cue: 'whiff'|'splash'|'clash'|'bell'|'punch'|'guard'|'air'|'step'|'down'|'crowd'|'count'|'win';
   strength:number; call?:string; player?:number;
 }
 export interface GameEngine {

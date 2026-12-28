@@ -8,6 +8,7 @@ import {
   sides,
   punches,
   position,
+  local,
   solveGlove,
   stance,
   sweep,
@@ -64,6 +65,8 @@ export function createGame(config: GameConfig): GameEngine {
   bell()
   function reset() {
     for (const f of fighters) {
+      f.restTime = 1
+      f.repetition = 0
       f.drive.setScalar(0)
       f.defense = ''
       f.cover = f.stride = f.stagger = f.offset = f.combo = f.nod = f.twist = f.kick = 0
@@ -119,24 +122,54 @@ export function createGame(config: GameConfig): GameEngine {
       getUp(i)
       return
     }
-    if (h.stroke || h.cooldown > 0 || f.stagger > 0.18 || f.stamina < spec.cost) return
-    f.stamina -= spec.cost
+    if (h.stroke || h.cooldown > 0 || f.stagger > 0.18) return
+    power = clamp(power)
+    const repeated = f.lastHand === j && f.lastKind === kind && f.restTime < 0.63
+    const rush = f.restTime < 0.14
+    const streak = repeated || rush ? Math.min(4, f.repetition + 1) : Math.max(0, f.repetition - 1)
+    const costScale = spec.cost * (1 + streak * 0.29)
+    const cost = costScale * (0.65 + 0.45 * power)
+    if (f.stamina < cost) return
+    f.stamina -= cost
+    f.repetition = streak
+    f.lastHand = j
+    f.lastKind = kind
+    f.restTime = 0
+    // Aim into the selected zone, never pull a dodging target back into reach.
+    // The target stays in the boxer's lane; only small stance errors are corrected.
+    const lateral = clamp(aim, -1, 1) * 0.102 + (j ? 1 : -1) * (kind === 'hook' ? 0.085 : 0.032)
+    const target = new Vector3(
+      lateral + sideSign(i) * clamp(f.x, -0.16, 0.16),
+      (low ? 1.055 : 1.635) - f.duck * 0.25,
+      0.89,
+    )
     f.attacks++
     if (!low) f.high++
     h.stroke = {
       kind,
       source,
       power: clamp(power),
-      aim: clamp(aim, -1, 1),
+
       low,
       age: 0,
-      duration: source === 'button' ? spec.duration * (1.17 - 0.31 * power) : 0.24,
-      origin: h.raw.clone(),
-      speed: new Vector3(),
+      duration: spec.duration * (1.14 - 0.28 * power),
+      origin: h.point.clone(),
+      target,
+      costScale,
       spent: false,
     }
     h.ready = false
     sound('air', 0.28 + power * 0.54)
+  }
+  // The peak often arrives after gesture onset. Charge only the incremental
+  // effort and preserve elapsed phase when shortening the strike.
+  function strengthen(f: Fighter, a: Stroke, effort: number) {
+    if (a.spent || a.source === 'button' || a.age >= a.duration || effort <= a.power) return
+    f.stamina = Math.max(0, f.stamina - a.costScale * 0.45 * (effort - a.power))
+    const duration = punches[a.kind].duration * (1.14 - 0.28 * effort)
+    a.age *= duration / a.duration
+    a.duration = duration
+    a.power = effort
   }
   function command(i: Side, a: Action, hand?: number, low = false) {
     if (finished || interval > 0) return
@@ -149,7 +182,7 @@ export function createGame(config: GameConfig): GameEngine {
     if (k === 'advance' || k === 'retreat') {
       if (f.stepWait > 0) return
       f.stepWait = 0.34
-      f.stride = k === 'advance' ? -0.105 : 0.32
+      f.stride = k === 'advance' ? -0.105 : 0.39
       sound('step', 0.65)
     } else if (['block', 'lowguard', 'dodge'].includes(k)) {
       const dodge = k === 'dodge',
@@ -161,7 +194,7 @@ export function createGame(config: GameConfig): GameEngine {
       f.offset = dodge ? (a.aim < 0 ? -0.67 : 0.67) : 0
       if (dodge) sound('step', 0.43)
     } else if (['jab', 'straight', 'swing', 'body', 'hook', 'uppercut'].includes(k)) {
-      const lead = f.phone?.hand === 'left' ? 0 : 1
+      const lead = (f.phone?.hand ?? config.body?.get(i)?.hand) === 'left' ? 0 : 1
       const j = hand ?? (k === 'jab' || k === 'body' ? lead : 1 - lead)
       const kind = k === 'hook' || k === 'uppercut' ? k : j === lead ? 'jab' : 'straight'
       start(i, j, kind, 'button', a.power, a.aim, low || k === 'body')
@@ -203,8 +236,7 @@ export function createGame(config: GameConfig): GameEngine {
     const visible = b && b.weight * b.confidence[p.hand] > 0.56
     const effort = clamp(0.17 + impulse * 0.89 + spin * 0.023)
     if (h.stroke && h.stroke.source !== 'button' && !h.stroke.spent) {
-      h.stroke.power = Math.max(h.stroke.power, effort)
-      if (z < -0.12) h.stroke.age = Math.max(h.stroke.age, h.stroke.duration)
+      strengthen(f, h.stroke, effort)
     }
     if (impulse < 0.19 || !f.phoneReady || accel.length() < 2.1 || z < -0.055) return
     if (f.retract || !sustained) return
@@ -214,19 +246,25 @@ export function createGame(config: GameConfig): GameEngine {
       return
     }
     const direct = z > 0.19 && z > Math.max(Math.abs(x), Math.abs(y)) && accel.z > 1.5
-    if (visible && (h.returning || (b[p.hand].z < 0.2 && h.velocity.z < 0.24 && !direct))) return
+    if (visible && h.returning && !direct) return
     if (visible && b[p.hand].z > 0.46 && !h.ready && !h.stroke) return
     f.phoneReady = false
     if (h.stroke) return
-    start(
-      i,
-      j,
-      y > Math.max(0.15, z, Math.abs(x)) ? 'uppercut' : Math.abs(x) > Math.max(0.15, z) ? 'hook' : 'straight',
-      'phone',
-      effort,
-      0,
-      h.point.y < 1.17,
-    )
+    const direction = new Vector3(0, 0, 1).applyQuaternion(p.q)
+    // Fuse only the active wrist. Gyro speed alone cannot authorize a punch.
+    const motion = f.drive.clone()
+    if (visible && h.seen && h.velocity.z >= 0)
+      motion.addScaledVector(h.velocity.clone().clampLength(0, 3), 0.055)
+    const lateral = Math.abs(motion.x)
+    const kind =
+      motion.y > Math.max(0.15, motion.z, lateral)
+        ? 'uppercut'
+        : lateral > Math.max(0.15, motion.z)
+          ? 'hook'
+          : 'straight'
+    const lift = kind === 'uppercut' ? clamp(motion.y * 0.42, 0, 0.24) : 0
+    const low = visible ? b[p.hand].y + lift < -0.105 : direction.y < -0.26
+    start(i, j, kind, 'phone', effort, direction.x + 0.26 * x, low)
   }
   function camera(i: Side, dt: number) {
     const b = config.body?.get(i),
@@ -277,6 +315,8 @@ export function createGame(config: GameConfig): GameEngine {
         if (v.z < 0.37 && speed < 0.58 && !h.stroke) {
           h.ready = true
           h.returning = false
+          h.guardX = v.x
+          h.guardY = v.y
           h.rest = v.z
         }
         if (h.returning && v.z < 0.34 && vel.z > 0.24 && !h.stroke) {
@@ -285,11 +325,19 @@ export function createGame(config: GameConfig): GameEngine {
         }
         if (h.returning) h.rest = Math.min(h.rest, v.z)
         const arc = Math.max(vel.y, Math.abs(vel.x))
+        // An inward sweep or rising fist may travel almost entirely in
+        // the image plane. Require travel from guard as well as velocity.
+        const inward = j === 0 ? vel.x : -vel.x
+        const shortArc =
+          (inward > 1.05 || (vel.y > 1.05 && v.z - h.rest > 0.035)) &&
+          vel.z > -0.08 &&
+          Math.hypot(v.x - h.guardX, v.y - h.guardY) > 0.085
         if (
           h.ready &&
           !h.returning &&
-          v.z > 0.245 &&
-          ((vel.z > 0.42 && v.z - h.rest > 0.052) || (arc > 1.15 && vel.z > -0.12 && v.z > 0.34))
+          ((shortArc && v.z > 0.19) ||
+            (v.z > 0.245 &&
+              ((vel.z > 0.42 && v.z - h.rest > 0.052) || (arc > 1.15 && vel.z > -0.12 && v.z > 0.34))))
         ) {
           h.ready = false
           const kind =
@@ -300,12 +348,22 @@ export function createGame(config: GameConfig): GameEngine {
                 : hand === b.hand
                   ? 'straight'
                   : 'jab'
-          start(i, j, kind, 'camera', clamp(0.13 + speed * 0.19), 0, v.y < -0.105)
+          start(
+            i,
+            j,
+            kind,
+            'camera',
+            clamp(0.13 + speed * 0.19),
+            v.x * 2 + vel.x * 0.1,
+            v.y + (kind === 'uppercut' ? Math.min(0.25, vel.y * 0.13) : 0) < -0.105,
+          )
         }
         if (h.stroke && h.stroke.source !== 'button' && !h.stroke.spent)
-          h.stroke.power = Math.max(h.stroke.power, clamp(speed * 0.19))
+          strengthen(f, h.stroke, clamp(speed * 0.19))
       } else {
         h.ready = v.z < 0.35
+        h.guardX = v.x
+        h.guardY = v.y
         h.rest = v.z
       }
       h.seen = true
@@ -386,9 +444,11 @@ export function createGame(config: GameConfig): GameEngine {
       other = opposite(i),
       target = fighters[other]
     a.spent = true
+    a.contact = local(f, i, h.world)
+    a.age = a.duration - 0.026
     const blocked = zone < 0,
       head = zone === 0
-    const energy = clamp((speed * 0.116 + 0.32) ** 2, 0.18, 1.08)
+    const energy = clamp(0.79 + speed * 0.038, 0.76, 1.04)
     const force = (0.38 + 0.62 * a.power) * (0.76 + (0.24 * f.stamina) / 100) * energy
     let damage = punches[a.kind].damage * force
     flash = {
@@ -407,11 +467,16 @@ export function createGame(config: GameConfig): GameEngine {
       f.combo = 0.97
       f.hits++
       f.points += head ? 2 : 1
-      if (!head) target.stamina = Math.max(0, target.stamina - damage * 0.9)
+      if (!head) {
+        target.stamina = Math.max(0, target.stamina - damage * 1.15)
+        target.wind = 0.31 + 0.17 * force
+      }
       target.stagger = 0.13 + 0.135 * force
-      target.nod = (head ? -0.39 : 0.185) * force * (a.kind === 'uppercut' ? 1.25 : 1)
+      target.nod = (head ? -0.39 : 0.22) * force * (a.kind === 'uppercut' ? 1.25 : 1)
       target.twist =
-        (clamp(normal.x * sideSign(i), -0.75, 0.75) * 0.59 + (h === f.hands[0] ? 0.21 : -0.21)) * force
+        (clamp(normal.x * sideSign(i), -0.75, 0.75) * 0.59 + (h === f.hands[0] ? 0.21 : -0.21)) *
+        force *
+        (a.kind === 'hook' ? 1.45 : 0.8)
       show(f.chain > 1 ? words('Combo ×' + f.chain, 'Combo ×' + f.chain) : labels[a.kind], 0.42)
       if (f.chain === 3 || force > 0.93) sound('crowd', 0.5)
     }
@@ -423,6 +488,7 @@ export function createGame(config: GameConfig): GameEngine {
       down = other
       count = rise = 0
       target.falls++
+      target.stamina = Math.max(0, target.stamina - 6)
       f.points += 5
       reset()
       events.emit('score', undefined, 'down', 'Down')
@@ -437,8 +503,6 @@ export function createGame(config: GameConfig): GameEngine {
       t = fighters[opposite(i)]
     const a = h.stroke
     const move = h.world.clone().sub(h.previous)
-    // Average only the approach speed, never delay the contact point for filtering.
-    if (a && a.source !== 'button') a.speed.lerp(move.clone().divideScalar(dt), 1 - Math.exp(-dt / 0.041))
     let first = Infinity,
       zone = 0,
       from = t.oldZones[0],
@@ -456,17 +520,24 @@ export function createGame(config: GameConfig): GameEngine {
     }
     for (const g of t.hands) if (g.guarding) test(-1, g.previous, g.world, 2 * gloveRadius)
     for (let k = 0; k < 3; k++) test(k, t.oldZones[k], t.zones[k], gloveRadius + radii[k])
-    if (first === Infinity) return
+    if (first === Infinity) {
+      // A separating glove can start a step inside a moving target.
+      // Resolve penetration without awarding an impact on the way out.
+      for (let k = 0; k < 3; k++) {
+        const limit = radii[k] + gloveRadius
+        if (h.world.distanceToSquared(t.zones[k]) >= limit * limit) continue
+        const axis = h.world.clone().sub(t.zones[k])
+        if (axis.lengthSq() < 1e-8) axis.set(0, 0, sideSign(i))
+        h.world.copy(t.zones[k]).addScaledVector(axis.normalize(), limit)
+      }
+      return
+    }
     const normal = h.previous.clone().lerp(h.world, first).sub(from.clone().lerp(to, first)).normalize()
     h.world.copy(to).addScaledVector(normal, radius)
-    if (!a || a.spent || a.age > a.duration + 0.04) return
-    // A held or blocked glove must retract before it can score another hit.
-    if (a.source !== 'button' && h.raw.distanceTo(a.origin) < 0.09) return
+    if (!a || a.spent || a.age > a.duration || a.age < 0.08 * a.duration) return
     const relative = move.clone().sub(to.clone().sub(from))
-    const closing = -relative.dot(normal) / dt
-    if (closing < 0.31 || -move.dot(normal) / dt < 0.24 || move.z * sideSign(i) > 0.003) return
-    const speed =
-      a.source === 'button' ? closing : -a.speed.dot(normal) + to.clone().sub(from).dot(normal) / dt
+    const speed = -relative.dot(normal) / dt
+    if (speed < 0.1 || -move.dot(normal) / dt < 0.08) return
     impact(
       i,
       h,
@@ -483,8 +554,9 @@ export function createGame(config: GameConfig): GameEngine {
     f.combo -= dt
     f.stepWait -= dt
     f.stagger -= dt
+    f.wind -= dt
     f.cover -= dt
-    f.stride *= Math.exp(-dt * 1.83)
+    f.stride *= Math.exp(-dt * (f.stride > 0 ? 1.55 : 1.83))
     f.kick *= Math.exp(-dt * 6)
     f.twist *= Math.exp(-dt * 6.2)
     f.nod *= Math.exp(-dt * 7)
@@ -498,11 +570,15 @@ export function createGame(config: GameConfig): GameEngine {
         h.cooldown = 0.062
         if (!a.spent) {
           events.emit('miss')
+          sound('whiff', 0.32 + 0.55 * a.power)
           show(words('Al aire', 'Miss'), 0.25)
         }
       }
     }
-    if (!f.hands.some((h) => h.stroke)) f.stamina = Math.min(100, f.stamina + dt * (f.cover > 0 ? 7 : 15))
+    f.restTime += dt
+    if (f.restTime > 0.72) f.repetition = 0
+    if (f.stagger <= 0 && f.wind <= 0 && !f.hands.some((h) => h.stroke))
+      f.stamina = Math.min(100, f.stamina + dt * (f.cover > 0 ? 11 : f.restTime > 0.62 ? 24 : 16))
     const b = config.body?.get(i)
     stance(f, i, b, dt)
     for (const j of sides) position(f, i, j, b, dt)
@@ -567,9 +643,9 @@ export function createGame(config: GameConfig): GameEngine {
     for (const trace of traces) {
       for (let k = trace.length - 1; k >= 0; k--) {
         const point = trace[k]
-        if (point.age + seconds > 0.15) {
-          trace.splice(0, k + 1)
-          break
+        if (point.age + seconds > 0.075 + 0.075 * point.strength) {
+          trace.splice(k, 1)
+          continue
         }
         trace[k] = { ...point, age: point.age + seconds }
       }
@@ -610,7 +686,7 @@ export function createGame(config: GameConfig): GameEngine {
               trace.push({
                 position: h.world.clone(),
                 age: seconds - (n + 1) * dt,
-                strength: clamp((speed - 0.95) / 4.4),
+                strength: clamp(0.21 + speed / 9),
               })
               if (trace.length > 12) trace.shift()
             }

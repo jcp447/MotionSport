@@ -248,7 +248,7 @@ export function Match({
               ringVoice.push({kind:'call', clips:['number-' + effect.call]})
             if (effect.cue === 'win' && effect.call)
               ringVoice.push({kind:'result', clip:effect.call === 'YOU WIN' ? 'win' : 'lose'})
-            playRingSound(effect,mix.current)
+            playRingSound(effect,mix.current,config.sport === 'boxing')
           }
           elapsed += gameDt;
         }

@@ -6,10 +6,10 @@ import { clamp, sideSign, type Side } from './sportTools'
 
 export const gloveRadius = 0.145
 export const punches = {
-  jab: { duration: 0.17, cost: 7, damage: 6.4 },
-  straight: { duration: 0.218, cost: 11, damage: 9 },
-  hook: { duration: 0.256, cost: 14, damage: 11.4 },
-  uppercut: { duration: 0.295, cost: 16, damage: 12.5 },
+  jab: { duration: 0.17, cost: 4.6, damage: 6.4 },
+  straight: { duration: 0.218, cost: 6.6, damage: 9 },
+  hook: { duration: 0.256, cost: 8.2, damage: 11.4 },
+  uppercut: { duration: 0.295, cost: 9.5, damage: 12.5 },
 }
 export type Punch = keyof typeof punches
 export const hands = ['right', 'left'] as const
@@ -22,11 +22,12 @@ export type Stroke = {
   source: 'button' | 'phone' | 'camera'
   power: number
   low: boolean
-  aim: number
   age: number
   duration: number
   origin: Vector3
-  speed: Vector3
+  target: Vector3
+  contact?: Vector3
+  costScale: number
   spent: boolean
 }
 function mitt(i: number) {
@@ -41,6 +42,8 @@ function mitt(i: number) {
     sample: -1,
     depth: 0,
     rest: 0,
+    guardX: 0,
+    guardY: 0,
     returning: false,
     ready: false,
     velocity: new Vector3(),
@@ -75,6 +78,7 @@ export function fighter() {
     twist: 0,
     nod: 0,
     stagger: 0,
+    wind: 0,
     stepWait: 0,
     falls: 0,
     points: 0,
@@ -91,6 +95,10 @@ export function fighter() {
     recovery: 0,
     high: 0,
     attacks: 0,
+    lastHand: -1,
+    lastKind: '' as Punch | '',
+    restTime: 1,
+    repetition: 0,
   }
 }
 export type Fighter = ReturnType<typeof fighter>
@@ -125,9 +133,13 @@ export function travel(a: Stroke) {
 export function stance(f: Fighter, side: Side, b: BodyPose | undefined, dt: number) {
   const weight = b?.weight ?? 0
   const blend = 1 - Math.exp(-dt * 21)
-  const [right, left] = f.hands.map((h) =>
-    h.stroke ? (h.stroke.source === 'button' ? travel(h.stroke) : clamp((h.raw.z - 0.25) * 1.8)) : 0,
-  )
+  const [right, left] = f.hands.map((h) => (h.stroke ? travel(h.stroke) : 0))
+  const turnDrive = (i: number, extension: number) => {
+    const stroke = f.hands[i].stroke
+    if (!stroke) return 0
+    const amplitude = { jab: 0.15, straight: 0.37, hook: 0.48, uppercut: 0.29 }[stroke.kind]
+    return amplitude * (0.77 + stroke.power * 0.23) * extension
+  }
   const pitch = b?.lean ?? 0
   const roll = b?.tilt ?? 0
   const lean =
@@ -147,13 +159,15 @@ export function stance(f: Fighter, side: Side, b: BodyPose | undefined, dt: numb
       f.x) *
     blend
   f.z +=
-    (0.56 + f.stride + f.kick - Math.max(right, left) * 0.048 - lean * (lean < 0 ? 0.46 : 0.19) - f.z) * blend
-  f.duck += (clamp((b?.crouch ?? 0) * 1.46, 0, 0.42) * weight - f.duck) * blend
+    (0.56 + f.stride + f.kick - Math.max(right, left) * 0.075 - lean * (lean < 0 ? 0.46 : 0.19) - f.z) * blend
+  const rising = Math.max(...f.hands.map((h) => (h.stroke && !h.stroke.low ? travel(h.stroke) : 0)))
+  f.duck += (clamp((b?.crouch ?? 0) * 1.46, 0, 0.42) * weight * (1 - 0.38 * rising) - f.duck) * blend
   f.lean += (lean * 0.62 + 0.035 + Math.max(right, left) * 0.04 - f.kick * 0.68 - f.lean) * blend
   f.tilt += (tilt * 0.84 - slip * 0.58 + f.twist * 0.24 - f.tilt) * blend
   f.turn +=
     (clamp(((b?.turn ?? 0) * 0.75 + (b?.hipTurn ?? 0) * 0.25) * weight, -1.15, 1.15) +
-      0.25 * (right - left) +
+      turnDrive(0, right) -
+      turnDrive(1, left) +
       f.twist -
       f.turn) *
     blend
@@ -198,44 +212,33 @@ export function position(f: Fighter, side: Side, i: number, b: BodyPose | undefi
   const cover = f.cover > 0 && (f.defense === 'block' || f.defense === 'lowguard')
   if (cover && !a) p.set(s * 0.128, (f.defense === 'block' ? 1.6 : 1.07) - f.duck, 0.354)
   if (a) {
-    const t = travel(a)
-    if (a.source === 'button') {
-      const arc = Math.sin(t * Math.PI)
-      p.lerp(new Vector3(a.aim * 0.48 + s * 0.052, (a.low ? 1.048 : 1.615) - f.duck, 0.855), t)
-      if (a.kind === 'hook') p.x += s * 0.24 * arc
-      if (a.kind === 'uppercut') p.y -= 0.32 * arc
-    } else if (phone && (a.source === 'phone' || f.drive.z > 0.14)) {
-      // Inertial displacement is bounded. Keep steering the fist during extension.
-      const thrust = Math.hypot(Math.max(0, f.drive.z), Math.max(0, f.drive.y) * 0.86, f.drive.x * 0.8)
-      const reach = ease((thrust - 0.095) / 0.27) * clamp((a.duration + 0.12 - a.age) / 0.12)
-      const arc = Math.sin(Math.PI * reach)
-      const target = new Vector3(
-        s * 0.055 + 0.46 * forward.x + 0.14 * f.drive.x,
-        1.6 - f.duck + 0.57 * forward.y + 0.16 * f.drive.y,
-        0.83,
-      )
-      if (a.kind === 'hook') target.x += s * 0.26 * arc
-      if (a.kind === 'uppercut') target.y -= 0.35 * arc
-      // Even a high-confidence wrist can be foreshortened. Fuse depth
-      // separately, preserving lateral aim and the actual guard height.
-      const trackedZ = p.z
-      p.lerp(target, reach * (1 - confidence))
-      if (a.kind === 'straight' && f.drive.z > 0) {
-        const missing = clamp((0.69 - trackedZ) / 0.28)
-        p.z += Math.max(0, target.z - p.z) * reach * confidence * missing
-        p.x += (target.x - p.x) * reach * confidence * missing * 0.54
-      }
+    // Capture the guard once. Once committed, a fist follows the intended
+    // strike, not wrist noise or the opponent's subsequent evasive motion.
+    const phase = a.age / a.duration
+    const t = ease((phase - 0.08) / 0.92)
+    const arc = Math.sin(Math.PI * t)
+    const load = Math.sin(Math.PI * clamp(phase / 0.32))
+    const path = a.origin.clone().lerp(a.target, t)
+    path.z -= load * (a.kind === 'jab' ? 0.018 : 0.055)
+    if (a.kind === 'hook') {
+      path.x += s * (0.33 * arc + 0.058 * load)
+      path.y += (a.target.y - a.origin.y) * (ease(phase * 2.4) - t)
+      path.z += 0.074 * arc
+    } else if (a.kind === 'uppercut') {
+      path.y -= 0.32 * arc * arc + 0.045 * load
+      path.z -= 0.095 * arc
     }
-    // A small extension along the measured forearm, never a snap to the opponent.
-    if (confidence > 0.45 && a.source !== 'button' && p.z > 0.38)
-      p.addScaledVector(p.clone().sub(shoulder).normalize(), 0.117 * confidence)
+    // Stop at the actual contact surface. Ease back to the live guard,
+    // including the latest camera posture, without replaying the swing.
+    const back = ease((a.age - a.duration) / 0.165)
+    p.lerp(a.contact ?? path, 1 - back)
   }
   p.z = Math.max(0.107, p.z)
   const face = new Vector3(0, 1.65, 0).applyQuaternion(f.rotation).add(f.pivot)
   if (p.distanceTo(face) < 0.353) p.sub(face).normalize().multiplyScalar(0.353).add(face)
   const reach = p.clone().sub(shoulder).clampLength(0.16, 0.826)
   p.copy(shoulder).add(reach)
-  h.raw.lerp(p, dt === 0 ? 1 : 1 - Math.exp(-dt * (a ? (a.source === 'button' ? 95 : 52) : cover ? 40 : 32)))
+  h.raw.lerp(p, dt === 0 ? 1 : 1 - Math.exp(-dt * (a ? 110 : cover ? 40 : 32)))
   h.guarding = !a && (cover || ((confidence > 0.42 || !!phone) && h.raw.z > 0.16 && h.raw.z < 0.59))
   h.world.copy(world(f, side, h.raw))
   h.rotation.slerp(q, 1 - Math.exp(-dt * 48))
