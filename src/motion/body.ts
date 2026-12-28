@@ -1,3 +1,4 @@
+import {PoseContinuity} from './poseContinuity'
 import {Vector3} from 'three/src/math/Vector3.js'
 import {solveArmReach} from './arm'
 import type {ArmPose,MotionPose,Vec3} from './types'
@@ -16,9 +17,9 @@ function torso(d:Detection){
   const h=Math.hypot(neck.x-hips.x,neck.y-hips.y)
   return {x:(neck.x+hips.x)/2,y:(neck.y+hips.y)/2,h}
 }
-function valid(d:Detection){
+function valid(d:Detection,threshold=.5){
   return [d.image,d.world].every(a=>a?.length===33 && a.every(p=>[p.x,p.y,p.z,p.visibility].every(Number.isFinite))) &&
-    [11,12,23,24].every(i=>d.image[i].visibility>.5) && torso(d).h>.062
+    [11,12,23,24].every(i=>d.image[i].visibility>threshold) && torso(d).h>.062
 }
 function raised(d:Detection,hand:Hand){
   const p=d.image,i=hand==='left'?11:12
@@ -85,6 +86,8 @@ function reconstruct(d:Detection,c:Calibration,old?:BodyPose):BodyPose {
     lean:clamp(Math.atan2(forward,-spine.y),-.35,.72),tilt:clamp(Math.atan2(-lateral,-spine.y),-.48,.48),crouch}
 }
 interface Track {
+  confirmedAt?:number
+  continuity:PoseContinuity
   points:Joint[]; world:Joint[]
   jumpAt?:number; loaded?:number; rise?:number; reason?:string
   at:number; center:ReturnType<typeof torso>; vx:number; calibration:Calibration
@@ -103,6 +106,8 @@ const bands={head:.032,pitch:.028,roll:.025,legs:.005,shift:.009,turn:.028,hipTu
 const axes=Object.keys(bands) as Array<keyof typeof bands>
 export class BodyFusion {
   gameHz=0
+  renderAge=0
+  private fused=-Infinity
   private frames=0
   private since=0
   tracks=new Map<number,Track>()
@@ -121,7 +126,8 @@ export class BodyFusion {
   clear(){
     this.tracks.clear()
     this.consumed.clear()
-    this.capture=-Infinity
+    this.capture=this.fused=-Infinity
+    this.renderAge=0
     this.frames=this.since=this.gameHz=0
     this.pending.clear()
     this.lowerHands=false
@@ -132,12 +138,41 @@ export class BodyFusion {
     return -1
   }
   // Match by short-term motion only. Never assign a contested detection by array order.
-  ingest(people:Detection[],at:number){
+  preview(now:number,people:Detection[],ids:Map<Detection,number>){
+    const visible=new Map<Detection,number>()
+    for(const [id,t] of this.tracks){
+      if(t.locked)continue
+      const image=t.continuity.preview(now)
+      if(image)visible.set({image,world:t.world},id)
+    }
+    return {people:[...visible.keys(),...people.filter(d=>!ids.has(d))],ids:visible}
+  }
+  // An overloaded worker can still confirm identity. Never feed an expired
+  // position to the rig, extend its display time or generate a gesture.
+  confirmStationary(people:Detection[],at:number){
+    if(at<=this.capture||people.length!==this.count||this.tracks.size!==this.count)return
+    const tracks=[...this.tracks.values()]
+    const matched=new Set<Detection>()
+    for(const t of tracks){
+      if(t.locked||t.lost||at-(t.confirmedAt??t.at)>850||Math.abs(t.vx)>.00018)return
+      const matches=people.filter(d=>{
+        if(!valid(d))return false
+        const c=torso(d)
+        return Math.hypot(c.x-t.center.x,c.y-t.center.y)<.045&&Math.abs(Math.log(c.h/t.center.h))<.17
+      })
+      if(matches.length!==1||matched.has(matches[0]))return
+      matched.add(matches[0])
+    }
+    for(const t of tracks)t.confirmedAt=at
+  }
+  ingest(people:Detection[],at:number,received=at){
     const ids=new Map<Detection,number>()
     if(!Number.isFinite(at)||at<=this.capture)return ids
-    if(at-this.capture>420)this.pending.clear()
+    // With slow inference a single dropped frame can span two capture periods.
+    const maxSignalGap=Math.min(740,Math.max(420,2*(received-at)+80))
+    if(at-this.capture>maxSignalGap)this.pending.clear()
     this.capture=at
-    const candidates=people.filter(valid)
+    const candidates=people.filter(d=>valid(d,.41))
     const claims=new Map<Detection,number[]>()
     const ambiguous=new Set<Detection>()
     for(const [id,t] of this.tracks){
@@ -145,7 +180,7 @@ export class BodyFusion {
       // evidence. A long or stationary overlap requires a new hand signal.
       if(t.locked&&(at-t.at>260||Math.abs(t.vx)<.00025))continue
       const elapsed=at-t.at
-      if(elapsed>850){t.locked=true;continue}
+      if(at-(t.confirmedAt??t.at)>850){t.locked=true;continue}
       const predicted=t.center.x+t.vx*Math.min(180,elapsed)
       const close=candidates.filter(d=>{
         const {x,y,h}=torso(d)
@@ -184,11 +219,12 @@ export class BodyFusion {
       }
       t.reason=at-(t.jumpAt??-Infinity)<400?'jump':!t.target.legs?'knees hidden':
         at-(t.loaded??-Infinity)<650?'loading':'grounded'
+      t.confirmedAt=at
       t.points=d.image
       t.world=d.world
       t.center=center
       t.at=at
-      t.target=reconstruct(d,t.calibration,t.target)
+      t.target=reconstruct(t.continuity.update(d,at,received),t.calibration,t.target)
       if(t.lost)this.recoveries++
       t.locked=t.lost=false
       ids.set(d,id)
@@ -207,7 +243,7 @@ export class BodyFusion {
     }
     // When everyone signals together use the advertised order in the mirrored
     // preview, never MediaPipe's detection order. One signal links by name.
-    const signals=candidates.filter(d=>!ids.has(d)&&!ambiguous.has(d)&&raised(d,'left')!==raised(d,'right'))
+    const signals=candidates.filter(d=>valid(d)&&!ids.has(d)&&!ambiguous.has(d)&&raised(d,'left')!==raised(d,'right'))
       .sort((a,b)=>torso(b).x-torso(a).x)
     // After an unresolved crossing the players may have exchanged sides.
     // Ask by name, never silently reassign by their new screen order.
@@ -222,7 +258,7 @@ export class BodyFusion {
     if(links.some(link=>link.wrong)){this.pending.clear();return ids}
     for(const {id,dominant,center} of links){
       const prev=this.pending.get(id)
-      if(!prev||at-prev.last>420||prev.hand!==dominant||Math.abs(center.x-prev.x)>.055){
+      if(!prev||at-prev.last>maxSignalGap||prev.hand!==dominant||Math.abs(center.x-prev.x)>.055){
         this.pending.set(id,{at,last:at,x:center.x,hand:dominant,samples:1})
       }else{prev.last=at;prev.samples++}
     }
@@ -231,9 +267,10 @@ export class BodyFusion {
       return at-p.at<240||p.samples<3
     }))return ids
     for(const {id,d,dominant,center} of links){
-      const c=calibration(d,dominant),target=reconstruct(d,c)
+      const continuity=new PoseContinuity()
+      const c=calibration(d,dominant),target=reconstruct(continuity.update(d,at,received),c)
       if(this.tracks.has(id))this.recoveries++
-      this.tracks.set(id,{points:d.image,world:d.world,at,center,vx:0,calibration:c,target,value:{...target,left:target.left.clone(),
+      this.tracks.set(id,{continuity,points:d.image,world:d.world,at,center,vx:0,calibration:c,target,value:{...target,left:target.left.clone(),
         right:target.right.clone(),confidence:{...target.confidence},weight:0},lost:false,locked:false})
       this.pending.delete(id)
       ids.set(d,id)
@@ -242,6 +279,10 @@ export class BodyFusion {
   }
   // Both sources use the console monotonic clock. Never delay a phone sample to wait for video.
   step(now:number){
+    if(this.capture>this.fused&&now>=this.capture){
+      this.fused=this.capture
+      this.renderAge=now-this.capture
+    }
     if(!this.since)this.since=now
     this.frames++
     if(now-this.since>=650){
@@ -253,8 +294,8 @@ export class BodyFusion {
     this.last=now
     const a=1-Math.exp(-dt/58)
     for(const [id,t] of this.tracks){
-      const v=t.value,goal=t.target,age=now-t.at
-      v.weight+=((t.locked?0:clamp((520-age)/310))-v.weight)*a
+      const v=t.value,goal=t.target
+      v.weight+=((t.locked?0:t.continuity.weight(now))-v.weight)*a
       const sample=this.phones.get(id)
       const phone=sample&&now-sample.at<220?sample.pose:undefined
       if(phone)v.hand=phone.hand

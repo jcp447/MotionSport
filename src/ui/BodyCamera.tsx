@@ -42,11 +42,12 @@ function draw(canvas:HTMLCanvasElement,video:HTMLVideoElement,people:Detection[]
   ctx.font='bold 17px sans-serif'
   for(const person of people){
     const id=ids.get(person)
-    const p=person.image.map(v=>({x:(1-v.x)*w,y:v.y*h,ok:v.visibility>=.6}))
+    const p=person.image.map(v=>({x:(1-v.x)*w,y:v.y*h,seen:v.visibility>0,ok:v.visibility>=.6}))
     const color=id===undefined?'#ccc':colors[id%colors.length]
-    const neck={x:(p[11].x+p[12].x)/2,y:(p[11].y+p[12].y)/2,ok:p[11].ok&&p[12].ok}
+    const neck={x:(p[11].x+p[12].x)/2,y:(p[11].y+p[12].y)/2,seen:p[11].seen&&p[12].seen,ok:p[11].ok&&p[12].ok}
     p.push(neck)
     for(const [a,b] of [...bones,[0,33]]){
+      if(!p[a].seen||!p[b].seen)continue
       const ok=p[a].ok&&p[b].ok
       ctx.setLineDash(ok?[]:[4,5])
       ctx.strokeStyle=ok?color:'#f59d65'
@@ -57,7 +58,7 @@ function draw(canvas:HTMLCanvasElement,video:HTMLVideoElement,people:Detection[]
     }
     ctx.setLineDash([])
     p.forEach(({x,y,ok},i)=>{
-      if(i>0&&i<7)return
+      if(!p[i].seen||i>0&&i<7)return
       ctx.fillStyle=ok?color:'#ff654c'
       ctx.strokeStyle='#162b32'
       ctx.beginPath()
@@ -79,7 +80,7 @@ interface Metrics {
   ms:number;hz:number;inferenceHz:number;capture:number;preview:number;inference:number;dropped:number
   resolution:string;last:number;delegate:string;hardwareTime:boolean
   os:string;browser:string;permission:string;camera:string;video:string;model:string;pose:string;capabilities:string
-  firstPose?:number;lastFrame:number;error:string;fallback:string;recoveries:number;detected:number;linked:number
+  stale:number;loss:number;renderAge:number;firstPose?:number;lastFrame:number;error:string;fallback:string;recoveries:number;detected:number;linked:number
 }
 function webglSupport(){
   try {
@@ -160,18 +161,26 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
   const webgl=webglSupport()
   if(webgl==='software'&&body.count>1)budget.level=1
   let lastResult=-Infinity
+  const misses:number[]=[]
+  function paint(view:HTMLCanvasElement,now:number){
+    const unlinked=now-lastResult<220?people:[]
+    const visible=body.preview(now,unlinked,ids)
+    draw(view,video,visible.people,visible.ids,config)
+    paints++
+    lastPaint=now
+  }
   const metrics:Metrics={ms:0,hz:0,inferenceHz:0,capture:0,preview:0,inference:0,dropped:0,
     resolution:'',last:0,delegate:'CPU',hardwareTime:false,os,browser,permission:'unknown',camera:'checking',
     video:'waiting',model:'MediaPipe Pose Landmarker Lite',pose:'loading',lastFrame:0,
-    detected:0,linked:0,
+    detected:0,linked:0,stale:0,loss:0,renderAge:0,
     capabilities:[
       `getUserMedia:${typeof Reflect.get(Reflect.get(navigator,'mediaDevices')??{},'getUserMedia')==='function'}`,
       `Worker:${typeof Worker==='function'}`,`WebAssembly:${typeof WebAssembly==='object'}`,
       `ImageBitmap:${typeof createImageBitmap==='function'}`,`OffscreenCanvas:${typeof OffscreenCanvas==='function'}`,
       `requestVideoFrameCallback:${typeof HTMLVideoElement.prototype.requestVideoFrameCallback==='function'}`,
-      `WebGL:${webgl}`,
+      `WebGL:${webgl}`,`WebGPU API:${'gpu' in navigator}`,
     ].join(' · '),error:'',fallback:'none',recoveries:0}
-  const publish=()=>{if(!stopped)report({...metrics,dropped:budget.dropped})}
+  const publish=()=>{if(!stopped)report({...metrics,renderAge:body.renderAge,dropped:budget.dropped})}
   const loadMainModel=async(delegate:'CPU'|'GPU')=>{
     const vision=await loadMainVision()
     const files=await vision.FilesetResolver.forVisionTasks(
@@ -194,6 +203,7 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     budget.finish(now,body.gameHz)
     metrics.ms=now-data.time
     metrics.inference=data.inference
+    metrics.detected=data.people.length
     if(old!==budget.width&&!changing&&videoTrack?.applyConstraints){
       changing=true
       const settings=videoTrack.getSettings?.()??{}
@@ -226,35 +236,37 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
           catch(error){void startMainThreadFallback(error)}
         }
       }
-      // Multi-person CPU inference can exceed one quarter second. Retain
-      // only a bounded sample; fusion already attenuates it by capture age.
-      if(body.count===1||metrics.ms>350||!ready){
+      // The fusion clock gates camera-only gestures on capture age.
+      if(metrics.ms>370||!ready){
+        if(metrics.ms<800)body.confirmStationary(data.people,data.time)
+        metrics.stale++
         budget.dropped++
         publish()
         return
       }
     }else slowInference=0
-    poses++
     metrics.last=data.time
     lastResult=now
     people=data.people
-    ids=body.ingest(people,data.time)
+    ids=body.ingest(people,data.time,now)
+    if(ids.size)poses++
+    if(body.tracks.size){
+      misses.push(Number(ids.size<body.tracks.size))
+      if(misses.length>90)misses.shift()
+      metrics.loss=100*misses.reduce((sum,n)=>sum+n,0)/misses.length
+    }else misses.length=0
+    metrics.linked=ids.size
     if(people.length)metrics.firstPose??=now-opened
     // A slow worker can finish between two widely spaced frame callbacks.
     // Present the newly associated skeletons immediately in that case.
     const preview=canvas()
-    if(body.count>1&&preview&&video.readyState>=2&&now-lastPaint>55){
-      draw(preview,video,people,ids,config)
-      paints++
-      lastPaint=now
-    }
-    metrics.detected=people.length
-    metrics.linked=[...body.tracks.values()].filter(track=>!track.lost).length
+    if(preview&&video.readyState>=2&&now-lastPaint>55)paint(preview,now)
     metrics.pose=people.length?'active':'no-body'
   }
   async function startMainThreadFallback(workerError:unknown){
     if(stopped||recovering||mainFallbackStarted)return
     // Start conservatively when inference shares the render thread.
+    budget.shared=true
     budget.level=3
     mainFallbackStarted=true
     recovering=true
@@ -392,14 +404,7 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     frames++
     // Always draw live video. Overlay only recently accepted landmarks.
     const view=canvas()
-    if(view&&now-lastPaint>=(budget.level>1?55:30)){
-      // The preview has its own age budget. A valid slow result should
-      // survive at least one paint without changing the gameplay timestamp.
-      const show=now-metrics.last<250 || (body.count>1&&now-lastResult<290)
-      draw(view,video,show?people:[],ids,config)
-      paints++
-      lastPaint=now
-    }
+    if(view&&now-lastPaint>=(budget.level>1?55:30))paint(view,now)
     if(!ready)return
     if(now-at>250){budget.dropped++;return}
     if(!budget.begin(now))return
@@ -407,6 +412,7 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     if(!mainLandmarker)inferTimer=window.setTimeout(()=>void startMainThreadFallback(new Error('Pose worker inference timed out')),metrics.delegate==='GPU'||!inferences?16000:6000)
     const w=Math.min(video.videoWidth,budget.width)
     const h=Math.max(1,Math.round(w*video.videoHeight/video.videoWidth))
+    metrics.resolution=video.videoWidth+'×'+video.videoHeight+' → '+w+'×'+h
     if(mainLandmarker){
       try {
         const inferenceStart=performance.now()
@@ -664,7 +670,7 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
     let since=0
     const id=window.setInterval(()=>{
       const now=performance.now()
-      const stable=body.next===-1&&[...body.tracks.values()].every(t=>!t.lost&&now-t.at<(body.count>1?710:390)&&
+      const stable=body.next===-1&&[...body.tracks.values()].every(t=>!t.lost&&t.continuity.freshForCalibration(now)&&
         Math.abs(t.vx)<.00025&&Math.abs(t.center.y-t.calibration.origin.y)<.06&&Math.abs(t.center.x-t.calibration.origin.x)<.09)
       if(!stable){since=0;count(0);return}
       since ||= now
@@ -735,6 +741,8 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
       <br/>{t('Primera pose','First pose')} {stats.firstPose?.toFixed()??'—'} ms · {t('Plazas','Slots')} {body.count}
       <br/>FPS {t('juego / cámara / vista / inferencia / pose','game / camera / preview / inference / pose')} {[body.gameHz,stats.capture,stats.preview,stats.inferenceHz,stats.hz].map(n=>n.toFixed(1)).join(' / ')}
       <br/>{t('Inferencia','Inference')} {stats.inference.toFixed(1)} ms · {t('Latencia','Latency')} {stats.hardwareTime?'':'≈'}{stats.ms.toFixed()} ms · {t('Edad de pose / fotograma','Pose / frame age')} {stats.last?(performance.now()-stats.last).toFixed():'—'} / {stats.lastFrame?(performance.now()-stats.lastFrame).toFixed():'—'} ms
+      <br/>{t('Pérdida parcial o total (últimas 90 muestras)','Partial or total loss (last 90 samples)')} {stats.loss.toFixed(1)}% · {t('Poses caducadas','Expired poses')} {stats.stale}
+      <br/>{t('Captura → fusión','Capture → fusion')} ≈{stats.renderAge.toFixed()} ms · {t('Pérdidas / recuperaciones de jugador','Player losses / recoveries')} {body.losses} / {body.recoveries}
       <br/>{t('Descartados','Dropped')} {stats.dropped} · {t('Recuperaciones','Recoveries')} {stats.recoveries} · {t('Alternativa','Fallback')} {stats.fallback}
       {stats.error&&<><br/>{t('Error exacto','Exact error')}: {stats.error}</>}</strong>
     {[...body.tracks].map(([i,tr])=>{

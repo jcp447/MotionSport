@@ -3,6 +3,7 @@ export class CameraBudget {
   busy=false
   dropped=0
   level=0
+  shared=false
   private slow=0
   private fast=0
   private sent=-Infinity
@@ -11,7 +12,9 @@ export class CameraBudget {
   constructor(private players=1){}
   get width(){return Math.max(this.players>1?512:320,[640,512,384,320][this.level])}
   begin(now:number){
-    const period=31
+    // Reserve render time on machines where inference shares the main
+    // thread. Worker results still run as soon as the newest frame arrives.
+    const period=this.shared?Math.max(31,Math.min(200,this.cost*1.65)):31
     if(this.busy||now-this.sent<period){this.dropped++;return false}
     this.sent=now
     this.busy=true

@@ -347,3 +347,71 @@ it('requires a named relink after prolonged ambiguity, even if both hands rise t
   expect(b.next).toBe(1)
   expect(b.tracks.get(0)?.center.x).toBeCloseTo(.3)
 })
+
+it.each([180,300])('keeps linked poses steady at %i ms inference without altering capture time',delay=>{
+  const b=new BodyFusion(2)
+  const period=delay+20
+  for(let t=0;t<5000;t+=10){
+    if(t%period===0)b.ingest([person(.27),person(.73)],t-delay,t)
+    b.step(t)
+    if(t<1600)continue
+    expect(b.preview(t,[],new Map()).ids.size).toBe(2)
+    for(const i of [0,1])expect(b.get(i)!.weight).toBeGreaterThan(.99)
+    expect(b.renderAge).toBe(delay)
+  }
+  for(let t=5000;t<6400;t+=20)b.step(t)
+  expect(b.preview(6400,[],new Map()).ids.size).toBe(0)
+  expect(b.get(0)).toBeUndefined()
+})
+it('bridges isolated missed detections and marginal joints without adopting an invalid wrist',()=>{
+  const b=calibrated()
+  const before=b.get(0)!.right.clone()
+  for(let t=700;t<=1100;t+=50){
+    const d=person(.5)
+    d.image[11].visibility=.47
+    d.world[16].visibility=t===950?.08:.58
+    if(t===950)d.world[16].x=4
+    b.ingest(t===800?[]:[d],t)
+    b.step(t)
+    expect(b.get(0)!.right.distanceTo(before)).toBeLessThan(.001)
+    expect(b.preview(t,[],new Map()).people).toHaveLength(1)
+  }
+  expect(b.losses).toBe(0)
+  for(let t=1150;t<=1700;t+=50){
+    const d=person(.5)
+    d.image[16].visibility=.1
+    b.ingest([d],t)
+    b.step(t)
+  }
+  expect(b.preview(1700,[],new Map()).people[0].image[16].visibility).toBe(0)
+  expect(b.get(0)!.confidence.right).toBeLessThan(.05)
+  expect(b.get(0)!.confidence.left).toBe(1)
+})
+it('leaves time for rendering when WASM has to share the main thread',()=>{
+  const budget=new CameraBudget()
+  budget.shared=true
+  expect(budget.begin(0)).toBe(true)
+  budget.finish(100,30)
+  expect(budget.begin(110)).toBe(false)
+  expect(budget.begin(170)).toBe(true)
+})
+it('calibrates across skipped CPU frames but stops the countdown on a frozen stream',()=>{
+  const b=new BodyFusion(2)
+  for(const t of [0,580,1160])b.ingest([person(.27),person(.73)],t,t+290)
+  expect(b.next).toBe(-1)
+  for(const tr of b.tracks.values()){
+    expect(tr.continuity.freshForCalibration(2010)).toBe(false)
+    expect(tr.continuity.freshForCalibration(1900)).toBe(true)
+  }
+})
+it('preserves unambiguous slots through worker overload without replaying old poses',()=>{
+  const b=new BodyFusion(2)
+  for(let t=0;t<=300;t+=50)b.ingest([person(.27),person(.73)],t)
+  for(const t of [700,1150,1590])b.confirmStationary([person(.73),person(.27)],t)
+  expect(b.preview(1800,[],new Map()).ids.size).toBe(0)
+  expect(b.tracks.get(0)?.at).toBe(300)
+  const right=person(.73)
+  expect(b.ingest([person(.27),right],1940).get(right)).toBe(0)
+  b.confirmStationary([person(.5),person(.5)],2500)
+  expect(b.ingest([person(.73),person(.27)],3000).size).toBe(0)
+})
