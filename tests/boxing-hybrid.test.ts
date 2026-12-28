@@ -418,8 +418,8 @@ describe('boxing · intent and reach', () => {
     }
     const hook = path('hook'),
       upper = path('uppercut')
-    expect(Math.min(...hook.map((v) => v.x))).toBeLessThan(-0.43)
-    expect(Math.min(...upper.map((v) => v.y))).toBeLessThan(1.2)
+    expect(Math.min(...hook.map((v) => v.x))).toBeLessThan(-0.7)
+    expect(Math.min(...upper.map((v) => v.y))).toBeLessThan(0.9)
     expect(Math.max(...upper.map((v) => v.y))).toBeGreaterThan(1.45)
     expect(Math.max(...path('straight').map((v) => v.yaw))).toBeGreaterThan(
       Math.max(...path('jab').map((v) => v.yaw)),
@@ -550,3 +550,35 @@ it('lands short calibrated phone gestures at the selected height across sample r
             })
           }
 }, 15000)
+
+it.each(['right', 'left'] as const)(
+  'sweeps the %s hook from outside into the flank before recovering',
+  (hand) => {
+    const g = createGame(cfg)
+    g.track!(0, phone(0, hand, 0), 0)
+    g.act(0, action('hook'))
+    const j = hand === 'right' ? 0 : 1
+    const side = j ? 1 : -1
+    const path = []
+    for (let frame = 0; frame < 40; frame++) {
+      g.step(1 / 120)
+      const f = g.frame()
+      const { x, y, z } = f.entities[0].gloves![j]
+      path.push({ x: x * side, y, z })
+      if (!f.fight!.impact) continue
+      const outer = path.reduce((a, b) => (a.x > b.x ? a : b))
+      expect(outer.x).toBeGreaterThan(0.7)
+      expect(outer.x - x * side).toBeGreaterThan(0.28)
+      expect(Math.abs(outer.y - y)).toBeLessThan(0.09)
+      expect(z - outer.z).toBeGreaterThan(0.26)
+      expect(f.fight!.trails[j].length).toBeGreaterThan(12)
+      expect(f.fight!.trails[j].at(-1)!.age).toBeCloseTo(0)
+      expect(f.fight!.trails[1 - j]).toHaveLength(0)
+      break
+    }
+    expect(g.frame().ringside![0].hits).toBe(1)
+    advance(g, 30)
+    expect(g.frame().fight!.trails.flat()).toHaveLength(0)
+    expect(g.frame().fight!.impact).toBeUndefined()
+  },
+)

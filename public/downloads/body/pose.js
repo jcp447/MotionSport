@@ -1,11 +1,11 @@
 // Classic worker for the MediaPipe Emscripten loader (importScripts).
 importScripts('./vision.js')
-let model, files, players, delegate, slowGPU=0, retriedInference=false
+let model, bytes, files, players, delegate, slowGPU=0, retriedInference=false
 async function load(device){
   delegate=device
   model=await vision.PoseLandmarker.createFromOptions(files,{
     ...(device==='GPU'?{canvas:new OffscreenCanvas(1,1)}:{}),
-    baseOptions:{modelAssetPath:new URL('./lite.task',location.href).href,delegate},
+    baseOptions:{...(bytes?{modelAssetBuffer:bytes.slice()}:{modelAssetPath:new URL('./lite.task',location.href).href}),delegate},
     runningMode:'VIDEO', numPoses:Math.max(1,Math.min(6,players)),
     minPoseDetectionConfidence:.55, minTrackingConfidence:.55
   })
@@ -35,6 +35,7 @@ onmessage = async ({data}) => {
     }
     if(data.players){
       players=data.players
+      bytes=data.bytes
       // WASM also needs a texture context for image input. Fail over before
       // loading the model twice if only DOM canvases support WebGL.
       const gl=new OffscreenCanvas(1,1).getContext('webgl2')

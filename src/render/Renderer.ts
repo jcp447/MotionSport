@@ -210,7 +210,7 @@ export class Renderer {
         this.tennisShadows=new TennisShadows([.23,1,-.17])
         const light=new THREE.DirectionalLight('#c3eaff',1.25)
         light.position.set(-1,4,-3)
-        this.ringEffects=new RingEffects()
+        this.ringEffects=new RingEffects(sport==="boxing")
         this.scene.add(this.tennisShadows,light,this.ringEffects)
       }
       if(sport==="pingpong"){

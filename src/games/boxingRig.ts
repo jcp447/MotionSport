@@ -138,7 +138,11 @@ export function stance(f: Fighter, side: Side, b: BodyPose | undefined, dt: numb
     const stroke = f.hands[i].stroke
     if (!stroke) return 0
     const amplitude = { jab: 0.15, straight: 0.37, hook: 0.48, uppercut: 0.29 }[stroke.kind]
-    return amplitude * (0.77 + stroke.power * 0.23) * extension
+    const wind = stroke.kind === 'hook' ? 0.23 : stroke.kind === 'uppercut' ? 0.13 : 0
+    return (
+      amplitude * (0.77 + stroke.power * 0.23) * extension -
+      wind * Math.sin(Math.PI * clamp(stroke.age / stroke.duration / 0.58))
+    )
   }
   const pitch = b?.lean ?? 0
   const roll = b?.tilt ?? 0
@@ -216,17 +220,26 @@ export function position(f: Fighter, side: Side, i: number, b: BodyPose | undefi
     // strike, not wrist noise or the opponent's subsequent evasive motion.
     const phase = a.age / a.duration
     const t = ease((phase - 0.08) / 0.92)
-    const arc = Math.sin(Math.PI * t)
-    const load = Math.sin(Math.PI * clamp(phase / 0.32))
-    const path = a.origin.clone().lerp(a.target, t)
-    path.z -= load * (a.kind === 'jab' ? 0.018 : 0.055)
+    const path = a.origin.clone()
     if (a.kind === 'hook') {
-      path.x += s * (0.33 * arc + 0.058 * load)
-      path.y += (a.target.y - a.origin.y) * (ease(phase * 2.4) - t)
-      path.z += 0.074 * arc
+      // Load outside the shoulder at the selected height, then sweep a
+      // quarter ellipse. The last part of the arc closes from the flank.
+      const wind = ease(phase / 0.39)
+      const angle = (ease((phase - 0.31) / 0.69) * Math.PI) / 2
+      path.lerp(new Vector3(s * 0.775, a.target.y, 0.25), wind)
+      path.x += (a.target.x - path.x) * (1 - Math.cos(angle))
+      path.z += (a.target.z - path.z) * Math.sin(angle)
     } else if (a.kind === 'uppercut') {
-      path.y -= 0.32 * arc * arc + 0.045 * load
-      path.z -= 0.095 * arc
+      // Scoop under the chin. Keep depth back until the glove has cleared
+      // the ribs, otherwise the continuous sweep would score a body shot.
+      const rise = ease((phase - 0.3) / 0.7)
+      path.lerp(new Vector3(s * 0.32, a.low ? 0.65 : 0.82, 0.19), ease(phase / 0.34))
+      path.x += (a.target.x - path.x) * rise
+      path.y += (a.target.y - path.y) * rise
+      path.z += (a.target.z - path.z) * rise ** (a.low ? 0.85 : 1.65)
+    } else {
+      path.lerp(a.target, t)
+      path.z -= Math.sin(Math.PI * clamp(phase / 0.32)) * (a.kind === 'jab' ? 0.018 : 0.035)
     }
     // Stop at the actual contact surface. Ease back to the live guard,
     // including the latest camera posture, without replaying the swing.

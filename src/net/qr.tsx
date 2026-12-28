@@ -1,3 +1,4 @@
+import { cameras } from '../motion/cameraManager'
 import { qrOptions, qrSegments } from './qrSymbol'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Clipboard, ClipboardCopy, Pause, Play, RotateCcw, ScanLine } from 'lucide-react'
@@ -83,15 +84,17 @@ function Scanner({ lang, onValue, onError, onUnread }: {
   const callbacks = useRef({ onValue, onError, onUnread })
   callbacks.current = { onValue, onError, onUnread }
   useEffect(() => {
-    let stopped = false, stream: MediaStream | undefined, timer = 0, unread = 0
+    const controller = new AbortController()
+    let stopped = false, timer = 0, unread = 0
     const run = async () => {
       const currentVideo = video.current
       if (!currentVideo || !navigator.mediaDevices?.getUserMedia) throw new LinkError('camera')
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } } })
-      if (stopped) { stream.getTracks().forEach(t => t.stop()); return }
+      const stream = await cameras.acquire('qr', controller.signal)
+      if (stopped) return
       currentVideo.srcObject = stream
       await currentVideo.play()
       const jsQR = (await import('jsqr')).default
+      if (stopped) return
       const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true })
       if (!ctx) throw new LinkError('camera')
       unread = window.setTimeout(() => callbacks.current.onUnread(), 7000)
@@ -114,8 +117,8 @@ function Scanner({ lang, onValue, onError, onUnread }: {
       }
       scan()
     }
-    run().catch(() => { if (!stopped) callbacks.current.onError(new LinkError('camera')) })
-    return () => { stopped = true; clearTimeout(timer); clearTimeout(unread); stream?.getTracks().forEach(t => t.stop()); if (video.current) video.current.srcObject = null }
+    run().catch(() => { controller.abort(); if (!stopped) callbacks.current.onError(new LinkError('camera')) })
+    return () => { stopped = true; clearTimeout(timer); clearTimeout(unread); controller.abort(); if (video.current) video.current.srcObject = null }
   }, [])
   return <div className="ms-camera"><video ref={video} muted playsInline autoPlay aria-label={lang === 'es' ? 'Vista de la cámara' : 'Camera view'}/><div aria-hidden="true"/></div>
 }

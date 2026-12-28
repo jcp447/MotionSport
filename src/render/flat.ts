@@ -1,3 +1,4 @@
+import {paintStar,particle,trailFade} from './boxingEffects'
 import {cornerColors} from './ringEffects'
 import {table} from '../core/table'
 import {grove} from '../core/linksCourse'
@@ -781,7 +782,7 @@ export class FlatView {
       const trail=frame.bowling.debug?.trail??[]
       for(let i=1;i<trail.length;i++) this.line(vec(trail[i-1]),vec(trail[i]),'#ffb85f',1.5)
     } else if(frame.fight) {
-      frame.fight.trails.forEach((trail,j)=>{
+      if(this.sport!=='boxing')frame.fight.trails.forEach((trail,j)=>{
         c.save()
         for(const sample of trail){
           const pt=this.project(...vec(sample.position))
@@ -795,6 +796,20 @@ export class FlatView {
         if(!fighter.sword||!fighter.fall)this.shadow({x:fighter.x,y:.52,z:fighter.z},.52,.46,.37)
         this.drawEntity(fighter,time)
       }
+      if(this.sport==='boxing')frame.fight.trails.forEach((trail,j)=>{
+        c.save()
+        c.lineCap='round'
+        c.strokeStyle=cornerColors[j>>1]
+        for(let i=1;i<trail.length;i++){
+          const {position,strength,age}=trail[i]
+          const a=this.project(...vec(trail[i-1].position)),b=this.project(...vec(position))
+          const fade=trailFade(age,strength)
+          c.globalAlpha=fade*(.32+.36*strength)
+          c.lineWidth=b.scale*(.08+.11*strength)*Math.sqrt(fade)
+          c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()
+        }
+        c.restore()
+      })
       for(const {x,z,age} of frame.fight.duel?.splashes??[]){
         const p=this.project(x,-3.22,z),r=(.2+age*1.5)*p.scale
         c.save()
@@ -808,7 +823,17 @@ export class FlatView {
         c.restore()
       }
       for(const hit of frame.fight.sparks??(frame.fight.impact?[frame.fight.impact]:[])){
-        const p=this.project(...vec(hit.position)),t=hit.age/.18
+        const p=this.project(...vec(hit.position)),t=Math.min(1,hit.age/.18)
+        if(this.sport==='boxing')for(let i=0;i<3+Math.round(5*hit.strength);i++){
+          const star=particle(hit,i)
+          c.save()
+          c.globalAlpha=star.opacity
+          c.translate(p.x+star.x*p.scale,p.y-star.y*p.scale)
+          c.rotate(star.rotation)
+          c.scale(star.size*p.scale/128,star.size*p.scale/128)
+          paintStar(c,hit.blocked)
+          c.restore()
+        }
         const r=p.scale*(.09+.18*hit.strength)*(1+t*.48)
         c.save()
         c.globalAlpha=1-t

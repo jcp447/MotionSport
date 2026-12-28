@@ -26,7 +26,7 @@ export function classifyCameraError(error: unknown, stage: CameraStage = 'camera
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError')
     return 'permission-denied'
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return 'no-camera'
-  if (name === 'NotReadableError' || name === 'TrackStartError') return 'camera-busy'
+  if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') return 'camera-busy'
   if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') return 'constraints'
   if (name === 'TypeError' || name === 'NotSupportedError') return 'unsupported'
   return 'unknown'
@@ -97,15 +97,33 @@ export const CAMERA_CONSTRAINTS: MediaStreamConstraints[] = [
 export async function requestCamera(
   getUserMedia: (constraints: MediaStreamConstraints) => Promise<MediaStream>,
   onFallback: (attempt: number) => void = () => {},
+  purpose: 'body' | 'qr' = 'body',
 ): Promise<MediaStream> {
+  const profiles: MediaStreamConstraints[] =
+    purpose === 'body'
+      ? CAMERA_CONSTRAINTS
+      : [
+          {
+            audio: false,
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+          },
+          { audio: false, video: { facingMode: { ideal: 'environment' } } },
+          { audio: false, video: true },
+        ]
   let lastError: unknown
-  for (let i = 0; i < CAMERA_CONSTRAINTS.length; i++) {
+  for (let i = 0; i < profiles.length; i++) {
     if (i) onFallback(i)
     try {
-      return await getUserMedia(CAMERA_CONSTRAINTS[i])
+      return await getUserMedia(profiles[i])
     } catch (error) {
       lastError = error
       const failure = classifyCameraError(error)
+      // Drivers can remain busy briefly after track.stop(). Permission
+      // denials must never result in another prompt.
+      if (failure === 'camera-busy' && i + 1 < profiles.length) {
+        await new Promise((resolve) => setTimeout(resolve, [160, 420, 900][i]))
+        continue
+      }
       if (failure !== 'constraints' && !(error instanceof TypeError)) throw error
     }
   }

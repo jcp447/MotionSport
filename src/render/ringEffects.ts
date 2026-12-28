@@ -1,3 +1,4 @@
+import { PunchRibbon, PunchStars } from './boxingEffects'
 import * as T from 'three'
 import type { GameFrame } from '../core/types'
 
@@ -75,8 +76,15 @@ export class RingEffects extends T.Group {
     }
     return new T.CanvasTexture(canvas)
   })
-  constructor() {
+  private ribbon?: PunchRibbon
+  private stars?: PunchStars
+  constructor(boxing = false) {
     super()
+    if (boxing) {
+      this.ribbon = new PunchRibbon()
+      this.stars = new PunchStars()
+      this.add(this.ribbon, this.stars)
+    }
     this.trail.frustumCulled = false
     this.trail.material.map = this.textures[2]
     for (const burst of this.bursts) {
@@ -87,13 +95,16 @@ export class RingEffects extends T.Group {
   }
   update(fight: Fight) {
     let n = 0
-    fight.trails.forEach((trace, index) => {
-      const color = this.colors[index >> 1]
-      for (const { position: p, strength, age } of trace) {
-        this.xyz.setXYZ(n, p.x, p.y, p.z)
-        this.rgba.setXYZW(n++, color.r, color.g, color.b, 0.95 * strength * (1 - age / 0.15))
-      }
-    })
+    this.stars?.showHit(fight.impact)
+    if (this.ribbon) this.ribbon.updatePaths(fight.trails, this.colors)
+    else
+      fight.trails.forEach((trace, index) => {
+        const color = this.colors[index >> 1]
+        for (const { position: p, strength, age } of trace) {
+          this.xyz.setXYZ(n, p.x, p.y, p.z)
+          this.rgba.setXYZW(n++, color.r, color.g, color.b, 0.95 * strength * (1 - age / 0.15))
+        }
+      })
     this.geometry.setDrawRange(0, n)
     if (n) this.xyz.needsUpdate = this.rgba.needsUpdate = true
     this.water.forEach(({ foam, ripples, drops, material }, i) => {
@@ -120,7 +131,7 @@ export class RingEffects extends T.Group {
       const hit = fight.sparks?.[i] ?? (i === 0 ? fight.impact : undefined)
       burst.visible = !!hit
       if (!hit) return
-      const t = hit.age / 0.18
+      const t = Math.min(1, hit.age / 0.18)
       burst.position.copy(hit.position)
       burst.material.map = this.textures[fight.wins && hit.blocked ? 3 : +hit.blocked]
       burst.material.color.copy(this.colors[hit.attacker])
@@ -130,6 +141,8 @@ export class RingEffects extends T.Group {
     })
   }
   dispose() {
+    this.stars?.dispose()
+    this.ribbon?.dispose()
     this.geometry.dispose()
     this.trail.material.dispose()
     this.bursts.forEach((b) => b.material.dispose())

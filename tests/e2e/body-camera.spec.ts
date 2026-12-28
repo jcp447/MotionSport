@@ -6,6 +6,8 @@ declare global {
       denied: boolean
       frozen: boolean
       requests: number
+      downloads: number
+      release: () => void
       streams: MediaStream[]
     }
   }
@@ -16,6 +18,21 @@ test('body camera reports denied permission, retries, tracks local video and rec
 }) => {
   test.setTimeout(150_000)
   await page.addInitScript(() => {
+    // Gate the page fetch itself. WebKit can satisfy a same-origin request
+    // from cache before network interception runs.
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const fetchAsset = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (url.endsWith('/downloads/body/lite.task')) {
+        window.cameraProbe.downloads++
+        await gate
+      }
+      return fetchAsset(input, init)
+    }
     // Keep software rendering of the arena from starving the real MediaPipe backend in CI.
     const original = HTMLCanvasElement.prototype.getContext
     HTMLCanvasElement.prototype.getContext = function (
@@ -30,6 +47,8 @@ test('body camera reports denied permission, retries, tracks local video and rec
       denied: true,
       frozen: false,
       requests: 0,
+      downloads: 0,
+      release,
       streams: [] as MediaStream[],
     })
     Object.defineProperty(navigator, 'mediaDevices', {
@@ -38,6 +57,7 @@ test('body camera reports denied permission, retries, tracks local video and rec
         getUserMedia: async () => {
           probe.requests++
           if (probe.denied) throw new DOMException('Synthetic permission denial', 'NotAllowedError')
+          if (probe.requests === 2) throw new DOMException('Could not start video source', 'NotReadableError')
           const canvas = document.createElement('canvas')
           canvas.width = 640
           canvas.height = 480
@@ -82,6 +102,10 @@ test('body camera reports denied permission, retries, tracks local video and rec
   const diagnostics = page.getByTestId('body-camera-diagnostics')
   await expect(diagnostics).toContainText('Pose Landmarker Lite', { timeout: 90_000 })
   await expect(diagnostics).toHaveAttribute('data-camera-status', 'live')
+  await expect(diagnostics).toContainText('NotReadableError')
+  await expect(diagnostics).toContainText(/acceso .+?calibración \d+ \/ \d+/)
+  await expect(diagnostics).toHaveAttribute('data-pose-status', /loading/)
+  await page.evaluate(() => window.cameraProbe.release())
   await expect
     .poll(() => diagnostics.getAttribute('data-pose-status'), { timeout: 90_000 })
     .toMatch(/^(active|no-body|slow)$/)
@@ -92,7 +116,7 @@ test('body camera reports denied permission, retries, tracks local video and rec
   })
   await expect
     .poll(() => page.evaluate(() => window.cameraProbe.requests), { timeout: 15_000 })
-    .toBeGreaterThan(2)
+    .toBeGreaterThan(3)
   await page.evaluate(() => {
     window.cameraProbe.frozen = false
   })
@@ -125,7 +149,7 @@ test('body camera reports denied permission, retries, tracks local video and rec
     )
     .toBe(0)
   await cameraToggle.check()
-  await expect.poll(() => page.evaluate(() => window.cameraProbe.requests)).toBeGreaterThan(3)
+  await expect.poll(() => page.evaluate(() => window.cameraProbe.requests)).toBeGreaterThan(4)
   await expect
     .poll(() =>
       page.evaluate(
@@ -136,4 +160,5 @@ test('body camera reports denied permission, retries, tracks local video and rec
       ),
     )
     .toBe(1)
+  expect(await page.evaluate(() => window.cameraProbe.downloads)).toBe(1)
 })

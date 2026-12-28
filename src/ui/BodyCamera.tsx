@@ -1,10 +1,11 @@
+import {cameras} from '../motion/cameraManager'
 import {useEffect,useRef,useState} from 'react'
 import {BodyFusion,type Detection} from '../motion/body'
 import type {GameConfig,Lang,Entity} from '../core/types'
 import type {Vec3} from '../motion/types'
 import './bodyCamera.css'
 import {CameraBudget} from '../motion/cameraBudget'
-import {browserEnvironment,cameraErrorText,cameraPermission,classifyCameraError,requestCamera,waitForVideo,type CameraFailure} from '../motion/cameraSupport'
+import {browserEnvironment,cameraErrorText,cameraPermission,classifyCameraError,waitForVideo,type CameraFailure} from '../motion/cameraSupport'
 import type {PoseLandmarker} from '@mediapipe/tasks-vision'
 
 type VisionModule=typeof import('@mediapipe/tasks-vision')
@@ -15,6 +16,28 @@ const bones=[[0,7],[0,8],[11,12],[11,13],[12,14],[13,15],[14,16],[15,17],[16,18]
 const colors=['#dfff59','#54e7ff','#ff9bcf','#ffb651','#dab1ff','#92ffbd']
 let activeCapture:(()=>void)|undefined
 let mainVision:Promise<VisionModule>|undefined
+// Keep only the immutable model bytes across sport changes. Tracking state,
+// image buffers and the camera itself belong to the current session.
+let modelBytes:Promise<Uint8Array | undefined>|undefined
+function poseAsset(){
+  return modelBytes??=fetch(new URL(import.meta.env.BASE_URL+'downloads/body/lite.task',location.origin))
+    .then(async response=>{
+      if(!response.ok)throw new Error(response.statusText)
+      const bytes=new Uint8Array(await response.arrayBuffer())
+      if(bytes.length<1024||bytes[0]===60)throw new Error('Invalid pose asset')
+      return bytes
+    }).catch(()=>{modelBytes=undefined;return undefined})
+}
+function cameraAdvice(code:CameraFailure,es:boolean,windows:boolean){
+  if(code==='permission-denied')return es?
+    'Permite el acceso a la cámara en el navegador y en los ajustes de privacidad del sistema.':
+    'Allow camera access in your browser and system privacy settings.'
+  if(code!=='camera-busy')return ''
+  const close=es?'Cierra otras pestañas o aplicaciones que usen la cámara.':'Close other tabs or apps using the camera.'
+  if(!windows)return close
+  return close+(es?' En Windows revisa Privacidad → Cámara → acceso de las aplicaciones de escritorio. En Chrome comprueba la webcam seleccionada.':
+    ' Check Windows privacy settings for desktop camera access and the camera selected in your browser.')
+}
 function loadMainVision():Promise<VisionModule>{
   if(window.vision)return Promise.resolve(window.vision)
   if(!mainVision){
@@ -77,11 +100,14 @@ function draw(canvas:HTMLCanvasElement,video:HTMLVideoElement,people:Detection[]
 }
 
 interface Metrics {
+  opened:number;access?:number;firstImage?:number;asset?:number;modelReady?:number;linkedAt?:number
+  profile:number;previousFailure?:string;device?:string
   ms:number;hz:number;inferenceHz:number;capture:number;preview:number;inference:number;dropped:number
   resolution:string;last:number;delegate:string;hardwareTime:boolean
   os:string;browser:string;permission:string;camera:string;video:string;model:string;pose:string;capabilities:string
   stale:number;loss:number;renderAge:number;firstPose?:number;lastFrame:number;error:string;fallback:string;recoveries:number;detected:number;linked:number
 }
+let graphics:ReturnType<typeof webglSupport>|undefined
 function webglSupport(){
   try {
     const gl=document.createElement('canvas').getContext('webgl')
@@ -158,7 +184,7 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
   let started=performance.now(),frames=0,poses=0,inferences=0,paints=0
   const opened=started
   const {os,browser}=browserEnvironment(navigator)
-  const webgl=webglSupport()
+  const webgl=graphics??=webglSupport()
   if(webgl==='software'&&body.count>1)budget.level=1
   let lastResult=-Infinity
   const misses:number[]=[]
@@ -166,10 +192,11 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     const unlinked=now-lastResult<220?people:[]
     const visible=body.preview(now,unlinked,ids)
     draw(view,video,visible.people,visible.ids,config)
+    metrics.firstImage??=performance.now()-opened
     paints++
     lastPaint=now
   }
-  const metrics:Metrics={ms:0,hz:0,inferenceHz:0,capture:0,preview:0,inference:0,dropped:0,
+  const metrics:Metrics={opened,profile:1,ms:0,hz:0,inferenceHz:0,capture:0,preview:0,inference:0,dropped:0,
     resolution:'',last:0,delegate:'CPU',hardwareTime:false,os,browser,permission:'unknown',camera:'checking',
     video:'waiting',model:'MediaPipe Pose Landmarker Lite',pose:'loading',lastFrame:0,
     detected:0,linked:0,stale:0,loss:0,renderAge:0,
@@ -183,13 +210,14 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
   const publish=()=>{if(!stopped)report({...metrics,renderAge:body.renderAge,dropped:budget.dropped})}
   const loadMainModel=async(delegate:'CPU'|'GPU')=>{
     const vision=await loadMainVision()
+    const bytes=await asset
     const files=await vision.FilesetResolver.forVisionTasks(
       new URL(import.meta.env.BASE_URL+'downloads/body',location.origin).href)
     return vision.PoseLandmarker.createFromOptions(files,{
       // Even the WASM delegate uploads textures. Some browsers expose OffscreenCanvas without WebGL.
       canvas:document.createElement('canvas'),
       baseOptions:{
-        modelAssetPath:new URL(import.meta.env.BASE_URL+'downloads/body/lite.task',location.origin).href,
+        ...(bytes?{modelAssetBuffer:bytes.slice()}:{modelAssetPath:new URL(import.meta.env.BASE_URL+'downloads/body/lite.task',location.origin).href}),
         delegate,
       },
       runningMode:'VIDEO',numPoses:Math.max(1,Math.min(6,body.count)),
@@ -250,6 +278,7 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     people=data.people
     ids=body.ingest(people,data.time,now)
     if(ids.size)poses++
+    if(ids.size===body.count)metrics.linkedAt??=now-opened
     if(body.tracks.size){
       misses.push(Number(ids.size<body.tracks.size))
       if(misses.length>90)misses.shift()
@@ -288,6 +317,7 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
         clearTimeout(initTimer)
         mainDelegate=delegate
         metrics.delegate=`${delegate} main thread`
+        metrics.modelReady??=performance.now()-opened
         metrics.pose='ready'
         metrics.error=cameraErrorText(workerError)
         metrics.fallback=`worker failed; using local ${delegate} main-thread inference`
@@ -352,7 +382,7 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     mainFallbackStarted=false
     mainGPUAttempted=false
     if(videoTrack)videoTrack.onended=null
-    stream?.getTracks().forEach(track=>track.stop())
+    // The session abort above releases the shared camera lease.
     stream=undefined
     video.pause()
     video.srcObject=null
@@ -523,6 +553,7 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     }
     publish()
   },250)
+  let asset:ReturnType<typeof poseAsset>
   async function start(){
     if(!window.isSecureContext)throw Object.assign(new Error('Camera access requires HTTPS or localhost'),{name:'InsecureContextError'})
     const mediaDevices=Reflect.get(navigator,'mediaDevices') as MediaDevices|undefined
@@ -533,15 +564,25 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     metrics.error=''
     metrics.pose='loading model'
     publish()
-    stream=await requestCamera(mediaDevices.getUserMedia.bind(mediaDevices),attempt=>{
-      metrics.fallback=`camera constraints profile ${attempt+1}/${4}`
+    const pending=cameras.acquire('body',controller.signal,(profile,error)=>{
+      if(stopped)return
+      metrics.profile=profile
+      metrics.previousFailure=cameraErrorText(error)
+      metrics.fallback='camera constraints profile '+profile+'/4'
       publish()
     })
-    if(stopped){stream.getTracks().forEach(track=>track.stop());return}
+    // Overlap the local asset download with the permission prompt/driver
+    // startup. Never gate video.play() or the first preview on the network.
+    asset=poseAsset()
+    void asset.then(bytes=>{if(bytes)metrics.asset=performance.now()-opened})
+    stream=await pending
+    if(stopped)return
+    metrics.access=performance.now()-opened
     const track=stream.getVideoTracks()[0]
     if(!track)throw Object.assign(new Error('Camera stream has no video track'),{name:'NotFoundError'})
     metrics.camera='available'
     metrics.permission='granted'
+    metrics.device=track.label
     videoTrack=track
     track.onended=()=>void recover('frozen',new Error('Camera video track ended'))
     video.srcObject=stream
@@ -559,6 +600,8 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     metrics.resolution=`${settings.width??video.videoWidth}×${settings.height??video.videoHeight} @ ${settings.frameRate?.toFixed(1)??'?'} FPS`
     metrics.video='live'
     lastFrameAt=performance.now()
+    const view=canvas()
+    if(view)paint(view,lastFrameAt)
     publish()
     schedule()
   }
@@ -591,13 +634,16 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
         else if(gpuAttempted)
           metrics.fallback='switched to WebGL after slow CPU inference'
         slowInference=0
+        metrics.modelReady??=performance.now()-opened
         metrics.pose='ready'
         publish()
         return
       }
       acceptPose({time:data.time,inference:data.inference??0,people:data.people})
     }
-    try { worker.postMessage({players:body.count,gpu:new URLSearchParams(location.search).get('bodyGPU')==='1'}) }
+    const bytes=await asset
+    if(stopped||worker!==source)return
+    try { worker.postMessage({players:body.count,bytes,gpu:new URLSearchParams(location.search).get('bodyGPU')==='1'}) }
     catch(error){await startMainThreadFallback(new Error(`Could not initialize the pose worker: ${cameraErrorText(error)}`))}
   }
   function recover(failure:CameraFailure,error:unknown){
@@ -623,13 +669,16 @@ const fmt=(v?:Vec3)=>v?[v.x,v.y,v.z].map(x=>x.toFixed(2)).join(' '):'—'
 export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finished:boolean,paused:boolean,details:boolean,enabled:boolean,setEnabled:(v:boolean)=>void,resume:()=>void,failed:(message?:string)=>void,handsFree=false){
   const t=(es:string,en:string)=>lang==='es'?es:en
   const [body]=useState(()=>new BodyFusion(config.players.length))
-  const callbacks=useRef({resume,failed})
-  callbacks.current={resume,failed}
+  const callbacks=useRef({resume,failed,lang})
+  callbacks.current={resume,failed,lang}
   const [calibrating,calibrate]=useState(enabled)
   const [countdown,count]=useState(0)
   const [error,setError]=useState<{failure:CameraFailure;message:string}|null>(null)
   const [show,setShow]=useState(true),[left,setLeft]=useState(false),[size,setSize]=useState(21)
   const [attempt,setAttempt]=useState(0)
+  const completed=useRef<number|undefined>(undefined)
+  const roster=useRef(config)
+  roster.current=config
   const [stats,setStats]=useState<Metrics & {next:number}>()
   const view=useRef<HTMLCanvasElement>(null)
   const entities=useRef<Entity[]>([])
@@ -637,11 +686,11 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
     if(!enabled||finished)return
     setStats(undefined)
     setError(null)
-    const connect=()=>capture(body,config,()=>view.current,metrics=>{
+    const connect=()=>capture(body,{get players(){return roster.current.players}},()=>view.current,metrics=>{
       setStats({...metrics,next:body.next})
     },(failure,raw)=>{
       setError({failure,message:cameraErrorText(raw)})
-      callbacks.current.failed(`${failure}: ${cameraErrorText(raw)}`)
+      callbacks.current.failed(`${failure}: ${cameraErrorText(raw)}. ${cameraAdvice(failure,callbacks.current.lang==='es',browserEnvironment(navigator).os==='Windows')}`)
       callbacks.current.resume()
     })
     // Release on backgrounding without treating a tab switch as a
@@ -662,7 +711,7 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
       window.removeEventListener('pageshow',visible)
       leave()
     }
-  },[body,config,enabled,finished,attempt])
+  },[body,enabled,finished,attempt])
 
   useEffect(()=>{
     if(!paused||!enabled){calibrate(false);count(0);return}
@@ -676,7 +725,7 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
       since ||= now
       const left=Math.ceil((2000-now+since)/1000)
       count(left)
-      if(left<=0){calibrate(false);callbacks.current.resume()}
+      if(left<=0){completed.current=now;calibrate(false);callbacks.current.resume()}
     },100)
     return ()=>clearInterval(id)
   },[body,paused,enabled,calibrating])
@@ -691,8 +740,8 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
     'insecure-context':t('La cámara requiere HTTPS o localhost. Abre la versión segura de MotionSport.','Camera access requires HTTPS or localhost. Open the secure MotionSport site.'),
     unsupported:t('Este navegador no ofrece las APIs locales necesarias (cámara, Web Worker o WebAssembly).','This browser lacks a required local API (camera, Web Worker, or WebAssembly).'),
     'no-camera':t('El navegador no detecta ninguna cámara disponible. Conecta o activa una cámara y reintenta.','The browser cannot find a camera. Connect or enable one, then retry.'),
-    'permission-denied':t('Permiso de cámara denegado. Permite la cámara para este sitio en los ajustes del navegador y reintenta.','Camera permission was denied. Allow camera access for this site in browser settings, then retry.'),
-    'camera-busy':t('La cámara está ocupada o no se pudo iniciar. Cierra otras aplicaciones o pestañas que la usen y reintenta.','The camera is busy or could not start. Close other apps or tabs using it, then retry.'),
+    'permission-denied':cameraAdvice('permission-denied',lang==='es',stats?.os==='Windows'),
+    'camera-busy':cameraAdvice('camera-busy',lang==='es',stats?.os==='Windows'),
     constraints:t('El dispositivo rechazó los ajustes de captura. Se intentaron resoluciones más bajas y el modo automático.','The device rejected the capture settings. Lower resolutions and automatic settings were attempted.'),
     playback:t('La cámara abrió, pero el navegador no pudo reproducir el vídeo. Mantén MotionSport en primer plano y reintenta.','The camera opened, but the browser could not play its video. Keep MotionSport in the foreground and retry.'),
     model:t('No se pudo cargar el modelo local de pose. Comprueba que MotionSport esté actualizado y reintenta.','The local pose model could not load. Check that MotionSport is up to date, then retry.'),
@@ -735,10 +784,12 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
   const diagnostics=details&&stats&&<div className="body-camera-diagnostics" data-testid="body-camera-diagnostics"
       data-camera-status={stats.video} data-pose-status={stats.pose}>
     <strong>{t('Dispositivo / navegador','Device / browser')} {stats.os} / {stats.browser}
-      <br/>{t('Cámara / permisos / flujo','Camera / permission / stream')} {stats.camera} / {stats.permission} / {stats.video} · {stats.resolution}
+      <br/>{t('Cámara / permisos / flujo','Camera / permission / stream')} {stats.camera} / {stats.permission} / {stats.video} · {stats.device} {stats.resolution}
+      <br/>{t('Perfil de captura','Camera profile')} {stats.profile}/4 {stats.previousFailure}
+      <br/>{t('Desde inicio (ms) · acceso / imagen / archivo / modelo / primera pose / vinculados / calibración','From start (ms) · access / image / asset / model / first pose / linked / calibration')} {[stats.access,stats.firstImage,stats.asset,stats.modelReady,stats.firstPose,stats.linkedAt,completed.current&&completed.current>=stats.opened?completed.current-stats.opened:undefined].map(v=>v?.toFixed()??'—').join(' / ')}
       <br/>{t('Reconocimiento / modelo / backend','Pose / model / backend')} {poseState} ({stats.detected} {t('poses','poses')} / {stats.linked} {t('vinculadas','linked')}) / {stats.model} / {stats.delegate}
       <br/>{t('Capacidades','Capabilities')} {stats.capabilities}
-      <br/>{t('Primera pose','First pose')} {stats.firstPose?.toFixed()??'—'} ms · {t('Plazas','Slots')} {body.count}
+      <br/>{t('Plazas','Slots')} {body.count}
       <br/>FPS {t('juego / cámara / vista / inferencia / pose','game / camera / preview / inference / pose')} {[body.gameHz,stats.capture,stats.preview,stats.inferenceHz,stats.hz].map(n=>n.toFixed(1)).join(' / ')}
       <br/>{t('Inferencia','Inference')} {stats.inference.toFixed(1)} ms · {t('Latencia','Latency')} {stats.hardwareTime?'':'≈'}{stats.ms.toFixed()} ms · {t('Edad de pose / fotograma','Pose / frame age')} {stats.last?(performance.now()-stats.last).toFixed():'—'} / {stats.lastFrame?(performance.now()-stats.lastFrame).toFixed():'—'} ms
       <br/>{t('Pérdida parcial o total (últimas 90 muestras)','Partial or total loss (last 90 samples)')} {stats.loss.toFixed(1)}% · {t('Poses caducadas','Expired poses')} {stats.stale}

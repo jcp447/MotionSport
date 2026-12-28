@@ -145,6 +145,7 @@ export function createGame(config: GameConfig): GameEngine {
     )
     f.attacks++
     if (!low) f.high++
+    traces[i * 2 + j].length = 0
     h.stroke = {
       kind,
       source,
@@ -639,11 +640,11 @@ export function createGame(config: GameConfig): GameEngine {
 
   function step(seconds: number) {
     if (finished || seconds <= 0) return
-    if (flash) flash = flash.age + seconds > 0.18 ? undefined : { ...flash, age: flash.age + seconds }
+    if (flash) flash = flash.age + seconds > 0.32 ? undefined : { ...flash, age: flash.age + seconds }
     for (const trace of traces) {
       for (let k = trace.length - 1; k >= 0; k--) {
         const point = trace[k]
-        if (point.age + seconds > 0.075 + 0.075 * point.strength) {
+        if (point.age + seconds > 0.19 + 0.13 * point.strength) {
           trace.splice(k, 1)
           continue
         }
@@ -672,23 +673,24 @@ export function createGame(config: GameConfig): GameEngine {
       for (const i of sides) update(i, dt)
       for (const i of sides)
         for (const j of sides) {
+          const swing = fighters[i].hands[j].stroke
+          const moving = swing && !swing.spent && swing.age <= swing.duration
           collide(i, j, dt)
           solveGlove(fighters[i], i, j)
           const h = fighters[i].hands[j]
-          if (h.stroke && !h.stroke.spent && h.stroke.age < h.stroke.duration) {
+          if (moving) {
             const speed = h.world.distanceTo(h.previous) / dt
             const trace = traces[i * 2 + j]
             if (
-              speed > 1.05 &&
-              h.stroke.origin.distanceTo(h.raw) > 0.024 &&
-              (trace.length === 0 || trace[trace.length - 1].age > seconds - (n + 1) * dt + 0.011)
+              speed > 0.65 &&
+              (trace.length === 0 || trace[trace.length - 1].age > seconds - (n + 1) * dt + 0.007)
             ) {
               trace.push({
                 position: h.world.clone(),
                 age: seconds - (n + 1) * dt,
-                strength: clamp(0.21 + speed / 9),
+                strength: clamp(0.34 + 0.33 * swing.power + speed / 18),
               })
-              if (trace.length > 12) trace.shift()
+              if (trace.length > 40) trace.shift()
             }
           }
           if (down !== undefined) return
