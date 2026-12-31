@@ -94,6 +94,7 @@ export interface GameFrame {
   table?: {serving:boolean;point:boolean;rally:number};
   ringside?: {hp:number;stamina:number;falls:number;points:number;hits:number}[];
   fight?: {duel?:{radius:number;danger:boolean[];falling:number[];splashes:{x:number;z:number;age:number}[]};
+    gestures?:import('../games/boxingIntent').PunchReading[];
     sparks?:RingImpact[];wins?:number[]; round:number; seconds:number; down?:number; count:number; notice?:LocalText;
     trails:{position:Vec3;age:number;strength:number}[][]; impact?:RingImpact };
   event?: { player?:number; cue?:string; call?:string; id: number; kind: "hit" | "score" | "win" | "miss" };

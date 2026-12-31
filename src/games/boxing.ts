@@ -1,4 +1,5 @@
 import { Vector3 } from 'three'
+import type { PunchIntent } from './boxingIntent'
 import type { MotionPose, Quat } from '../motion/types'
 import type { Action, GameConfig, GameEngine, GameFrame, LocalText, RingSound } from '../core/types'
 import { avatar, clamp, Events, opposite, sideSign, skill, teams, words, type Side } from './sportTools'
@@ -37,6 +38,7 @@ export function createGame(config: GameConfig): GameEngine {
     events = new Events()
   const difficulty = skill(config.difficulty) * (config.mode === 'training' ? 0.56 : 1)
   const sounds: RingSound[] = []
+  let gameTime = 0
   let round = 1,
     clock = roundSeconds,
     interval = 0,
@@ -67,17 +69,14 @@ export function createGame(config: GameConfig): GameEngine {
     for (const f of fighters) {
       f.restTime = 1
       f.repetition = 0
+      f.impulseMs = 0
       f.drive.setScalar(0)
       f.defense = ''
       f.cover = f.stride = f.stagger = f.offset = f.combo = f.nod = f.twist = f.kick = 0
       for (const h of f.hands) {
         h.stroke = null
-        h.depth = h.extension = 0
-        h.sample = -1
-        h.returning = false
-        h.seen = h.ready = false
+        h.intent.reset()
         h.cooldown = 0
-        h.velocity.setScalar(0)
       }
     }
   }
@@ -113,6 +112,7 @@ export function createGame(config: GameConfig): GameEngine {
     power: number,
     aim: number,
     low: boolean,
+    evidence?: Pick<PunchIntent, 'reason' | 'confidence' | 'ms'>,
   ) {
     const f = fighters[i],
       h = f.hands[j],
@@ -122,14 +122,25 @@ export function createGame(config: GameConfig): GameEngine {
       getUp(i)
       return
     }
-    if (h.stroke || h.cooldown > 0 || f.stagger > 0.18) return
+    const record = (reason: 'busy' | 'tired' | undefined = undefined) =>
+      h.intent.record(
+        hands[j],
+        source,
+        kind,
+        low,
+        reason ?? evidence?.reason ?? 'button',
+        evidence?.confidence ?? 1,
+        evidence?.ms ?? 0,
+        !reason,
+      )
+    if (h.stroke || h.cooldown > 0 || f.stagger > 0.18) return record('busy')
     power = clamp(power)
     const repeated = f.lastHand === j && f.lastKind === kind && f.restTime < 0.63
     const rush = f.restTime < 0.14
     const streak = repeated || rush ? Math.min(4, f.repetition + 1) : Math.max(0, f.repetition - 1)
     const costScale = spec.cost * (1 + streak * 0.29)
     const cost = costScale * (0.65 + 0.45 * power)
-    if (f.stamina < cost) return
+    if (f.stamina < cost) return record('tired')
     f.stamina -= cost
     f.repetition = streak
     f.lastHand = j
@@ -159,7 +170,7 @@ export function createGame(config: GameConfig): GameEngine {
       costScale,
       spent: false,
     }
-    h.ready = false
+    record()
     sound('air', 0.28 + power * 0.54)
   }
   // The peak often arrives after gesture onset. Charge only the incremental
@@ -211,6 +222,7 @@ export function createGame(config: GameConfig): GameEngine {
     f.phone = p
     f.phoneAge = 0
     if (!prev || !p || prev.epoch !== p.epoch || p.hand !== prev.hand || p.time - prev.time > 125) {
+      f.impulseMs = 0
       f.drive.setScalar(0)
       f.phoneReady = true
       f.retract = 0
@@ -223,6 +235,7 @@ export function createGame(config: GameConfig): GameEngine {
     // Only integrate intervals with consistent direction. An isolated sample
     // does not establish how long the acceleration has been acting.
     const sustained = accel.dot(prev.acceleration) > 0
+    f.impulseMs = sustained && accel.lengthSq() > 1 ? f.impulseMs + dt * 1000 : 0
     if (sustained) f.drive.addScaledVector(accel, (1 - decay) / 8)
     const { x, y, z } = f.drive
     const impulse = Math.hypot(x, Math.max(0, y), Math.max(0, z))
@@ -246,129 +259,46 @@ export function createGame(config: GameConfig): GameEngine {
       f.phoneReady = false
       return
     }
-    const direct = z > 0.19 && z > Math.max(Math.abs(x), Math.abs(y)) && accel.z > 1.5
-    if (visible && h.returning && !direct) return
-    if (visible && b[p.hand].z > 0.46 && !h.ready && !h.stroke) return
-    f.phoneReady = false
-    if (h.stroke) return
+    if (h.stroke || (visible && h.intent.recovering && b[p.hand].z > 0.44)) return
     const direction = new Vector3(0, 0, 1).applyQuaternion(p.q)
     // Fuse only the active wrist. Gyro speed alone cannot authorize a punch.
     const motion = f.drive.clone()
-    if (visible && h.seen && h.velocity.z >= 0)
-      motion.addScaledVector(h.velocity.clone().clampLength(0, 3), 0.055)
+    if (visible && h.intent.fresh && h.intent.velocity.z >= 0)
+      motion.addScaledVector(h.intent.velocity.clone().clampLength(0, 3), 0.055)
     const lateral = Math.abs(motion.x)
     const kind =
       motion.y > Math.max(0.15, motion.z, lateral)
         ? 'uppercut'
         : lateral > Math.max(0.15, motion.z)
           ? 'hook'
-          : 'straight'
+          : motion.z > Math.max(0.15, lateral, Math.abs(motion.y))
+            ? 'straight'
+            : undefined
+    if (!kind) return
+    f.phoneReady = false
     const lift = kind === 'uppercut' ? clamp(motion.y * 0.42, 0, 0.24) : 0
     const low = visible ? b[p.hand].y + lift < -0.105 : direction.y < -0.26
-    start(i, j, kind, 'phone', effort, direction.x + 0.26 * x, low)
+    start(i, j, kind, 'phone', effort, direction.x + 0.26 * x, low, {
+      reason: 'phone',
+      confidence: clamp(0.5 + impulse),
+      ms: Math.round(f.impulseMs),
+    })
   }
-  function camera(i: Side, dt: number) {
-    const b = config.body?.get(i),
+  function camera(i: Side) {
+    const body = config.body
+    const pose = body?.get(i),
+      track = body?.tracks.get(i),
       f = fighters[i]
     for (const j of sides) {
       const h = f.hands[j],
         hand = hands[j]
-      if (!b || b.weight * b.confidence[hand] < 0.52) {
-        h.depth = h.extension = 0
-        h.sample = -1
-        h.returning = false
-        h.seen = h.ready = false
-        h.velocity.setScalar(0)
-        continue
+      const intent = h.intent.observe(hand, pose, track, gameTime, !!h.stroke)
+      if (h.intent.fresh && h.stroke && h.stroke.source !== 'button' && !h.stroke.spent) {
+        strengthen(f, h.stroke, clamp(h.intent.velocity.length() * 0.19))
       }
-      const wrist = b[hand]
-      const track = config.body?.tracks.get(i)
-      // Shoulder-relative reach from the elbow angle. Use it only as
-      // corroboration of forward travel, never on a new/lost skeleton.
-      if (track && track.at !== h.sample) {
-        const k = j === 0 ? 12 : 11
-        const [shoulder, elbow, fist] = [k, k + 2, k + 4].map((n) => track.world[n])
-        const good =
-          !track.lost &&
-          !track.locked &&
-          Math.min(shoulder.visibility, elbow.visibility, fist.visibility) > 0.62
-        const upper = new Vector3().copy(elbow).sub(shoulder)
-        const lower = new Vector3().copy(fist).sub(elbow)
-        const extension = upper.clone().add(lower).length() / Math.max(0.15, upper.length() + lower.length())
-        const dtSample = (track.at - h.sample) / 1000
-        if (good && h.sample >= 0 && dtSample > 0 && dtSample < 0.24 && wrist.z > 0.12 && lower.z < -0.035) {
-          const opening = extension - h.extension
-          const depth = Math.sqrt(Math.max(0, (0.65 * extension) ** 2 - wrist.x ** 2 - wrist.y ** 2))
-          h.depth = clamp(h.depth + opening * 0.85, 0, Math.min(0.19, Math.max(0, depth - wrist.z)))
-        } else h.depth = 0
-        h.extension = extension
-        h.sample = good ? track.at : -1
-      }
-      const v = wrist.clone()
-      v.z += h.depth
-      if (h.seen) {
-        const delta = v.clone().sub(h.camera)
-        if (delta.length() > 0.55) h.ready = false
-        h.velocity.lerp(delta.divideScalar(dt).clampLength(0, 9), 1 - Math.exp(-dt * 36))
-        const vel = h.velocity,
-          speed = vel.length()
-        if (vel.z < -0.36) h.returning = true
-        if (v.z < 0.37 && speed < 0.58 && !h.stroke) {
-          h.ready = true
-          h.returning = false
-          h.guardX = v.x
-          h.guardY = v.y
-          h.rest = v.z
-        }
-        if (h.returning && v.z < 0.34 && vel.z > 0.24 && !h.stroke) {
-          h.returning = false
-          h.ready = true
-        }
-        if (h.returning) h.rest = Math.min(h.rest, v.z)
-        const arc = Math.max(vel.y, Math.abs(vel.x))
-        // An inward sweep or rising fist may travel almost entirely in
-        // the image plane. Require travel from guard as well as velocity.
-        const inward = j === 0 ? vel.x : -vel.x
-        const shortArc =
-          (inward > 1.05 || (vel.y > 1.05 && v.z - h.rest > 0.035)) &&
-          vel.z > -0.08 &&
-          Math.hypot(v.x - h.guardX, v.y - h.guardY) > 0.085
-        if (
-          h.ready &&
-          !h.returning &&
-          ((shortArc && v.z > 0.19) ||
-            (v.z > 0.245 &&
-              ((vel.z > 0.42 && v.z - h.rest > 0.052) || (arc > 1.15 && vel.z > -0.12 && v.z > 0.34))))
-        ) {
-          h.ready = false
-          const kind =
-            vel.y > Math.max(0.9, vel.z * 0.8, Math.abs(vel.x))
-              ? 'uppercut'
-              : Math.abs(vel.x) > Math.max(0.88, vel.z * 0.78)
-                ? 'hook'
-                : hand === b.hand
-                  ? 'straight'
-                  : 'jab'
-          start(
-            i,
-            j,
-            kind,
-            'camera',
-            clamp(0.13 + speed * 0.19),
-            v.x * 2 + vel.x * 0.1,
-            v.y + (kind === 'uppercut' ? Math.min(0.25, vel.y * 0.13) : 0) < -0.105,
-          )
-        }
-        if (h.stroke && h.stroke.source !== 'button' && !h.stroke.spent)
-          strengthen(f, h.stroke, clamp(speed * 0.19))
-      } else {
-        h.ready = v.z < 0.35
-        h.guardX = v.x
-        h.guardY = v.y
-        h.rest = v.z
-      }
-      h.seen = true
-      h.camera.copy(v)
+      if (!intent) continue
+      start(i, j, intent.kind, 'camera', intent.power, intent.aim, intent.low, intent)
+      if (f.phone?.hand === hand && f.phoneAge < 0.22) f.phoneReady = false
     }
   }
 
@@ -638,7 +568,8 @@ export function createGame(config: GameConfig): GameEngine {
     }
   }
 
-  function step(seconds: number) {
+  function step(seconds: number, now?: number) {
+    gameTime = now ?? gameTime + seconds * 1000
     if (finished || seconds <= 0) return
     if (flash) flash = flash.age + seconds > 0.32 ? undefined : { ...flash, age: flash.age + seconds }
     for (const trace of traces) {
@@ -665,7 +596,7 @@ export function createGame(config: GameConfig): GameEngine {
       if (interval <= 0 && clock === roundSeconds) bell()
       return
     }
-    for (const i of sides) if (slots[i].human >= 0) camera(i, seconds)
+    for (const i of sides) if (slots[i].human >= 0) camera(i)
     if (slots[1].human < 0) cpu(seconds)
     const steps = Math.ceil(seconds * 120),
       dt = seconds / steps
@@ -716,11 +647,16 @@ export function createGame(config: GameConfig): GameEngine {
     update(i, 0)
     for (const j of sides) solveGlove(fighters[i], i, j)
   }
-  function frame(): GameFrame {
+  function frame(diagnostics = false): GameFrame {
     const seconds = Math.ceil((clock * 180) / roundSeconds)
     const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
     return {
       fight: {
+        gestures: diagnostics
+          ? sides.flatMap((i) =>
+              slots[i].human < 0 ? [] : hands.map((hand, j) => fighters[i].hands[j].intent.read(i, hand)),
+            )
+          : undefined,
         round,
         seconds,
         down,

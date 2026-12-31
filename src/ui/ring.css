@@ -60,3 +60,10 @@
 .arena-wrap[data-combat-split=true][data-court-layout=stacked]::after {
   inset:50% 0 auto; width:100%; height:2px; transform:translateY(-1px);
 }
+.punch-readings {
+  display:grid;gap:.45em;margin-top:.55em;padding-top:.45em;
+  border-top:1px solid #ffffff36;direction:ltr;font-size:clamp(10px,1.08cqw,14px);
+}
+.punch-readings span,.punch-readings strong {display:block;line-height:1.32}
+.punch-readings span {color:#dae6f5}
+.punch-readings [data-accepted=true] strong {color:#d7ff70}

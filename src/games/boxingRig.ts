@@ -1,3 +1,4 @@
+import { GloveIntent } from './boxingIntent'
 import { Euler, Quaternion, Vector3 } from 'three'
 import { solveArmReach } from '../motion/arm'
 import type { BodyPose } from '../motion/body'
@@ -36,17 +37,7 @@ function mitt(i: number) {
     raw: guardPoint(i),
     previous: new Vector3(),
     world: new Vector3(),
-    camera: new Vector3(),
-    seen: false,
-    extension: 0,
-    sample: -1,
-    depth: 0,
-    rest: 0,
-    guardX: 0,
-    guardY: 0,
-    returning: false,
-    ready: false,
-    velocity: new Vector3(),
+    intent: new GloveIntent(),
     rotation: new Quaternion(),
     stroke: null as Stroke | null,
     cooldown: 0,
@@ -63,6 +54,7 @@ export function fighter() {
     phoneAge: 0,
     drive: new Vector3(),
     phoneReady: true,
+    impulseMs: 0,
     retract: 0,
     x: 0,
     z: 0.56,
@@ -209,7 +201,7 @@ export function position(f: Fighter, side: Side, i: number, b: BodyPose | undefi
   if (b && confidence > 0) {
     // BodyFusion reports each wrist relative to its own shoulder in athlete axes.
     const tracked = b[key].clone().add(shoulder)
-    tracked.z += 0.082 + h.depth
+    tracked.z += 0.082
     if (phone) tracked.addScaledVector(forward, 0.044)
     p.lerp(tracked, confidence)
   }
