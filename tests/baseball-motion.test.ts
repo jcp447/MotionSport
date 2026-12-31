@@ -81,6 +81,34 @@ function runTimedSwing(variant: number, center = .885, afterContact?: (engine: G
   return result
 }
 
+// A full, mirrored drive: the earlier short flicks remain in the acceptance
+// suite but no longer get extra exit speed from the reach correction.
+function runDrive(variant: number, afterContact?: (engine: GameEngine) => void, offset = -.12) {
+  const engine = createGame(config)
+  const hand = variant % 2 ? 'left' : 'right'
+  const side = hand === 'right' ? 1 : -1
+  const tilt = [1.26,1.4,1.57,1.71][Math.floor(variant/2)%4]
+  const pitch = variant % 16 < 8 ? .35 : .8
+  const duration = [.045,.065,.09][Math.floor(variant/16)%3]
+  const center = pitchDuration('fastball',pitch)+offset
+  engine.act(1,{kind:'pitch',power:pitch,aim:0,spin:0})
+  for(let i=0;i<165;i++){
+    const t=i*dt
+    const phase=Math.min(1,Math.max(-1,(t-center)/duration))
+    const pose=sample(t*1000,hand,phase*1.2*side,Math.abs(phase)<1?side*1.2/duration:0)
+    pose.q = new Quaternion().copy(pose.q)
+      .multiply(new Quaternion().setFromAxisAngle(new Vector3(0,0,1),tilt*side))
+      .multiply(stringsToPhone(hand))
+    engine.track!(0,pose,t*1000)
+    engine.step(dt,t*1000)
+    const result=engine.frame().baseball!.contact
+    if(result){
+      afterContact?.(engine)
+      return result
+    }
+  }
+}
+
 function runImperfectSwing(variant: number) {
   const engine = createGame(config)
   let now = 0
@@ -257,7 +285,7 @@ describe('continuous baseball bat tracking', () => {
   it('continues a sensor-batted home run and scores only after the runner touches home', () => {
     let homeRuns = 0
     for (let variant = 0; variant < 48 && !homeRuns; variant++) {
-      runTimedSwing(variant, .90, engine => {
+      runDrive(variant, engine => {
         let advancing = false
         let traveledAfterFence = 0
         let previousZ: number | undefined
@@ -396,16 +424,18 @@ describe('continuous baseball bat tracking', () => {
 
   it('resolves full plays with varied outcomes on the deep field', () => {
     const outcomes: Record<string, number> = {}
-    for (let i = 0; i < 40; i++) {
-      runTimedSwing(i, .885, engine => {
+    for (let i = 0; i < 56; i++) {
+      const record = (engine: GameEngine) => {
         for (let tick = 0; tick < 1800 && engine.frame().baseball?.phase !== 'dead'; tick++) engine.step(dt)
         const result = engine.frame().baseball?.result
         expect(result).toBeDefined()
         outcomes[result!] = (outcomes[result!] ?? 0) + 1
-      })
+      }
+      if(i<40) runTimedSwing(i,.885,record)
+      else runDrive(i-40,record)
     }
     console.info('Full baseball plays', outcomes)
-    expect(Object.values(outcomes).reduce((a,b) => a+b, 0)).toBeGreaterThanOrEqual(38)
+    expect(Object.values(outcomes).reduce((a,b) => a+b, 0)).toBeGreaterThanOrEqual(54)
     expect(Object.keys(outcomes).length).toBeGreaterThanOrEqual(3)
     expect(outcomes.out).toBeGreaterThan(0)
   })
@@ -574,7 +604,7 @@ it('shows a bases-loaded homer one crossing at a time without mutating the resol
 it('resolves ground hits through triples and supports different home run arcs',()=>{
   const results:Record<string,number>={}
   const peaks:number[]=[]
-  for(let i=0;i<160;i++)runTimedSwing(i,.84+.02*(i%6),game=>{
+  const record = (game: GameEngine) => {
     let peak=0
     for(let n=0;n<1500;n++){
       const frame=game.frame()
@@ -587,7 +617,10 @@ it('resolves ground hits through triples and supports different home run arcs',(
       }
       game.step(dt)
     }
-  },true,.1+.1*(i%9))
+  }
+  for(let i=0;i<160;i++)runTimedSwing(i,.84+.02*(i%6),record,true,.1+.1*(i%9))
+  expect(results.homeRun??0).toBe(0)
+  for(let i=0;i<48;i++)runDrive(i,record)
   console.info('Power swings',results,Math.min(...peaks),Math.max(...peaks))
   for(const key of ['single','double','triple','out','homeRun'])expect(results[key]).toBeGreaterThan(0)
   expect(Math.max(...peaks)-Math.min(...peaks)).toBeGreaterThan(2)
@@ -596,4 +629,16 @@ it('resolves ground hits through triples and supports different home run arcs',(
 it('requires a reachable swing plane even with good timing',()=>{
   expect(runTimedSwing(0)).toBeDefined()
   for(const tilt of [-1.25,1.25])expect(runTimedSwing(0,.885,undefined,false,.55,tilt)).toBeUndefined()
+})
+
+it('separates barrel contact from a glancing hit on the same fast drive with either hand', () => {
+  for (const variant of [2,3]) {
+    const clean = runDrive(variant)!
+    const inside = runDrive(variant, undefined, -.05)!
+    const slow = runDrive(variant+32)!
+    expect(clean.quality).toBeGreaterThan(.85)
+    expect(inside.quality).toBeLessThan(.35)
+    expect(clean.speed).toBeGreaterThan(slow.speed)
+    expect(Math.abs(clean.outgoing!.z)).toBeGreaterThan(Math.abs(inside.outgoing!.z))
+  }
 })

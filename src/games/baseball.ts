@@ -22,7 +22,7 @@ export function pitchDuration(kind: BaseballFrame['pitchType'], power: number) {
   return .99 - clamp(power) * .25
 }
 const ballMass = .145
-const contactAssist = .173
+const contactAssist = .127
 const baseballMagnus = .00045
 const baseballDrag = .00052
 const flightDrag = baseballDrag / baseballCarryScale
@@ -54,7 +54,7 @@ const defensiveSpots = [
 ]
 const pickFielders = makeOpponentPicker()
 type BatFrame = { base: Vector3; sweet: Vector3; tip: Vector3; axis: Vector3; rotation: Quaternion; hands: [ArmPose, ArmPose]; pose: MotionPose }
-type BatPath = { base: Vector3; sweet: Vector3; tip: Vector3 }
+type BatPath = { base: Vector3; sweet: Vector3; tip: Vector3; handle: Vector3 }
 const vector = (p: Vec3) => new Vector3(p.x, p.y, p.z)
 const plain = (p: Vector3): Vec3 => ({ x: p.x, y: p.y, z: p.z })
 const interpolate = (a: Vector3, b: Vector3, t: number) => a.clone().lerp(b, t)
@@ -158,7 +158,7 @@ export function baseballGrip(pose: MotionPose) {
 // The grip travels on an arc about the spine. Select a supporting plane
 // for the entire shaft before solving the two arms. Use the previous arc
 // angle to keep the same branch even when the shaft points straight back.
-function placeGrip(bat:BatFrame, previous:number|undefined) {
+function placeGrip(bat:BatFrame, previous:number|undefined, maxTurn:number) {
   const {base,axis,hands}=bat
   const side=bat.pose.hand==='right'?-1:1
   const span=baseballBat.upperHand-baseballBat.lowerHand
@@ -166,12 +166,20 @@ function placeGrip(bat:BatFrame, previous:number|undefined) {
   const preferred=Math.atan2(base.x,base.z)
   const heading=Math.atan2(axis.x,axis.z)
   const horizontal=Math.hypot(axis.x,axis.z)
-  const last=previous??preferred
-  const desired=last+clamp(wrap(preferred-last),-.36,.36)
+  // Bias the grip toward the rear shoulder as the phone points back.
+  // Keep the entire load on one unwrapped arc through +/- pi, including
+  // when the camera drops out and the raw wrist estimate is in front.
+  const rear = smooth((-axis.z-.10)/.51)
+  const loaded = side * 2.12
+  const last = previous ?? (rear > .5 ? loaded : preferred)
   const clearance=.065+.084*smooth((.46-horizontal)/.32)
   const half=Math.acos(-Math.min(1,clearance/Math.max(.0001,horizontal)))
   const center=last+wrap(heading-last)
-  const angle=horizontal<.065?desired:clamp(desired,center-half,center+half)
+  const forward = last + wrap(preferred-last)
+  const back = center + wrap(loaded-center)
+  const desired = forward + (back-forward)*rear
+  const advance = last + clamp(desired-last,-maxTurn,maxTurn)
+  const angle = horizontal < .065 ? advance : clamp(advance,center-half,center+half)
   const radial=new Vector3(Math.sin(angle),0,Math.cos(angle))
   const dot=radial.dot(axis)
   const minimum=.358+Math.max(baseballBat.lowerHand*dot,-(baseballBat.tip-baseballBat.lowerHand)*dot)
@@ -182,7 +190,7 @@ function placeGrip(bat:BatFrame, previous:number|undefined) {
     const shoulder=hand.shoulder
     shoulder.x=(primary?side:-side)*.105
     shoulder.y=clamp(shoulder.y,1.01,1.38)
-    shoulder.z=primary?.035:.14
+    shoulder.z=(primary?.035:.14) - .14*rear
     anchor.copy(shoulder).addScaledVector(axis,primary?0:-span)
     const along=anchor.dot(radial)
     const lateral=anchor.x*radial.z-anchor.z*radial.x
@@ -457,13 +465,13 @@ export function createGame(config: GameConfig): GameEngine {
     const prepared = phase === 'ready' && !!pose && nowMs - (windupAt[human] ?? -Infinity) <= pitchWindupMs
     return { pose, prepared }
   }
-  function pathFor(batPose: BatFrame): BatPath {
+  function pathFor(batPose: BatFrame, handle = batPose.base): BatPath {
     const x = batterX()
     const toWorld = (point: Vector3) => new Vector3(x - point.x, point.y, plateZ - point.z)
     return {
       base: toWorld(batPose.base.clone().addScaledVector(batPose.axis, baseballBat.contactStart - baseballBat.lowerHand)),
       sweet: toWorld(batPose.sweet),
-      tip: toWorld(batPose.tip),
+      tip: toWorld(batPose.tip), handle: toWorld(handle),
     }
   }
   function assistBatTowardPitch(batPose: BatFrame): BatFrame {
@@ -472,19 +480,19 @@ export function createGame(config: GameConfig): GameEngine {
     const progress = 1 + (ball.z - plateZ) * baseballPitchScale / (plateZ - moundZ)
     const approach = clamp((progress - .54) / .30)
     const release = clamp((1.12 - progress) / .28)
-    const window = approach * release * (1-smooth((Math.abs(batPose.axis.y)-.68)/.24))
+    const window = approach * release * smooth((batPose.axis.z+.42)/.38) * (1-smooth((Math.abs(batPose.axis.y)-.68)/.24))
     if (angularSpeed < 1.2 || window <= 0) return batPose
     const path = pathFor(batPose)
     const start = vector(path.base), axis = vector(path.tip).sub(start)
     const along = clamp(vector(ball).sub(start).dot(axis) / Math.max(1e-8, axis.lengthSq()))
     const nearest = start.addScaledVector(axis, along)
     const correction = vector(ball).sub(nearest)
-      .clampLength(0, Math.min(.57, (angularSpeed - 1.2) * .14) * window)
+      .clampLength(0, Math.min(.40, (angularSpeed - 1.2) * .13) * window)
     // Retain lateral timing assistance, but require a plausible swing plane.
     const miss=Math.abs(nearest.y-ball.y)
-    correction.y*=1-smooth((miss-.30)/.26)
-    const low = clamp((1.3-ball.y)*2)*window*(1-smooth((miss-.30)/.26))
-    const localShift = new Vector3(-correction.x + (batterHand()==="right"?-1:1)*.19*low, correction.y-.24*low, -correction.z*(1-.65*low))
+    correction.y*=1-smooth((miss-.25)/.24)
+    const low = clamp((1.3-ball.y)*2)*window*(1-smooth((miss-.25)/.24))
+    const localShift = new Vector3(-correction.x + (batterHand()==="right"?-1:1)*.14*low, correction.y-.175*low, -correction.z*(1-.65*low))
     batPose.base.add(localShift)
     batPose.sweet.add(localShift)
     batPose.tip.add(localShift)
@@ -522,6 +530,7 @@ export function createGame(config: GameConfig): GameEngine {
     const display = pose ?? timelines[human]?.sample(nowMs)
     currentBat = trackedBat(display ?? { q: readyBatRotation, omega: { x: 0, y: 0, z: 0 },
       acceleration: { x: 0, y: 0, z: 0 }, time: nowMs, epoch: 0, hand: batterHand() }, !!display && human >= 0)
+    const handle=currentBat.base.clone()
     const body=config.body?.get(human)
     if(body && display){
       // Move the shared handle before fitting both hands. Fade to IMU alone
@@ -540,7 +549,10 @@ export function createGame(config: GameConfig): GameEngine {
     }
     if (pose && phase === 'pitch') currentBat = assistBatTowardPitch(currentBat)
     if (!pose) lastMiss = human >= 0 ? 'stale-pose' : undefined
-    gripAngle=placeGrip(currentBat,gripAngle)
+    const delta = currentPath ? currentPath.tip.clone().sub(currentPath.base)
+      .angleTo(new Vector3(-currentBat.axis.x,currentBat.axis.y,-currentBat.axis.z)) : 0
+    const maxTurn = Math.min(.25, .0065 * Math.max(0,nowMs-lastPoseTime) + 1.65*delta)
+    gripAngle=placeGrip(currentBat,gripAngle,maxTurn)
     const sign=batterHand()==='right'?1:-1
     const {axis,pose:motion}=currentBat
     const effort=clamp(Math.hypot(motion.omega.x,motion.omega.y,motion.omega.z)/9)
@@ -548,7 +560,7 @@ export function createGame(config: GameConfig): GameEngine {
     const target=sign*(.16+sweep*(.84+.36*effort))
     turn+=(target-turn)*(1-Math.exp(-(.012+.016*effort)*Math.max(0,nowMs-lastPoseTime)))
     lastPoseTime=nowMs
-    currentPath = pathFor(currentBat)
+    currentPath = pathFor(currentBat,handle)
     contactPath = pose ? currentPath : undefined
   }
   updateBat()
@@ -740,10 +752,15 @@ export function createGame(config: GameConfig): GameEngine {
     const segment = end.clone().sub(start)
     const along = clamp(at.clone().sub(start).dot(segment) / Math.max(1e-8, segment.lengthSq()))
     const onBat = start.clone().addScaledVector(segment, along)
-    const oldPoint = interpolate(before.base, before.tip, along)
-    const newPoint = interpolate(after.base, after.tip, along)
-    const batVelocity = newPoint.sub(oldPoint).multiplyScalar(1 / dt)
     const incoming = to.clone().sub(from).multiplyScalar(1 / dt)
+    // Only the unassisted handle motion and shaft sweep contribute energy.
+    // The reach solver and the incoming ball cannot accelerate the player's bat.
+    const axisBefore = before.tip.clone().sub(before.base).normalize()
+    const axisAfter = after.tip.clone().sub(after.base).normalize()
+    const lever = baseballBat.contactStart - baseballBat.lowerHand + along * segment.length()
+    const batVelocity = axisAfter.sub(axisBefore).multiplyScalar(lever / dt)
+    const wrist = after.handle.clone().sub(before.handle).multiplyScalar(1/dt).clampLength(0, 5)
+    batVelocity.add(wrist)
     const rawSpeed = batVelocity.length()
     const speed = rawSpeed <= 17 ? rawSpeed : 17 + 8 * Math.tanh((rawSpeed - 17) / 8)
     if (speed < 1.15) { lastMiss = 'not-swinging'; return false }
@@ -753,27 +770,34 @@ export function createGame(config: GameConfig): GameEngine {
     const relativeSpeed = Math.min(30, relative.length())
 
     const sweetFraction = (baseballBat.sweetSpot - baseballBat.contactStart) / (baseballBat.tip - baseballBat.contactStart)
-    const sweetQuality = clamp(1 - Math.abs(along - sweetFraction) / .64)
-    const distanceQuality = clamp(1 - onBat.distanceTo(at) / radius)
-    contact = clamp(.58 * sweetQuality + .42 * distanceQuality)
-    const timing = (time / length - 1) * baseballPitchScale + .03
+    // At first swept contact the separation is the collision radius by
+    // construction. Use the transverse miss, not this constant distance.
+    const offset = at.clone().sub(onBat)
+    const transverse = offset.clone().cross(relative).length()/Math.max(.01,relative.length())
+    const clean = clamp(1-(transverse/radius)**2)
+    const sweetQuality = Math.exp(-(((along-sweetFraction)/.24)**2))
+    const timing = ((time-(1-fraction)*dt) / length - 1) * baseballPitchScale + .03
+    const sync = Math.exp(-(((timing+.10)/.085)**2))
+    const square = 1-smooth((slope-.16)/.55)
+    const drive = clamp(-batVelocity.z/rawSpeed)
+    contact = clamp((.28+.72*sweetQuality)*(.40+.60*clean)*(.65+.35*sync))
     const side = currentBat.pose.hand === 'right' ? -1 : 1
-    bearing = clamp(batVelocity.x / Math.max(1, rawSpeed) * .54 + side * timing * 1.20 + currentBat.axis.x * .22 + batterAim * .24, -.98, .98)
+    const glancing = (1-clean)*offset.x/radius
+    bearing = clamp(batVelocity.x / rawSpeed * .54 + side * timing * 1.20 + currentBat.axis.x * .22
+      + glancing*.65 + batterAim * .24, -.98, .98)
     // Signed contact offset plus vertical sweep: a barrel under the centre lifts the ball.
     const undercut = clamp((at.y-onBat.y)/radius,-1,1)
-    const lift = clamp(batVelocity.y/rawSpeed*.43 + currentBat.axis.y*.62 + undercut*.26 + batterLoft*.28,-.65,1)
+    const lift = clamp(batVelocity.y/rawSpeed*.43 + currentBat.axis.y*.55 + undercut*(undercut<0?.55:.26) + batterLoft*.28,-.65,1)
     const techniqueBonus = batterTechnique === 'power' ? 1.06 : 1
     const transferredSpeed = clamp((speed * .74 + relativeSpeed * .26) * techniqueBonus, 0, 25)
     const bunt = batterTechnique === 'bunt'
     // Only the high-energy portion of a drive depends on barrel alignment
     // and timing. A swept contact near the handle still puts the ball in play.
-    const barrel = sweetQuality ** 2
-    const sync = Math.exp(-(((timing+.095)/.11)**2))
-    const transfer = .48 + .52 * barrel * sync
-    const carry = 2.2 + transferredSpeed * (bunt ? .18 : .48 + .82 * contact)
-    flightRange = clamp(carry - Math.max(0,carry-12)*(1-transfer),1.5,23)
+    const transfer = contact * square * (.50+.50*drive)
+    const carry = 2.2 + transferredSpeed * (bunt ? .18 : .44 + .55 * contact + .40 * transfer**2)
+    flightRange = clamp(carry - Math.max(0,carry-10)*(1-transfer),1.5,23)
     launchY = at.y
-    const verticalSpeed = bunt ? .45 : (3.2 + .21*transferredSpeed) + lift*(6 + .35*transferredSpeed)
+    const verticalSpeed = bunt ? .45 : 2.8 + .23*transferredSpeed + lift*(6 + .30*transferredSpeed)
     flightHeight = launchY + Math.max(0,verticalSpeed)**2/(2*gravity)
     flightTime = (verticalSpeed + Math.sqrt(verticalSpeed ** 2 + 2 * gravity * Math.max(.03, launchY - ballRadius))) / gravity
     fairGrounder = false
@@ -788,7 +812,9 @@ export function createGame(config: GameConfig): GameEngine {
       .multiplyScalar(contact * ballMass * .10).clampLength(0, .38)
     const torque = new Vector3().crossVectors(normal.clone().negate(), tangentialImpulse).multiplyScalar(.12 / (ballMass * ballRadius))
     flightSpin.copy(spin).multiplyScalar(.82).addScaledVector(pitchSpin, .08).add(torque).add(new Vector3(0, batterSpin * 12, 0))
-    const horizontalSpeed = Math.min(15, flightRange / Math.max(.18, Math.min(1.95+.42*(1-transfer),flightTime)))
+    // A long hang time alone cannot convert a glancing pop-up into a deep drive.
+    const carryTime = flightTime - (.25+.75*transfer)*Math.max(0,flightTime-2.04)
+    const horizontalSpeed = Math.min(15, flightRange / Math.max(.18, carryTime))
     flightVelocity.set(Math.sin(bearing) * horizontalSpeed, verticalSpeed, -Math.cos(bearing) * horizontalSpeed)
     flightVelocity.addScaledVector(normalImpulse, .05 / ballMass).addScaledVector(tangentialImpulse, .10 / ballMass)
     flightVelocity.x *= baseballCarryScale
