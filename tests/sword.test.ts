@@ -297,3 +297,32 @@ it('stops the rendered blade outside the target while the phone remains pointed 
   expect(player.z - tip.z).toBeGreaterThan(rival.z + 0.22)
   expect(g.frame().ringside![0].hits).toBe(0)
 })
+
+it('keeps impact feedback inside the controller protocol over repeated duels', async () => {
+  const { swordPulse } = await import('../src/core/swordFeedback')
+  const { readPacket } = await import('../src/net/wire')
+  for (let seq = 0; seq <= 100; seq++) {
+    const packet = { t: 'volley-contact', seq, pulse: swordPulse(seq / 100) }
+    expect(readPacket(JSON.stringify(packet))).toEqual(packet)
+  }
+})
+it('records both rails of a fading cut, suppresses guard and clears the trail', async () => {
+  const { bladeSamples, bladeFade } = await import('../src/core/swordFeedback')
+  expect(bladeFade(0.16, 1)).toBeGreaterThan(0)
+  expect(bladeFade(0.16, 0.05)).toBe(0)
+  expect(bladeFade(0.21, 1)).toBe(0)
+  const g = game()
+  g.act(1, action('guardon'))
+  g.act(0, action('slash'))
+  let longest = 0
+  for (let i = 0; i < 120; i++) {
+    g.step(1 / 120)
+    const paths = g.frame().fight!.trails
+    expect(paths[0]).toHaveLength(paths[1].length)
+    longest = Math.max(longest, paths[0].length)
+    expect(paths[2]).toHaveLength(0)
+  }
+  expect(longest).toBeGreaterThan(1)
+  expect(longest).toBeLessThanOrEqual(bladeSamples)
+  expect(g.frame().fight!.trails[0]).toHaveLength(0)
+})

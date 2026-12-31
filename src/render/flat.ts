@@ -1,3 +1,4 @@
+import {bladeFade} from '../core/swordFeedback'
 import {paintStar,particle,trailFade} from './boxingEffects'
 import {cornerColors} from './ringEffects'
 import {table} from '../core/table'
@@ -784,10 +785,17 @@ export class FlatView {
     } else if(frame.fight) {
       if(this.sport!=='boxing')frame.fight.trails.forEach((trail,j)=>{
         c.save()
-        for(const sample of trail){
-          const pt=this.project(...vec(sample.position))
-          c.globalAlpha=.52*sample.strength*(1-sample.age/.15)
-          this.oval(pt.x,pt.y,.112*pt.scale,.112*pt.scale,cornerColors[j>>1])
+        c.lineCap='round'
+        c.strokeStyle=cornerColors[j>>1]
+        for(let i=1;i<trail.length;i++){
+          const {position,strength,age}=trail[i]
+          const pt=this.project(...vec(position)), prev=this.project(...vec(trail[i-1].position))
+          c.globalAlpha=(j%2?.34:.86)*bladeFade(age,strength)*Math.min(1,i/3)
+          c.lineWidth=Math.max(1,pt.scale*(.045+.076*strength))
+          c.beginPath()
+          c.moveTo(prev.x,prev.y)
+          c.lineTo(pt.x,pt.y)
+          c.stroke()
         }
         c.restore()
       })

@@ -1,3 +1,4 @@
+import { bladeSamples, bladeFade } from '../core/swordFeedback'
 import { PunchRibbon, PunchStars } from './boxingEffects'
 import * as T from 'three'
 import type { GameFrame } from '../core/types'
@@ -5,18 +6,23 @@ import type { GameFrame } from '../core/types'
 export const cornerColors = ['#ff304d', '#258bff']
 type Fight = NonNullable<GameFrame['fight']>
 
-// One reusable, camera-facing point cloud for all four gloves. World samples
-// are recorded after contact resolution so replays don't depend on render FPS.
+// A single strip between the two recorded rails of each blade. Fixed
+// buffers keep both split-screen views and replay on the same curved path.
+const vertices = 2 * bladeSamples * 5
 export class RingEffects extends T.Group {
-  private xyz = new T.BufferAttribute(new Float32Array(48 * 3), 3).setUsage(T.DynamicDrawUsage)
-  private rgba = new T.BufferAttribute(new Float32Array(48 * 4), 4).setUsage(T.DynamicDrawUsage)
+  private xyz = new T.BufferAttribute(new Float32Array(vertices * 3), 3).setUsage(T.DynamicDrawUsage)
+  private rgba = new T.BufferAttribute(new Float32Array(vertices * 4), 4).setUsage(T.DynamicDrawUsage)
+  private indices = new T.BufferAttribute(new Uint16Array(2 * bladeSamples * 24), 1).setUsage(
+    T.DynamicDrawUsage,
+  )
   private geometry = new T.BufferGeometry()
     .setAttribute('position', this.xyz)
     .setAttribute('color', this.rgba)
+    .setIndex(this.indices)
   private colors = cornerColors.map((c) => new T.Color(c))
-  private trail = new T.Points(
+  private trail = new T.Mesh(
     this.geometry,
-    new T.PointsMaterial({ size: 0.52, vertexColors: true, transparent: true, depthWrite: false }),
+    new T.MeshBasicMaterial({ side: T.DoubleSide, vertexColors: true, transparent: true, depthWrite: false }),
   )
   private bursts = [0, 1].map(
     () => new T.Sprite(new T.SpriteMaterial({ depthWrite: false, depthTest: false, transparent: true })),
@@ -86,7 +92,7 @@ export class RingEffects extends T.Group {
       this.add(this.ribbon, this.stars)
     }
     this.trail.frustumCulled = false
-    this.trail.material.map = this.textures[2]
+    this.trail.material.forceSinglePass = true
     for (const burst of this.bursts) {
       burst.renderOrder = 5
       burst.material.map = this.textures[0]
@@ -98,15 +104,42 @@ export class RingEffects extends T.Group {
     this.stars?.showHit(fight.impact)
     if (this.ribbon) this.ribbon.updatePaths(fight.trails, this.colors)
     else
-      fight.trails.forEach((trace, index) => {
-        const color = this.colors[index >> 1]
-        for (const { position: p, strength, age } of trace) {
-          this.xyz.setXYZ(n, p.x, p.y, p.z)
-          this.rgba.setXYZW(n++, color.r, color.g, color.b, 0.95 * strength * (1 - age / 0.15))
+      this.colors.forEach((color, player) => {
+        const tips = fight.trails[2 * player]
+        const inner = fight.trails[2 * player + 1]
+        for (let i = 0; i < Math.min(tips.length, inner.length, bladeSamples); i++) {
+          const { position: a, age, strength } = tips[i]
+          const b = inner[i].position
+          const v = (player * bladeSamples + i) * 5
+          const alpha = bladeFade(age, strength) * Math.min(1, (i + 1) / 4)
+          this.xyz.setXYZ(v, a.x, a.y, a.z)
+          this.xyz.setXYZ(v + 1, 0.84 * a.x + 0.16 * b.x, 0.84 * a.y + 0.16 * b.y, 0.84 * a.z + 0.16 * b.z)
+          this.xyz.setXYZ(v + 2, b.x, b.y, b.z)
+          this.rgba.setXYZW(v, color.r + 0.32, color.g + 0.32, color.b + 0.32, 0.91 * alpha)
+          this.rgba.setXYZW(v + 1, color.r, color.g, color.b, 0.58 * alpha)
+          this.rgba.setXYZW(v + 2, color.r, color.g, color.b, 0)
+          // A soft edge perpendicular to the sweep keeps the trail legible
+          // when a horizontal slice is viewed almost exactly edge-on.
+          const prev = tips[Math.max(i - 1, 0)].position
+          const next = tips[Math.min(i + 1, tips.length - 1)].position
+          const dx = next.x - prev.x,
+            dy = next.y - prev.y
+          const width = (0.075 * strength) / Math.max(0.001, Math.hypot(dx, dy))
+          this.xyz.setXYZ(v + 3, a.x - dy * width, a.y + dx * width, a.z)
+          this.xyz.setXYZ(v + 4, a.x + dy * width, a.y - dx * width, a.z)
+          this.rgba.setXYZW(v + 3, color.r, color.g, color.b, 0)
+          this.rgba.setXYZW(v + 4, color.r, color.g, color.b, 0)
+          if (i)
+            for (let j = 1; j <= 4; j++) {
+              const start = j === 2 ? v + 1 : v
+              this.indices.setXYZ(n, start - 5, v + j - 5, start)
+              this.indices.setXYZ(n + 3, start, v + j - 5, v + j)
+              n += 6
+            }
         }
       })
     this.geometry.setDrawRange(0, n)
-    if (n) this.xyz.needsUpdate = this.rgba.needsUpdate = true
+    if (n) this.xyz.needsUpdate = this.rgba.needsUpdate = this.indices.needsUpdate = true
     this.water.forEach(({ foam, ripples, drops, material }, i) => {
       const p = fight.duel?.splashes[i]
       foam.visible = !!p && p.age < 1.32

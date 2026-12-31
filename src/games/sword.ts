@@ -1,3 +1,4 @@
+import { bladeSamples } from '../core/swordFeedback'
 import { Vector3 as V } from 'three'
 import type { GameConfig, GameFrame, GameEngine, RingSound, LocalText } from '../core/types'
 import type { Quat } from '../motion/types'
@@ -48,6 +49,45 @@ export function createGame(config: GameConfig): GameEngine {
   const sounds: RingSound[] = []
   const wins = [0, 0],
     trails: Fight['trails'] = [[], [], [], []]
+  // Keep the approach hidden until the swing is confirmed. Short cuts can
+  // otherwise finish before the trail has enough samples to show their arc.
+  const approach = sides.map(() =>
+    Array.from({ length: 3 }, () => ({
+      tip: new V(),
+      base: new V(),
+      strength: 0,
+      age: Infinity,
+    })),
+  )
+  function trace(i: Side, cutting: boolean, dt: number) {
+    const f = fighters[i],
+      recent = approach[i]
+    for (const p of recent) p.age += dt
+    if (f.guarding || f.speed < 1.32) {
+      for (const p of recent) p.age = Infinity
+    } else {
+      const current = recent.shift()!
+      if (cutting && !f.chain) {
+        trails[i * 2].length = trails[i * 2 + 1].length = 0
+        for (const p of [current, ...recent]) if (p.age <= dt * 3.1) append(p)
+      }
+      const offset = f.base.clone().sub(f.tip).setLength(f.pull)
+      current.tip.copy(f.tip).add(offset)
+      current.base.copy(f.base).add(offset)
+      current.age = 0
+      current.strength = clamp(f.speed / 10)
+      if (cutting) append(current)
+      recent.push(current)
+    }
+    f.chain = Number(cutting)
+    function append({ tip, base, age, strength }: (typeof recent)[number]) {
+      for (const k of sides) {
+        const trail = trails[i * 2 + k]
+        if (trail.length === bladeSamples) trail.shift()
+        trail.push({ position: tip.clone().lerp(base, k * 0.45), age, strength })
+      }
+    }
+  }
   const sparks: NonNullable<Fight['impact']>[] = []
   let round = 1,
     clock = 45,
@@ -227,7 +267,7 @@ export function createGame(config: GameConfig): GameEngine {
     while (sparks[0]?.age > 0.18) sparks.shift()
     for (const trail of trails) {
       for (const p of trail) p.age += dt
-      while (trail.length && trail[0].age >= 0.15) trail.shift()
+      while (trail.length && trail[0].age >= 0.21) trail.shift()
     }
     for (const p of splashes) p.age += dt
     if (falling.size && interval <= 0) {
@@ -316,22 +356,7 @@ export function createGame(config: GameConfig): GameEngine {
       f.rest = Math.max(0, f.rest - dt)
       f.exposed = Math.max(0, f.exposed - dt)
       if (!f.rest || f.guarding) f.stamina = Math.min(100, f.stamina + dt * (f.guarding ? 22 : 16))
-      if (hit) {
-        if (!f.chain) sound('air', clamp(f.speed / 10))
-        for (const k of sides) {
-          const trail = trails[i * 2 + k]
-          if (trail.length === 12) trail.shift()
-          trail.push({
-            position: f.tip
-              .clone()
-              .lerp(f.base, k * 0.33)
-              .addScaledVector(f.base.clone().sub(f.tip).normalize(), f.pull),
-            age: 0,
-            strength: clamp(f.speed / 12),
-          })
-        }
-      }
-      f.chain = Number(hit)
+      if (hit && !f.chain) sound('air', clamp(f.speed / 10))
       return hit
     })
     const hits = sides.map((i) =>
@@ -351,7 +376,10 @@ export function createGame(config: GameConfig): GameEngine {
     } else {
       for (const s of strikes) if (s && s.c.kind !== 'clash') resolve(s.i, s.c, s.power, s.push)
     }
-    for (const i of sides) constrainWrist(fighters[i], i, fighters[opposite(i)], dt)
+    for (const i of sides) {
+      constrainWrist(fighters[i], i, fighters[opposite(i)], dt)
+      trace(i, attacks[i], dt)
+    }
     if (trade) {
       const impulse = Math.min(strikes[0]!.push, strikes[1]!.push)
       slide += (Math.sign(lane) || 1) * impulse * 3.85

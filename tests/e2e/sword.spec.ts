@@ -1,3 +1,4 @@
+import { capturePeers } from './rtcFault'
 import { expect, test } from '@playwright/test'
 import { pairPhone } from './pairPhone'
 
@@ -32,6 +33,7 @@ test('duel links a motion phone, holds a guard then frees it on cancellation', a
         },
       })
     })
+    await page.addInitScript(capturePeers)
     await page.goto('./')
     const camera = page.getByRole('button', { name: 'Cámara ON', exact: true })
     await expect(page.getByRole('button', { name: 'Espadas', exact: true })).toBeVisible()
@@ -57,6 +59,15 @@ test('duel links a motion phone, holds a guard then frees it on cancellation', a
     await phone.mouse.up()
     await page.getByRole('button', { name: 'Corte lateral', exact: true }).click()
     await expect(page.locator('.ring-hud section').first().locator('b')).not.toHaveText('0 PTS')
+    const points = page.locator('.ring-hud section').first().locator('b')
+    const before = await points.innerText()
+    await page.evaluate(() => window.forcePairingFault!(true))
+    await expect(page.getByText('Partida en pausa', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Reanudar' })).toBeDisabled()
+    await page.evaluate(() => window.forcePairingFault!(false))
+    await expect(page.getByText('Partida en pausa', { exact: true })).toBeHidden()
+    await expect(guard).toBeVisible()
+    await expect(points).toHaveText(before)
   } finally {
     await mobile.close()
   }

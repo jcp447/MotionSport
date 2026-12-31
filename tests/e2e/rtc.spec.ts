@@ -1,3 +1,4 @@
+import { capturePeers } from './rtcFault';
 import { characterCatalog } from '../../src/characters/catalog';
 import type { Appearance } from '../../src/characters/profile';
 import type { Action } from '../../src/core/types';
@@ -220,30 +221,6 @@ test('repeats pairing in both roles and resumes the same channels after transien
   test.setTimeout(100_000);
   const remote = await browser.newContext();
   const controller = await remote.newPage();
-  const capturePeers = () => {
-    const peers: { peer: RTCPeerConnection; fault: boolean }[] = [];
-    window.forcePairingFault = active => {
-      const state = peers.at(-1)!;
-      state.fault = active;
-      state.peer.onconnectionstatechange?.call(state.peer, new Event('connectionstatechange'));
-    };
-    window.RTCPeerConnection = new Proxy(window.RTCPeerConnection, {
-      construct(target, args) {
-        const peer = Reflect.construct(target, args) as RTCPeerConnection;
-        const state = {peer,fault:false};
-        peers.push(state);
-        return new Proxy(peer, {
-          get(target, prop) {
-            if (state.fault && prop === 'connectionState') return 'failed';
-            if (state.fault && prop === 'iceConnectionState') return 'disconnected';
-            const value = Reflect.get(target, prop, target);
-            return typeof value === 'function' && !String(prop).startsWith('on') ? value.bind(target) : value;
-          },
-          set: (target, prop, value) => Reflect.set(target, prop, value, target),
-        });
-      },
-    });
-  };
   async function fault(p: Page, active: boolean) {
     await p.evaluate(active => window.forcePairingFault!(active), active);
   }

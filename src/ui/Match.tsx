@@ -1,3 +1,4 @@
+import { swordPulse } from '../core/swordFeedback'
 import { useBodyCamera } from './BodyCamera'
 import { BaseballPresentation } from '../render/baseballPresentation'
 import { AvatarPortrait } from './AvatarPortrait'
@@ -73,11 +74,17 @@ export function Match({
     name:config.players.filter((_,index)=>volleyballSlot(index,config.volleyballTogether)%2===slot%2).map(p=>p.name).join(' / '),
     color:config.players.find((_,index)=>volleyballSlot(index,config.volleyballTogether)%2===slot%2)?.color,
   })) : config.players.map((player,index)=>({side:index,name:player.name,color:player.color}));
+  const missingSword = useSyncExternalStore(room.subscribe, () => {
+    if (config.sport !== 'sword') return ''
+    const peers = room.getSnapshot()
+    return config.players.find(p => p.id !== 'local' && !peers.some(peer => peer.id === p.id && peer.connected))?.name ?? ''
+  })
   const [frame, setFrame] = useState<GameFrame>(),
     [error, setError] = useState(false),
-    [paused, setPaused] = useState(cameraEnabled),
+    [manualPause, setPaused] = useState(cameraEnabled),
     [fps, setFps] = useState(0),
     [details, setDetails] = useState(false);
+  const paused = manualPause || (!!missingSword && !frame?.finished)
   const handsFree = config.sport === "boxing" && config.players.every(p => p.id === "local" || p.id === "camera-2");
   const camera = useBodyCamera(config,lang,!!frame?.finished,paused,details,cameraEnabled,setCamera,()=>setPaused(false),cameraFailed,handsFree)
   const [power, setPower] = useState(0.67),
@@ -241,7 +248,7 @@ export function Match({
           for (const effect of engine.drainRingSounds?.() ?? []) {
             const player = effect.player === undefined ? undefined : config.players[effect.player];
             if (player) {
-              const pulse = config.sport==='sword'?Math.round(7+effect.strength*17):effect.cue === 'guard' ? 10 : effect.strength > .77 ? 24 : effect.strength > .45 ? 19 : 14;
+              const pulse = config.sport==='sword'?swordPulse(effect.strength):effect.cue === 'guard' ? 10 : effect.strength > .77 ? 24 : effect.strength > .45 ? 19 : 14;
               room.sendSportContact(player.id, pulse);
             }
             if (effect.cue === 'count' && effect.call)
@@ -729,9 +736,10 @@ export function Match({
           close={() => setPaused(false)}
         >
           <div className="stack">
+            {missingSword && <p role="status">{missingSword} · {t("Se ha perdido la señal. Si no vuelve, reconecta el mando desde Gestionar mandos.", "Signal lost. If it does not return, reconnect via Manage controllers.")}</p>}
             {camera.settings}
             {(advanced || bowling || config.sport === "baseball") && <TennisAudioControls lang={lang} mix={tennisMix} change={setTennisMix} bowling={bowling}/>}
-            <button className="btn dark full" onClick={() => setPaused(false)}>
+            <button className="btn dark full" disabled={!!missingSword} onClick={() => setPaused(false)}>
               <Play size={16} />
               {t("Reanudar", "Resume")}
             </button>
