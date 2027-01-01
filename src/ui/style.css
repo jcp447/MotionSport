@@ -161,6 +161,14 @@ svg {
 .btn:hover:not(:disabled) {
   transform: translateY(-2px);
 }
+/* Keep the start button's original lower edge clickable as it lifts.
+   A pointer left there by the sport picker would toggle hover every frame. */
+.setup-sport ~ .btn.full:hover:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  inset: auto -1px -3px;
+  height: 4px;
+}
 .pair-btn,
 .dark {
   background: var(--ink);

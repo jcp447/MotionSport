@@ -7,7 +7,7 @@ import { bowlingArm } from '../motion/bowlingArm'
 import { bowlingReading, bowlingStrokeDirection, type BowlingReading } from '../motion/bowlingSwing'
 import type { MotionPose, Vec3 } from '../motion/types'
 import { BowlingCard, bowlingSymbols } from './bowlingScore'
-import { bowlingStep as dt, bowlingBallMass, createLane, deadBallCollisionGroups, launchBall, pinBounds, pinColliders, rollOnLane } from './bowlingPhysics'
+import { bowlingStep as dt, bowlingBallMass, createLane, deadBallCollisionGroups, launchBall, pinBounds, pinColliders, rackHeight, rackPin, rollOnLane } from './bowlingPhysics'
 import { clamp } from './sportTools'
 
 const text = (es: string, en: string): LocalText => ({ es, en })
@@ -84,9 +84,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     pins = []
     for (let row = 0; row < 4; row++) {
       for (let column = 0; column <= row; column++) {
-        const p = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
-          .setTranslation((column - row / 2) * pinSpacing,.001,headPin-row*pinRowDepth)
-          .setLinearDamping(1.35).setAngularDamping(1.60).setCcdEnabled(true).setSoftCcdPrediction(.040).setAdditionalSolverIterations(4))
+        const p = world.createRigidBody(rackPin((column - row / 2) * pinSpacing,headPin-row*pinRowDepth))
         const pin={id:'pin'+pins.length,body:p}
         for(const shape of shapes) pinHandles.set(world.createCollider(shape,p).handle,pin)
         pins.push(pin)
@@ -101,7 +99,7 @@ export async function createGame(config: GameConfig): Promise<GameEngine> {
     else pins = pins.filter(pin => {
       if (!fallen.has(pin.id)) {
         const pos=pin.body.translation()
-        pin.body.setTranslation({x:clamp(pos.x,-halfWidth+.064,halfWidth-.064),y:.002,z:clamp(pos.z,deckEnd+.078,headPin+.34)},false)
+        pin.body.setTranslation({x:clamp(pos.x,-halfWidth+.064,halfWidth-.064),y:rackHeight,z:clamp(pos.z,deckEnd+.078,headPin+.34)},false)
         pin.body.setRotation({x:0,y:0,z:0,w:1},false)
         pin.body.setLinvel(zero,false)
         pin.body.setAngvel(zero,false)

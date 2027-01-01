@@ -10,6 +10,16 @@ const surfaceCollisionGroups = 0x0004ffff
 export const deadBallCollisionGroups = 0x00020004
 const { ballRadius: radius, release, headPin, halfWidth, deckEnd, pitEnd, pitDepth, gutterDepth, gutterWidth, dividerWidth, apronEnd, foulLine } = bowlingLane
 const softRestitution = RAPIER.CoefficientCombineRule.Min
+// Settle the base directly on the contact skins instead of starting
+// each rack with the pin already penetrating the lane.
+const laneSkin = .0035, pinSkin = .001
+export const rackHeight = laneSkin + pinSkin
+
+export function rackPin(x:number,z:number) {
+  return RAPIER.RigidBodyDesc.dynamic().setTranslation(x,rackHeight,z)
+    .setLinearDamping(2.45).setAngularDamping(2.05)
+    .setCcdEnabled(true).setSoftCcdPrediction(.040).setAdditionalSolverIterations(4)
+}
 
 export function pinColliders() {
   // Two convex, closed pieces share a neck section. The bulk of the pin's
@@ -21,9 +31,9 @@ export function pinColliders() {
       return [r*Math.cos(angle),y,r*Math.sin(angle)]
     }).flat())
     return RAPIER.ColliderDesc.convexHull(new Float32Array(points))!
-      .setCollisionGroups(pinCollisionGroups).setMass(bowlingPinMass*(index?.10:.90))
-      .setFriction(.46).setRestitution(.055).setRestitutionCombineRule(softRestitution)
-      .setContactSkin(.0045).setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+      .setCollisionGroups(pinCollisionGroups).setMass(bowlingPinMass*(index ? .075 : .925))
+      .setFriction(.30).setRestitution(.055).setRestitutionCombineRule(softRestitution)
+      .setContactSkin(pinSkin).setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
       .setContactForceEventThreshold(5)
   })
 }
@@ -32,7 +42,8 @@ export function createLane(world:RAPIER.World) {
   function surface(x:number,y:number,z:number,w:number,h:number,d:number,friction:number,restitution:number) {
     return world.createCollider(RAPIER.ColliderDesc.cuboid(w,h,d).setTranslation(x,y,z)
       .setCollisionGroups(surfaceCollisionGroups).setFriction(friction)
-      .setRestitution(restitution).setRestitutionCombineRule(softRestitution).setContactSkin(.0035))
+      .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+      .setRestitution(restitution).setRestitutionCombineRule(softRestitution).setContactSkin(laneSkin))
   }
   const span=(a:number,b:number)=>({mid:(a+b)*.5,half:(b-a)*.5})
   const main=span(deckEnd,foulLine), apron=span(foulLine,apronEnd), gutter=main, pocket=span(pitEnd,deckEnd)
@@ -69,7 +80,9 @@ export function launchBall(world:RAPIER.World,startX:number,yaw:number,power:num
     .setTranslation(startX,originY,originZ).setLinvel(vx,loft*.69,vz).setAngvel(angular)
     .setCcdEnabled(true).setSoftCcdPrediction(.040).setCanSleep(false))
   world.createCollider(RAPIER.ColliderDesc.ball(radius).setMass(bowlingBallMass).setRestitution(.12)
-    .setFriction(0).setFrictionCombineRule(softRestitution)
+    // Floor contacts use Min: rollOnLane supplies the oil-dependent impulse.
+    // Pin contacts use Average, so spin transfers tangential momentum.
+    .setFriction(0)
     .setRestitutionCombineRule(softRestitution)
     .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(6),ball)
   return {ball,speed}

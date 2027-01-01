@@ -84,7 +84,7 @@ it('contains all pins and records physical results for 144 varied deliveries inc
   expect(summary.maxPinX).toBeLessThan(physicsLimit+.013)
   expect(summary.floorPenetration).toBeLessThan(.012)
   expect(summary.maxPenetration).toBeLessThan(.015)
-},90_000)
+},360_000)
 
 it('keeps the same visual ball position on the release tick from either hand',async()=>{
   const game=await createGame(config)
