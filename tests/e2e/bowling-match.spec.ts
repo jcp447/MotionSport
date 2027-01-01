@@ -31,6 +31,7 @@ test('plays bowling with independent aim, a ten-frame card and a physical gutter
   const reading=page.getByTestId('bowling-aim-reading')
   await expect(reading).toHaveText('0.00 m · 0.00°')
   const move=page.getByRole('button',{name:'Mover a la derecha',exact:true})
+  await expect(move).toBeEnabled()
   await move.scrollIntoViewIfNeeded()
   await page.mouse.move(...await move.boundingBox().then(box=>[box!.x+15,box!.y+15] as const))
   await page.mouse.down()

@@ -73,6 +73,7 @@ test('two baseball phones calibrate in the match and gesture and touch pitches r
         await expect(diagnostics).toHaveAttribute('data-stage', 'released')
       } finally { await drive(0) }
     }
+    await expect(page.getByTestId("start-signal")).toBeHidden()
     await release()
     await expect(board.getByText('S 1', { exact: true })).toBeVisible()
     await expect(diagnostics).toContainText('Potencia')

@@ -124,6 +124,9 @@ export class BodyFusion {
     else this.phones.delete(id)
   }
   clear(){
+    this.previous=undefined
+    this.stableSince=undefined
+    this.calibrated=false
     this.tracks.clear()
     this.consumed.clear()
     this.capture=this.fused=-Infinity
@@ -132,6 +135,40 @@ export class BodyFusion {
     this.pending.clear()
     this.lowerHands=false
     this.losses=this.recoveries=0
+  }
+  // Session-only neutral pose. Never cache images, joint history or IMU calibration.
+  private previous?:Calibration
+  calibrated=false
+  remember(now:number){
+    const t=this.tracks.get(0)
+    if(this.count===1&&this.calibrated&&t&&!t.locked&&!t.lost&&t.continuity.freshForCalibration(now))
+      return t.calibration
+  }
+  reuse(previous?:Calibration){this.previous=previous}
+  private attach(id:number,d:Detection,c:Calibration,at:number,received:number){
+    const continuity=new PoseContinuity()
+    const target=reconstruct(continuity.update(d,at,received),c)
+    this.tracks.set(id,{continuity,points:d.image,world:d.world,at,center:torso(d),vx:0,calibration:c,target,
+      value:{...target,left:target.left.clone(),right:target.right.clone(),confidence:{...target.confidence},weight:0},
+      lost:false,locked:false})
+  }
+  private stableSince?:number
+  updateCalibration(now:number){
+    const tracks=[...this.tracks.values()]
+    const fresh=this.next===-1&&tracks.every(t=>!t.lost&&t.continuity.freshForCalibration(now))
+    if(this.calibrated){
+      // A missed inference is not a request to stop the match.
+      if(fresh||tracks.length===this.count&&tracks.every(t=>now-(t.confirmedAt??t.at)<1450))return true
+      this.calibrated=false
+      this.stableSince=undefined
+    }
+    if(!fresh||tracks.some(t=>Math.abs(t.vx)>=.00025||Math.abs(t.center.y-t.calibration.origin.y)>.06||
+        Math.abs(t.center.x-t.calibration.origin.x)>.09)){
+      this.stableSince=undefined
+      return false
+    }
+    this.stableSince??=now
+    return this.calibrated=now-this.stableSince>=450
   }
   get next(){
     for(let i=0;i<this.count;i++)if(!this.tracks.has(i)||this.tracks.get(i)?.locked)return i
@@ -173,6 +210,19 @@ export class BodyFusion {
     if(at-this.capture>maxSignalGap)this.pending.clear()
     this.capture=at
     const candidates=people.filter(d=>valid(d,.41))
+    // With several players the screen positions alone cannot establish identity.
+    // Always require named linking again in that case.
+    if(this.previous&&candidates.length){
+      const c=this.previous,d=candidates[0],p=torso(d)
+      this.previous=undefined
+      if(this.count===1&&candidates.length===1&&valid(d)&&!this.tracks.size&&
+         Math.hypot(p.x-c.origin.x,p.y-c.origin.y)<.055&&Math.abs(p.h/c.origin.h-1)<.14&&
+         Math.abs(wrap(yaw(d.world,11)-c.shoulders))<.32&&!raised(d,c.hand==='right'?'left':'right')){
+        this.attach(0,d,c,at,received)
+        ids.set(d,0)
+        return ids
+      }
+    }
     const claims=new Map<Detection,number[]>()
     const ambiguous=new Set<Detection>()
     for(const [id,t] of this.tracks){
@@ -266,12 +316,9 @@ export class BodyFusion {
       const p=this.pending.get(id)!
       return at-p.at<240||p.samples<3
     }))return ids
-    for(const {id,d,dominant,center} of links){
-      const continuity=new PoseContinuity()
-      const c=calibration(d,dominant),target=reconstruct(continuity.update(d,at,received),c)
+    for(const {id,d,dominant} of links){
       if(this.tracks.has(id))this.recoveries++
-      this.tracks.set(id,{continuity,points:d.image,world:d.world,at,center,vx:0,calibration:c,target,value:{...target,left:target.left.clone(),
-        right:target.right.clone(),confidence:{...target.confidence},weight:0},lost:false,locked:false})
+      this.attach(id,d,calibration(d,dominant),at,received)
       this.pending.delete(id)
       ids.set(d,id)
     }
@@ -320,9 +367,14 @@ export class BodyFusion {
       }
     }
   }
+  discardGestures(){
+    for(const t of this.tracks.values()){
+      t.loaded=t.jumpAt=undefined
+    }
+  }
   takeJump(id:number,now:number){
     const t=this.tracks.get(id)
-    if(!t||t.locked||t.lost||t.jumpAt===undefined||now-t.jumpAt>340)return false
+    if(!t||t.locked||t.lost||t.jumpAt===undefined||Math.max(now,this.last)-t.jumpAt>340)return false
     if(this.consumed.get(id)===t.jumpAt)return false
     this.consumed.set(id,t.jumpAt)
     return true

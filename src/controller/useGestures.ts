@@ -151,7 +151,8 @@ export function useGestures(sport: SportId, hand: Hand, sensitivity: number, ove
       setSource(fusion.source)
       const metric = emptyTelemetry()
       metric.hz = fusion.hz
-      metric.ready = !!next
+      // A repeated timestamp may discard one reading without invalidating the IMU reference.
+      metric.ready = fusion.ready
       metric.progress = fusion.progress
       if (next) {
         const {q, acceleration: a, omega} = next

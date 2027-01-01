@@ -1,0 +1,17 @@
+.start-signal {
+  position:absolute; inset:0; z-index:40; pointer-events:none; display:grid;
+  place-items:center; text-align:center; color:#fff; font:700 1rem/1.35 "DM Sans",sans-serif;
+}
+.start-signal > div {
+  padding:12px 20px; border-radius:16px; max-width:88%;
+  background:#0b1c2bef; box-shadow:0 6px 26px #0003;
+}
+.start-signal b,.start-signal span {display:block}
+.start-signal b {color:#dcff64}
+.start-signal strong {
+  font:900 clamp(4rem,14vmin,10rem)/1 "DM Sans",sans-serif;
+  color:#dcff64; text-shadow:0 .05em #10242e,0 0 .25em #00182b;
+  animation:signal-in .23s ease-out;
+}
+@keyframes signal-in {from {transform:scale(1.32);opacity:.4}}
+@media(prefers-reduced-motion:reduce){.start-signal strong{animation:none}}

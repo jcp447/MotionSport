@@ -1,3 +1,4 @@
+import { StartSignal, useMatchGate } from '../ui/MatchGate'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { ArrowLeft, Music2, Pause, Maximize, Play, Radio, Volume2 } from 'lucide-react'
 import type { Lang, Player } from '../core/types'
@@ -138,10 +139,8 @@ export default function Dance(props: Props) {
     audio.play().catch((e) => {
       if (e.name !== 'AbortError') fail()
     })
-    if (mode !== 'phone') {
-      audio.pause()
-      audio.currentTime = 0
-    }
+    audio.pause()
+    audio.currentTime = 0
     start({ roles, size, song, level, players, mode, audio })
   }
   if (session)
@@ -434,7 +433,7 @@ function Show({
   const moves = tracks[config.roles[0]]
   const [judges] = useState(() => players.map((_, i) => new Judge(tracks[config.roles[i]], mode, level)))
   const [results, finish] = useState<Result[]>(),
-    [paused, pause] = useState(mode !== 'phone')
+    [manual, pause] = useState(false)
   const [camera, enable] = useState(mode !== 'phone'),
     [failed, fail] = useState(false)
   const [timeNow, setTime] = useState(0),
@@ -450,18 +449,14 @@ function Show({
   const rig = useRef<ReturnType<typeof stage> | null>(null)
   const unavailable = useRef(false)
   const resume = () => {
-    if (!paused) return
     block(false)
-    audio
-      .play()
-      .then(() => pause(false))
-      .catch(() => block(true))
+    pause(false)
   }
   const cam = useBodyCamera(
     config,
     lang,
     !!results,
-    paused,
+    manual,
     details,
     camera,
     enable,
@@ -485,6 +480,8 @@ function Show({
       fail(false)
     }
   }, [camera])
+  const gate=useMatchGate(room,mode==='camera'?[]:players,cam.pending||(!camera&&mode==='camera'),true,manual,!!results)
+  const {paused}=gate
   const body = cam.body
   const end = useRef(false)
   useEffect(() => {
@@ -529,9 +526,14 @@ function Show({
     }
     room.setGame(
       'dance',
-      paused && audio.currentTime > 0.01 ? 'paused' : 'playing',
+      paused ? 'paused' : 'playing',
       mode === 'camera' ? [] : players.map((p) => p.id),
     )
+    let cancelled=false,starting=!paused&&audio.paused
+    if(paused)audio.pause()
+    else if(starting)audio.play().then(()=>{starting=false}).catch(()=>{
+      if(!cancelled){block(true);pause(true)}
+    })
     let raf = 0,
       last = -1,
       previous = -1,
@@ -540,7 +542,7 @@ function Show({
       if (end.current) return
       raf = requestAnimationFrame(tick)
       body.step(now)
-      if (paused) return
+      if (paused||starting) return
       if (audio.paused && !audio.ended) {
         pause(true)
         return
@@ -597,7 +599,7 @@ function Show({
       }
     }
     raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+    return () => {cancelled=true;cancelAnimationFrame(raf)}
   }, [paused, results, config, body, room, record, camera])
   const beats = timeNow / beat
   const startCue = moves.findIndex((m) => m.end > timeNow)
@@ -708,7 +710,8 @@ function Show({
         <progress value={timeNow} max={duration(song)} />
       </footer>
       {cam.overlay}
-      {paused && !results && (
+      {!manual&&!results&&<StartSignal gate={gate} lang={lang} prompt={cam.notice}/>}
+      {manual && !results && (
         <div className="d-shade">
           <section>
             <h2>

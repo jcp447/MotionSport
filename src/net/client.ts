@@ -143,6 +143,7 @@ export class ControllerLink {
     }
   }
   private send(kind: 'action' | 'motion', action: Action) {
+    if (this.snapshot.status === 'paused') return false
     if (this.snapshot.sport === 'baseball' && this.snapshot.status === 'playing') {
       if (!baseballRoleAllowsAction(this.snapshot.baseballRole, action.kind)) return false
     }

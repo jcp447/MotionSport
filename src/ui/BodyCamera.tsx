@@ -14,6 +14,7 @@ declare global { interface Window { vision?:VisionModule } }
 const bones=[[0,7],[0,8],[11,12],[11,13],[12,14],[13,15],[14,16],[15,17],[16,18],[15,19],[16,20],
   [15,21],[16,22],[11,23],[12,24],[23,24],[23,25],[24,26],[25,27],[26,28],[27,29],[28,30],[29,31],[30,32]]
 const colors=['#dfff59','#54e7ff','#ff9bcf','#ffb651','#dab1ff','#92ffbd']
+let neutral:{key:string;at:number;pose:ReturnType<BodyFusion['remember']>}|undefined
 let activeCapture:(()=>void)|undefined
 let mainVision:Promise<VisionModule>|undefined
 // Keep only the immutable model bytes across sport changes. Tracking state,
@@ -158,6 +159,7 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
   video.autoplay=true
   video.setAttribute('playsinline','')
   let worker:Worker|undefined,stream:MediaStream|undefined,stopped=false,raf=0,videoFrame=0
+  let sessionKey=""
   let videoTrack:MediaStreamTrack|undefined,mainLandmarker:PoseLandmarker|undefined
   const resized=document.createElement('canvas')
   let mainDelegate:'CPU'|'GPU'|undefined,mainFallbackStarted=false,mainGPUAttempted=false
@@ -393,6 +395,8 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     if(stopped)return
     stopped=true
     clearTimers()
+    const at=performance.now(),pose=body.remember(at)
+    neutral=sessionKey&&pose?{at,key:sessionKey,pose}:undefined
     release()
     body.clear()
   }
@@ -598,6 +602,12 @@ function session(body:BodyFusion,config:Pick<GameConfig,'players'>,report:(metri
     if(stopped)return
     const settings=track.getSettings?.()??{}
     metrics.resolution=`${settings.width??video.videoWidth}×${settings.height??video.videoHeight} @ ${settings.frameRate?.toFixed(1)??'?'} FPS`
+    if(settings.deviceId&&body.count===1){
+      sessionKey=JSON.stringify([settings.deviceId,settings.facingMode,screen.orientation?.angle,
+        config.players[0].id,config.players[0].name,Math.round(video.videoWidth/video.videoHeight*10)])
+      if(neutral?.key===sessionKey&&performance.now()-neutral.at<60000)body.reuse(neutral.pose)
+    }
+    neutral=undefined
     metrics.video='live'
     lastFrameAt=performance.now()
     const view=canvas()
@@ -672,7 +682,8 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
   const callbacks=useRef({resume,failed,lang})
   callbacks.current={resume,failed,lang}
   const [calibrating,calibrate]=useState(enabled)
-  const [countdown,count]=useState(0)
+  const [lost,setLost]=useState(false)
+  const autoClose=useRef(false)
   const [error,setError]=useState<{failure:CameraFailure;message:string}|null>(null)
   const [show,setShow]=useState(true),[left,setLeft]=useState(false),[size,setSize]=useState(21)
   const [attempt,setAttempt]=useState(0)
@@ -684,6 +695,7 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
   const entities=useRef<Entity[]>([])
   useEffect(()=>{
     if(!enabled||finished)return
+    calibrate(true)
     setStats(undefined)
     setError(null)
     const connect=()=>capture(body,{get players(){return roster.current.players}},()=>view.current,metrics=>{
@@ -691,51 +703,52 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
     },(failure,raw)=>{
       setError({failure,message:cameraErrorText(raw)})
       callbacks.current.failed(`${failure}: ${cameraErrorText(raw)}. ${cameraAdvice(failure,callbacks.current.lang==='es',browserEnvironment(navigator).os==='Windows')}`)
-      callbacks.current.resume()
+      if(autoClose.current)callbacks.current.resume()
     })
     // Release on backgrounding without treating a tab switch as a
     // permission failure. Keep the saved preference and restart on return.
     let stop:(()=>void)|undefined
     const leave=()=>{stop?.();stop=undefined}
+    const hide=()=>{calibrate(true);leave()}
     const visible=()=>{
-      if(document.hidden)leave()
+      if(document.hidden)hide()
       else stop??=connect()
     }
     visible()
     document.addEventListener('visibilitychange',visible)
-    window.addEventListener('pagehide',leave)
+    window.addEventListener('pagehide',hide)
     window.addEventListener('pageshow',visible)
     return ()=>{
       document.removeEventListener('visibilitychange',visible)
-      window.removeEventListener('pagehide',leave)
+      window.removeEventListener('pagehide',hide)
       window.removeEventListener('pageshow',visible)
       leave()
     }
   },[body,enabled,finished,attempt])
 
   useEffect(()=>{
-    if(!paused||!enabled){calibrate(false);count(0);return}
-    if(!calibrating)return
-    let since=0
+    if(!enabled||finished){calibrate(false);setLost(false);completed.current=undefined;return}
     const id=window.setInterval(()=>{
       const now=performance.now()
-      const stable=body.next===-1&&[...body.tracks.values()].every(t=>!t.lost&&t.continuity.freshForCalibration(now)&&
-        Math.abs(t.vx)<.00025&&Math.abs(t.center.y-t.calibration.origin.y)<.06&&Math.abs(t.center.x-t.calibration.origin.x)<.09)
-      if(!stable){since=0;count(0);return}
-      since ||= now
-      const left=Math.ceil((2000-now+since)/1000)
-      count(left)
-      if(left<=0){completed.current=now;calibrate(false);callbacks.current.resume()}
-    },100)
+      const ready=body.updateCalibration(now)
+      if(!ready&&completed.current)setLost(true)
+      if(ready&&calibrating){
+        completed.current=now
+        setLost(false)
+        if(autoClose.current){autoClose.current=false;callbacks.current.resume()}
+      }
+      if(ready===calibrating)calibrate(!ready)
+    },80)
     return ()=>clearInterval(id)
-  },[body,paused,enabled,calibrating])
+  },[body,enabled,finished,calibrating])
+  const pending=enabled&&!finished&&(calibrating||!body.calibrated)
   const next=stats?.next??0
-  const prompt=countdown>0?t('Reanudando en ','Resuming in ')+countdown:body.lowerHands?t('Bajad las manos para volver a vincular','Lower hands to link again'):!stats?t('Iniciando cámara…','Starting camera…'):next>=0?
+  const prompt=body.lowerHands?t('Bajad las manos para volver a vincular','Lower hands to link again'):!stats?t('Iniciando cámara…','Starting camera…'):next>=0?
     body.count>1&&next===0&&!body.tracks.size?
     handsFree?t('De izquierda a derecha en el vídeo, levantad una mano · ','Left to right in preview, raise one hand · ')+config.players.map(p=>p.name).join(' → '):
     t('De izquierda a derecha en el vídeo, levantad la mano del mando o hacedlo por turnos · ','Left to right in preview, raise controller hands together or take turns · ')+config.players.map(p=>p.name).join(' → '):
     config.players[next]?.name+(handsFree?t(' · Levanta una mano',' · Raise one hand'):t(' · Levanta solo la mano del mando',' · Raise only your controller hand')):
-    t('Seguimiento activo','Tracking active')
+    pending?t('Mantén la posición','Hold still'):t('Seguimiento activo','Tracking active')
   const failureText=error&&({
     'insecure-context':t('La cámara requiere HTTPS o localhost. Abre la versión segura de MotionSport.','Camera access requires HTTPS or localhost. Open the secure MotionSport site.'),
     unsupported:t('Este navegador no ofrece las APIs locales necesarias (cámara, Web Worker o WebAssembly).','This browser lacks a required local API (camera, Web Worker, or WebAssembly).'),
@@ -752,6 +765,7 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
   const retry=()=>{
     setError(null)
     setStats(undefined)
+    autoClose.current=true
     calibrate(true)
     setEnabled(true)
     setAttempt(value=>value+1)
@@ -759,7 +773,7 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
   const preview=<canvas ref={view} aria-label={t('Postura en directo','Live body pose')}/>
   const settings=<div className="camera-settings">
     <label><input type="checkbox" checked={enabled} onChange={e=>{
-      setStats(undefined);setError(null);calibrate(e.target.checked);setEnabled(e.target.checked)
+      autoClose.current=e.target.checked;setStats(undefined);setError(null);calibrate(e.target.checked);setEnabled(e.target.checked)
     }}/>{t('Seguimiento corporal con cámara','Camera body tracking')}</label>
     <small>{t('Solo en esta consola, sin grabar. Colócate de frente y muestra las rodillas si puedes.','Local only, no recording. Face the camera with your knees in view if possible.')}</small>
     {error&&<div role="alert">
@@ -772,7 +786,7 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
       <label><input type="checkbox" checked={show} onChange={()=>setShow(!show)}/>{t('Ver minicámara','Show camera')}</label>
       <label><input type="checkbox" checked={left} onChange={()=>setLeft(!left)}/>{t('Esquina izquierda','Left corner')}</label>
       <label>{t('Tamaño','Size')} <input type="range" min="14" max="33" value={size} onChange={e=>setSize(+e.target.value)}/></label>
-      <button className="btn quiet" onClick={()=>{body.clear();count(0);calibrate(true);setStats(undefined)}}>{t('Recalibrar','Recalibrate')}</button>
+      <button className="btn quiet" onClick={()=>{body.clear();autoClose.current=true;calibrate(true);setStats(undefined)}}>{t('Recalibrar','Recalibrate')}</button>
     </>}
   </div>
   const overlay=enabled&&!finished&&!paused&&<div className="body-view" style={{[left?'left':'right']:'1%',width:size+'%'}}>
@@ -810,5 +824,6 @@ export function useBodyCamera(config:Pick<GameConfig,'players'>,lang:Lang,finish
         <br/>{t('Confianza por punto','Joint confidence')} {tr.points.map((p,j)=>j+'·'+Math.round(p.visibility*100)+'%').join(' ')}</div>
     })}
   </div>
-  return {body,settings,overlay,diagnostics,entities}
+  const notice=pending?(lost?t('Seguimiento perdido · ','Tracking lost · '):'')+prompt:undefined
+  return {body,settings,overlay,diagnostics,entities,pending,notice}
 }

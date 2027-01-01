@@ -415,3 +415,41 @@ it('preserves unambiguous slots through worker overload without replaying old po
   b.confirmStationary([person(.5),person(.5)],2500)
   expect(b.ingest([person(.73),person(.27)],3000).size).toBe(0)
 })
+
+it('waits for every participant, tolerates brief loss and asks again after a real loss',()=>{
+  const b=new BodyFusion(2)
+  const feed=(time:number,both=true)=>{
+    b.ingest(both?[person(.3),person(.7)]:[person(.7)],time)
+    return b.updateCalibration(time)
+  }
+  for(let i=0;i<800;i+=50)expect(feed(i,false)).toBe(false)
+  for(let i=800;i<1700;i+=50)feed(i)
+  expect(b.calibrated).toBe(true)
+  expect(feed(2050,false)).toBe(true)
+  expect(feed(2150)).toBe(true)
+  for(let i=2200;i<3900;i+=50)feed(i,false)
+  expect(b.calibrated).toBe(false)
+  for(let i=3900;i<5000;i+=50)feed(i)
+  expect(b.calibrated).toBe(true)
+  expect(b.remember(5000)).toBeUndefined()
+})
+
+it('only reuses a fresh neutral reference at a compatible position and never restores gestures',()=>{
+  const b=calibrated()
+  b.updateCalibration(650)
+  for(let i=700;i<=1150;i+=50)b.ingest([person(.5,'none')],i)
+  expect(b.updateCalibration(1150)).toBe(true)
+  const neutral=b.remember(1150)
+  expect(neutral).toBeDefined()
+  expect(b.remember(3000)).toBeUndefined()
+  for(const x of [.5,.8]){
+    const next=new BodyFusion(1)
+    next.reuse(neutral)
+    for(let i=1300;i<=1900;i+=50){
+      next.ingest([person(x,'none')],i)
+      next.updateCalibration(i)
+    }
+    expect(next.calibrated).toBe(x===.5)
+    expect(next.takeJump(0,1900)).toBe(false)
+  }
+})

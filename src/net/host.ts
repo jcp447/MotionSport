@@ -248,7 +248,7 @@ export class HostRoom {
     })
   }
   setGame(sport: string | null, status = '', playerIds?: readonly string[]) {
-    if (sport !== 'baseball' || status !== 'playing') this.baseballRoles.clear()
+    if (sport !== 'baseball') this.baseballRoles.clear()
     if (sport!=='bowling' || this.game.sport!==sport) this.bowlingPlayer=undefined
     if (playerIds) this.participants = new Set(playerIds)
     else if (sport !== this.game.sport) this.participants = new Set(this.seats.keys())

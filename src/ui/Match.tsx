@@ -1,3 +1,4 @@
+import { useMatchGate, StartSignal } from './MatchGate'
 import { swordPulse } from '../core/swordFeedback'
 import { useBodyCamera } from './BodyCamera'
 import { BaseballPresentation } from '../render/baseballPresentation'
@@ -8,7 +9,7 @@ import { BowlingAim } from './BowlingAim'
 import { BowlingScoreboard, BowlingDiagnostics } from './BowlingPresentation'
 import { VolleyballDiagnostics } from './VolleyballDiagnostics'
 import { VolleyballScoreboard } from './VolleyballScoreboard'
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Gauge, Maximize, Minimize, Pause, Play, RotateCcw, Trophy } from "lucide-react";
 import { getSport, names, tr } from "../core/catalog";
 import { loadGame } from "../core/loadGame";
@@ -74,19 +75,16 @@ export function Match({
     name:config.players.filter((_,index)=>volleyballSlot(index,config.volleyballTogether)%2===slot%2).map(p=>p.name).join(' / '),
     color:config.players.find((_,index)=>volleyballSlot(index,config.volleyballTogether)%2===slot%2)?.color,
   })) : config.players.map((player,index)=>({side:index,name:player.name,color:player.color}));
-  const missingSword = useSyncExternalStore(room.subscribe, () => {
-    if (config.sport !== 'sword') return ''
-    const peers = room.getSnapshot()
-    return config.players.find(p => p.id !== 'local' && !peers.some(peer => peer.id === p.id && peer.connected))?.name ?? ''
-  })
   const [frame, setFrame] = useState<GameFrame>(),
     [error, setError] = useState(false),
-    [manualPause, setPaused] = useState(cameraEnabled),
+    [manualPause, setPaused] = useState(false),
     [fps, setFps] = useState(0),
     [details, setDetails] = useState(false);
-  const paused = manualPause || (!!missingSword && !frame?.finished)
   const handsFree = config.sport === "boxing" && config.players.every(p => p.id === "local" || p.id === "camera-2");
-  const camera = useBodyCamera(config,lang,!!frame?.finished,paused,details,cameraEnabled,setCamera,()=>setPaused(false),cameraFailed,handsFree)
+  const camera = useBodyCamera(config,lang,!!frame?.finished,manualPause,details,cameraEnabled,setCamera,()=>setPaused(false),cameraFailed,handsFree)
+  const gate=useMatchGate(room,config.players,camera.pending,!!frame,manualPause,!!frame?.finished)
+  const {paused}=gate
+  const disconnected=gate.missing?.offline&&!frame?.finished
   const [power, setPower] = useState(0.67),
     [aim, setAim] = useState(0),
     [spin, setSpin] = useState(0),
@@ -131,7 +129,7 @@ export function Match({
   useEffect(() => {
     finishRef.current = finish;
   }, [finish]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     pause.current = paused;
     cameraOn.current = cameraEnabled;
   }, [paused,cameraEnabled]);
@@ -176,6 +174,10 @@ export function Match({
       const bowlingAudio = bowlingSound && new bowlingSound.BowlingAudio();
       const baseballAnnouncer = baseballVoice && new baseballVoice.BaseballAnnouncer();
       const baseballEffects = baseballSound && new baseballSound.BaseballEffects();
+      // Camera timestamps remain on the capture clock. Freeze the simulation
+      // clock (including absolute deadlines for AI and swing preparation).
+      let frozenMs=0,wasPaused=true
+      const simulationTime=(now:number)=>config.sport==='boxing'?now:now-frozenMs
       let previous = performance.now(),
         elapsed = 0,
         shown = -1,
@@ -210,7 +212,7 @@ export function Match({
         const index = config.players.findIndex(p => p.id === id);
         if(index>=0)camera.body.phone(index,pose,performance.now())
         if (index >= 0 && (!pose || (!done && !pause.current))) {
-          engine.track?.(index, pose, performance.now());
+          engine.track?.(index, pose, simulationTime(performance.now()));
         }
       });
       const presentation = config.sport==='baseball' ? new BaseballPresentation() : undefined
@@ -225,18 +227,19 @@ export function Match({
       let endAt=0, previousPlay:GameFrame|undefined
       const startAt=performance.now()
       function tick(now: number) {
-        const wallDt = (now - previous) / 1000;
+        const wallDt = Math.max(0,now - previous) / 1000;
+        if(pause.current||wasPaused)frozenMs+=wallDt*1000
+        const resumed=wasPaused&&!pause.current
+        wasPaused=pause.current
         const dt = Math.min(0.05, wallDt);
         previous = now;
         camera.body.step(now)
-        if(beach&&pause.current)config.players.forEach((_,index)=>{
-          camera.body.takeJump(index,now)
-        })
-        if (!pause.current && !done) {
+        if(pause.current||resumed)camera.body.discardGestures()
+        if (!pause.current && !resumed && !done) {
           // A slow draw should not put the ball on a different clock from the
           // racket. Tennis catches up in fixed substeps after a missed frame.
           const gameDt = advanced || bowling || config.sport === "baseball" || config.sport === "boxing" || config.sport === "sword" ? Math.min(wallDt, 0.125) : dt;
-          engine.step(presentation?.step(gameDt) ?? gameDt, now);
+          engine.step(presentation?.step(gameDt) ?? gameDt, simulationTime(now));
           for (const contact of engine.drainVolleyballContacts?.() ?? []) {
             const player = config.players[contact.player];
             if (player) room.sendVolleyballContact(player.id, contact.pulse);
@@ -303,7 +306,7 @@ export function Match({
             slip:state.bowling.rollingSlip,ball:state.entities.find(e=>e.kind==='ball'),listener:renderer.bowlingListener()},
             mix.current,pause.current||replaying.current);
         }
-        if (audio) audio.update(state.fight ? ringVoice : (engine.drainCourtEvents?.() ?? engine.drainTennisEvents?.() ?? []),mix.current,pause.current || replaying.current);
+        if (audio) audio.update(pause.current ? [] : state.fight ? ringVoice : (engine.drainCourtEvents?.() ?? engine.drainTennisEvents?.() ?? []),mix.current,pause.current || replaying.current);
         ringVoice.length = 0;
         if (!done && elapsed >= logAt) {
           history.push(structuredClone(state));
@@ -367,7 +370,7 @@ export function Match({
           setFrame(state);
           shown = now;
         }
-        if (!state.fight && state.event && state.event.id !== eventId) {
+        if (!pause.current && !state.fight && state.event && state.event.id !== eventId) {
           eventId = state.event.id;
           const {player,cue,call}=state.event
           if(cue){
@@ -488,6 +491,7 @@ export function Match({
           aria-label={t("Escenario deportivo", "Sports arena")}
         />
         {camera.overlay}
+        {!manualPause&&!frame?.finished&&<StartSignal gate={gate} lang={lang} prompt={camera.notice}/>}
         {bowling && <div ref={bowlingFade} className="bowling-reset-fade" aria-hidden="true" data-testid="bowling-reset-fade"/>}
         {(advanced || config.sport === "baseball") && <div ref={tennisFade} className={config.sport==="baseball"?"baseball-curtain":"tennis-reset-fade"} aria-hidden="true"/>}
         {frame?.tennis?.presentation && <TennisScoreboard score={frame.tennis.presentation}
@@ -683,7 +687,7 @@ export function Match({
               <button
                 className={"btn " + (i === 0 ? "dark" : "outline")}
                 key={kind}
-                disabled={!canUseAction(kind)}
+                disabled={paused||!canUseAction(kind)}
                 onClick={() =>
                   handler.current(local, { kind, power, aim, spin, loft: config.sport === "baseball" ? loft : undefined })
                 }
@@ -729,17 +733,18 @@ export function Match({
           </div>
         </section>
       )}
-      {paused && (
+      {(manualPause||disconnected) && (
         <Modal
           title={t("Partida en pausa", "Match paused")}
           lang={lang}
           close={() => setPaused(false)}
         >
           <div className="stack">
-            {missingSword && <p role="status">{missingSword} · {t("Se ha perdido la señal. Si no vuelve, reconecta el mando desde Gestionar mandos.", "Signal lost. If it does not return, reconnect via Manage controllers.")}</p>}
+            {disconnected && <p role="status">{gate.missing?.name} · {t("Se ha perdido la señal. Si no vuelve, reconecta el mando desde Gestionar mandos.", "Signal lost. If it does not return, reconnect via Manage controllers.")}</p>}
+            {gate.waiting&&<strong>{t("La partida espera a todos los jugadores.","Waiting for all players.")}</strong>}
             {camera.settings}
             {(advanced || bowling || config.sport === "baseball") && <TennisAudioControls lang={lang} mix={tennisMix} change={setTennisMix} bowling={bowling}/>}
-            <button className="btn dark full" disabled={!!missingSword} onClick={() => setPaused(false)}>
+            <button className="btn dark full" disabled={!!disconnected} onClick={() => setPaused(false)}>
               <Play size={16} />
               {t("Reanudar", "Resume")}
             </button>
