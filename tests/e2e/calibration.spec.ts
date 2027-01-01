@@ -41,12 +41,24 @@ test('a live arena freezes until calibrated and counts in again after a sustaine
   await expect(gate).toContainText('Levanta')
   await expect(jab).toBeDisabled()
   const initial=await clock.getAttribute('aria-label')
-  await signal('up')
-  for(const digit of ['3','2','1','¡YA!']){
-    await page.waitForFunction(t=>document.querySelector('[data-testid=start-signal]')?.textContent===t,digit)
-    await expect(clock).toHaveAttribute('aria-label',initial!)
-    await expect(jab).toBeDisabled()
+  // Observe each actual DOM transition. Exponential locator retries can
+  // otherwise skip an entire digit on a busy software renderer.
+  const countIn=async (frozen:string|null)=>{
+    const seen=await page.evaluate(()=>new Promise<{text:string;clock:string|null;disabled:boolean}[]>(resolve=>{
+      const observed:{text:string;clock:string|null;disabled:boolean}[]=[]
+      const observer=new MutationObserver(()=>{
+        const text=document.querySelector('[data-testid=start-signal] strong')?.textContent
+        if(!text||observed.at(-1)?.text===text)return
+        const jab=[...document.querySelectorAll('button')].find(btn=>btn.textContent==='Jab')
+        observed.push({text,clock:document.querySelector('[role=timer]')!.getAttribute('aria-label'),disabled:!!jab?.disabled})
+        if(text==='¡YA!'){observer.disconnect();resolve(observed)}
+      })
+      observer.observe(document.querySelector('[data-testid=match-arena]')!,{subtree:true,childList:true})
+      document.body.dataset.signal='up'
+    }))
+    expect(seen).toEqual(['3','2','1','¡YA!'].map(text=>({text,clock:frozen,disabled:true})))
   }
+  await countIn(initial)
   await expect(jab).toBeEnabled()
   await signal('down')
   await expect(clock).not.toHaveAttribute('aria-label',initial!)
@@ -57,9 +69,7 @@ test('a live arena freezes until calibrated and counts in again after a sustaine
   const before=await clock.getAttribute('aria-label')
   await signal('down')
   await expect(gate).toContainText('Levanta')
-  await signal('up')
-  await expect(gate).toHaveText('2')
-  await expect(clock).toHaveAttribute('aria-label',before!)
+  await countIn(before)
   await expect(jab).toBeEnabled()
   await expect(clock).not.toHaveAttribute('aria-label',before!)
 })

@@ -14,6 +14,9 @@ type Reason =
   | 'turn'
   | 'return'
   | 'unclear'
+  | 'elbowArc'
+  | 'bent'
+  | 'depth'
   | 'opening'
   | 'sweep'
   | 'rise'
@@ -31,6 +34,7 @@ export interface PunchReading {
   kind?: Punch
   low?: boolean
   source?: 'camera' | 'phone' | 'button'
+  trace?: { samples: number; across: number; forward: number; rise: number; bend: number; angle?: number }
   ms: number
   accepted: boolean
 }
@@ -40,6 +44,8 @@ interface Sample {
   raw: Vector3
   opening?: number
   elbow?: Vector3
+  imageSide?: number
+  yaw?: number
   confidence: number
   distance: number
 }
@@ -82,6 +88,12 @@ function measure(b: BodyPose, hand: Hand, at: number, track?: Track): Sample | u
   const y = new Vector3().crossVectors(z, x)
   const project = (v: Vector3) => new Vector3(v.dot(x), v.dot(y), v.dot(z))
   const sample: Sample = { at, wrist: project(raw), raw: raw.clone(), confidence, distance: pose.range }
+  // Independent check in the image plane. Compare displacement from the same
+  // shoulder, never absolute screen travel (sidesteps and slips).
+  const image = track.points
+  const shoulderSpan = Math.abs(image[11].x - image[12].x)
+  if (shoulderSpan > 0.05) sample.imageSide = ((image[k + 4].x - image[k].x) * 0.36) / shoulderSpan
+  sample.yaw = Math.atan2(x.z, x.x)
   if (visibility(k + 2) > 0.55) {
     const upper = joint(k + 2).sub(joint(k))
     const lower = joint(k + 4).sub(joint(k + 2))
@@ -96,6 +108,11 @@ function measure(b: BodyPose, hand: Hand, at: number, track?: Track): Sample | u
 // A detector belongs to one glove. Its clock only advances on NEW captures.
 // Render interpolation, animation, stamina and collision run independently.
 export class GloveIntent {
+  // Keep the outside load even when the short straight-punch candidate resets.
+  // Samples are individual captures, not copies of the displayed glove.
+  private guardX?: number
+  private path: Sample[] = []
+  private trace?: PunchReading['trace']
   private last?: Sample
   private origin?: Sample
   private identity?: Track
@@ -123,6 +140,9 @@ export class GloveIntent {
     return !!this.last && this.time - this.last.at < 200
   }
   reset() {
+    this.path.length = 0
+    this.trace = undefined
+    this.guardX = undefined
     this.origin = this.last = undefined
     this.velocity.setScalar(0)
     this.quiet = this.cadence = this.score = 0
@@ -135,6 +155,7 @@ export class GloveIntent {
       player,
       hand,
       phase: this.phase,
+      trace: this.trace,
       reason: this.reason,
       confidence: this.score,
       accepted: false,
@@ -157,6 +178,7 @@ export class GloveIntent {
       hand,
       phase: this.phase,
       source,
+      trace: source === 'camera' ? this.trace : undefined,
       kind,
       low,
       reason,
@@ -179,6 +201,90 @@ export class GloveIntent {
       this.previousSpeed =
       this.score =
         0
+  }
+  private arcEvidence(s: Sample, sign: number, floor: number) {
+    const path = this.path
+    while (path.length && (s.at - path[0].at > 415 || path.length >= 28)) path.shift()
+    path.push(s)
+    const base = path[0]
+    let apex = 0,
+      relaxed = base.elbow,
+      lifted = false
+    for (let i = 1; i < path.length; i++) {
+      const p = path[i]
+      if (sign * (p.wrist.x - path[apex].wrist.x) < 0) apex = i
+      // The window can start with a raised calibration hand or a missing
+      // elbow. Compare against the lowered guard that precedes the swing,
+      // and require outward and upward motion in the same observation.
+      if (p.elbow) {
+        if (!relaxed || p.elbow.y < relaxed.y) relaxed = p.elbow
+        if (p.elbow.y - relaxed.y > 0.052 && sign * (relaxed.x - p.elbow.x) > 0.043) lifted = true
+      }
+    }
+    const a = path[apex],
+      ms = s.at - a.at
+    const dx = sign * (s.wrist.x - a.wrist.x),
+      dz = s.wrist.z - a.wrist.z,
+      dy = s.wrist.y - a.wrist.y
+    let lateral = 0,
+      largest = 0,
+      bend = 0,
+      peak = 0
+    for (let i = apex + 1; i < path.length; i++) {
+      const p = path[i],
+        v = p.wrist,
+        prev = path[i - 1]
+      const step = sign * (v.x - prev.wrist.x)
+      lateral += Math.abs(step)
+      largest = Math.max(largest, step)
+      peak = Math.max(peak, (step * 1000) / (p.at - prev.at))
+      // Signed distance to the horizontal chord, positive for a sweep
+      // that initially moves towards the lens and then turns inwards.
+      bend = Math.max(
+        bend,
+        ((v.z - a.wrist.z) * dx - sign * (v.x - a.wrist.x) * dz) / Math.max(0.01, Math.hypot(dx, dz)),
+      )
+    }
+    const bent = s.opening !== undefined && s.opening < 0.69
+    const swingPlane = bent && lifted && !!s.elbow && Math.abs(s.elbow.y - s.wrist.y) < 0.36
+    const loaded = sign * (base.wrist.x - a.wrist.x) > 0.09
+    const twisting = Math.abs(Math.sin((s.yaw ?? 0) - (base.yaw ?? 0))) > 0.09
+    const image =
+      a.imageSide !== undefined && s.imageSide !== undefined && sign * (s.imageSide - a.imageSide) > 0.075
+    // At 13 Hz the inward part may span only one interval. Require the
+    // preceding outside load, elbow travel and a follow-through beyond guard.
+    const shortSweep =
+      loaded &&
+      apex >= 2 &&
+      ms >= 60 &&
+      sign * (s.wrist.x - base.wrist.x) > 0.06 &&
+      !!a.elbow &&
+      !!s.elbow &&
+      sign * (s.elbow.x - a.elbow.x) > 0.04
+    const across =
+      dx > Math.max(floor * 1.08, Math.abs(dy) * 1.32) &&
+      dx > 0.73 * lateral &&
+      (dx - largest > 0.014 || shortSweep) &&
+      ms >= 38 &&
+      (dx * 1000) / ms > 0.43 &&
+      peak > 0.57
+    const depthPoor = s.wrist.z < 0.145
+    // An uncertain Z estimate is not a veto when elbow and image independently
+    // confirm a horizontal swing. A return to guard lacks forward commitment.
+    const committed = dz > 0.022 || bend > 0.029 || (!depthPoor && twisting && dz > -0.018)
+    const evidence = swingPlane && (image || (!depthPoor && bend > 0.035)) && committed
+    const guard = this.guardX ?? base.wrist.x
+    const backToGuard =
+      sign * (guard - a.wrist.x) > 0.075 && sign * (s.wrist.x - guard) < 0.045 && dz < 0.036 && bend < 0.026
+    const hook =
+      across &&
+      evidence &&
+      !backToGuard &&
+      s.raw.distanceTo(a.raw) > floor * 0.65 &&
+      (!loaded || dx > 0.18) &&
+      sign * this.velocity.x > 0.15
+    this.trace = { samples: path.length, across: dx, forward: dz, rise: dy, bend, angle: s.opening }
+    return { hook, ms, peak, dx, swingPlane, depthPoor, backToGuard }
   }
   observe(
     hand: Hand,
@@ -213,7 +319,12 @@ export class GloveIntent {
     }
     const prev = this.last
     const gap = prev ? at - prev.at : 0
-    const gapLimit = this.cadence ? clamp(this.cadence * 1.78, 94, 285) : 285
+    // The camera deliberately drops work under load. Keep the sequence for
+    // one skipped capture plus jitter. No interpolated samples count as motion.
+    // A settled guard can survive a slightly longer stall at swing onset.
+    // Lost identities, stale poses and isolated jumps still cannot start a punch.
+    const fromGuard = this.phase === 'guard' && this.quiet >= 140
+    const gapLimit = this.cadence ? clamp(this.cadence * 2.35, fromGuard ? 220 : 100, 285) : 285
     const w = s.wrist
     if (!prev || !this.origin || gap > gapLimit || w.distanceTo(prev.wrist) > 0.52) {
       this.reset()
@@ -230,7 +341,10 @@ export class GloveIntent {
     this.velocity.copy(step).multiplyScalar(rate).clampLength(0, 7)
     const small = length < 0.023 + this.noise || speed < 0.27
     this.quiet = small ? this.quiet + gap : 0
+    if (this.quiet >= 140 && w.z < 0.4 && !busy) this.guardX = w.x
     if (busy || this.phase === 'strike' || this.phase === 'recovery') {
+      this.path.length = 0
+      this.path.push(s)
       // Re-arm only on a settled, retracted guard, never at the apex or
       // from the fast reversal following a punch.
       if (!busy && this.quiet >= Math.max(44, this.cadence * 0.9) && w.z < 0.415) {
@@ -258,6 +372,19 @@ export class GloveIntent {
       clamp(s.distance - 1, 0, 1) * 0.025 +
       clamp(this.cadence - 40, 0, 80) * 0.00014
     const floor = 0.095 + Math.min(0.045, this.noise * 1.45) + uncertainty
+    const arcPath = this.arcEvidence(s, hand === 'right' ? 1 : -1, floor)
+    if (arcPath.hook) {
+      const mean = (arcPath.dx * 1000) / arcPath.ms
+      return {
+        kind: 'hook',
+        reason: 'elbowArc',
+        aim: s.raw.x * 2 + this.velocity.x * 0.1,
+        power: clamp(0.12 + 0.14 * mean + 0.055 * arcPath.peak),
+        low: w.y < -0.105,
+        ms: Math.round(arcPath.ms),
+        confidence: clamp((0.72 + 0.19 * clamp(mean / 1.6)) * s.confidence),
+      }
+    }
     if (
       this.phase === 'candidate' &&
       this.score > 0.22 &&
@@ -269,6 +396,7 @@ export class GloveIntent {
         player: 0,
         hand,
         phase: this.phase,
+        trace: this.trace,
         reason: this.reason,
         confidence: this.score,
         accepted: false,
@@ -307,8 +435,8 @@ export class GloveIntent {
       this.reason = 'turn'
       return
     }
-    if (step.dot(delta) < -0.012 * reach || w.z < 0.145) {
-      this.reason = 'return'
+    if (step.dot(delta) < -0.012 * reach || arcPath.depthPoor) {
+      this.reason = arcPath.depthPoor ? 'depth' : 'return'
       return
     }
     // A hook can start towards the camera. Measure curvature against the
@@ -324,6 +452,14 @@ export class GloveIntent {
       inward > vertical * 1.15 &&
       inward > forward * (curling ? 0.58 : 0.83)
     const up = rise > floor * 1.14 && rise > side * 1.17 && rise > forward * 0.86 && forward > 0.039
+    if (arc && arcPath.backToGuard) {
+      this.reason = 'return'
+      return
+    }
+    if (!arc && !up && arcPath.swingPlane) {
+      this.reason = 'bent'
+      return
+    }
     const straight =
       forward > floor * (opening > 0.07 ? 0.84 : 1.04) &&
       forward > 1.5 * Math.max(side, vertical) &&

@@ -9,6 +9,9 @@ const descriptions = {
   turn: ['Giro o movimiento incoherente', 'Turn or inconsistent path'],
   return: ['Retirada o recuperación', 'Return or recovery'],
   unclear: ['Dirección ambigua', 'Ambiguous direction'],
+  elbowArc: ['Barrido lateral con apertura del codo', 'Elbow-led sweep'],
+  bent: ['Codo abierto · esperando el arco', 'Flared elbow · awaiting arc'],
+  depth: ['Profundidad sin confirmar', 'Depth unconfirmed'],
   opening: ['Avance del brazo', 'Arm extension'],
   sweep: ['Arco hacia dentro', 'Inward sweep'],
   rise: ['Ascenso con avance', 'Rising and advancing'],
@@ -59,6 +62,17 @@ export function BoxingDiagnostics({ readings, lang }: { readings: PunchReading[]
               {text(source)} · {es ? 'Confianza' : 'Confidence'} {Math.round(100 * r.confidence)}%
               {r.ms > 0 ? ' · ' + r.ms + ' ms' : ''}
             </span>
+            {r.trace && (
+              <span>
+                {r.trace.samples} {es ? 'muestras' : 'samples'} · Δ{' '}
+                {es ? 'lateral / fondo / alto' : 'in / forward / up'}{' '}
+                {[r.trace.across, r.trace.forward, r.trace.rise].map((n) => Math.round(n * 100)).join('/')} cm
+                {' · '}
+                {es ? 'Arco' : 'Arc'} {Math.round(r.trace.bend * 100)} cm
+                {r.trace.angle !== undefined &&
+                  ' · ' + (es ? 'Codo ' : 'Elbow ') + Math.round(r.trace.angle * 180) + '°'}
+              </span>
+            )}
           </div>
         )
       })}

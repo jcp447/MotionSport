@@ -14,6 +14,8 @@ const cfg: GameConfig = {
 type Hand = 'right' | 'left'
 type Strike = 'straight' | 'hook' | 'uppercut'
 type Pose = {
+  flare?: number
+  shallow?: Hand
   turn?: number
   lean?: number
   tilt?: number
@@ -36,7 +38,7 @@ function skeleton(at: number, pose: Pose, center: number, scale: number) {
       at < 410
         ? new Vector3(0, k === 12 ? 0.635 : -0.635, 0.03)
         : (pose[k === 11 ? 'left' : 'right'] ?? guard(s))
-    const bend = new Vector3(s * 0.32, -1, -0.28)
+    const bend = new Vector3(s * (0.32 + (pose.flare ?? 0)), -1, -0.28)
     bend.addScaledVector(wrist, -bend.dot(wrist) / wrist.lengthSq())
     joints[k + 2]
       .copy(shoulder)
@@ -57,6 +59,13 @@ function skeleton(at: number, pose: Pose, center: number, scale: number) {
     x: center + (pose.shift ?? 0) + scale * p.x,
     y: 0.54 + scale * p.y,
   }))
+  if (at > 410 && pose.shallow) {
+    const k = pose.shallow === 'left' ? 11 : 12
+    for (const n of [k + 2, k + 4]) {
+      world[n].z = world[k].z + 0.34 * (world[n].z - world[k].z)
+      world[n].visibility = 0.8
+    }
+  }
   return { image, world }
 }
 function replay(
@@ -66,10 +75,12 @@ function replay(
   players = 1,
   scale = 0.35,
   latency = 72,
+  intervals = [1],
 ) {
   const body = new BodyFusion(players)
   const g = createGame({ ...cfg, body })
-  let next = 0,
+  let sample = 0,
+    next = 0,
     firstChanged = 0
   const triggers: number[] = []
   const strikes: { at: number; player: number; kind: string; hand: Hand }[] = []
@@ -82,7 +93,7 @@ function replay(
         skeleton(next, move(next - 1200, id), players === 1 ? 0.5 : 0.73 - 0.46 * id, scale),
       )
       body.ingest(n % 2 ? people.reverse() : people, next, now)
-      next += 1000 / hz
+      next += (1000 / hz) * intervals[sample++ % intervals.length]
     }
     body.step(now)
     if (now < 840) continue // calibration runs with the fight paused
@@ -327,5 +338,138 @@ it('keeps guard between slow inferences but refuses a newly arrived obsolete ges
     )
     expect(attempts).toBe(latency === 210 ? 1 : 0)
     if (attempts) expect(strikes[0]).toMatchObject({ hand: 'right', kind: 'straight' })
+  }
+})
+
+it('separates loaded hooks, depth-first hooks and foreshortened hooks from crosses at different sampling phases', () => {
+  const counts: Record<string, number> = {}
+  for (const arc of ['loaded', 'late', 'shallow'] as const)
+    for (const hz of [13, 24, 30])
+      for (const hand of ['right', 'left'] as const)
+        for (const ms of [190, 310])
+          for (const shift of [0, 36]) {
+            const sign = hand === 'right' ? 1 : -1
+            const { strikes, attempts } = replay(hz, 2200, (t) => {
+              const w = ramp(t - shift, ms)
+              const v = guard(-sign)
+              const curve = Math.sin(Math.PI * w)
+              v.x += sign * (arc === 'loaded' ? 0.15 * w - 0.255 * curve : 0.25 * w ** 3)
+              v.z += arc === 'late' ? 0.205 * Math.sin(w * 2) : 0.126 * w
+              v.y += 0.018 * curve
+              return {
+                turn: arc === 'shallow' ? 0 : sign * w * 0.39,
+                flare: 2.1 * Math.sin(w * 1.65),
+                [hand]: v,
+                shallow: arc === 'shallow' ? hand : undefined,
+              }
+            })
+            const hit = strikes[0]
+            const result = attempts === 1 && hit?.hand === hand ? hit.kind : attempts ? 'extra' : 'miss'
+            counts[arc + ' ' + result] = (counts[arc + ' ' + result] ?? 0) + 1
+          }
+  console.log('Curved sequence results', counts)
+  expect(counts).toEqual({ 'loaded hook': 24, 'late hook': 24, 'shallow hook': 24 })
+}, 30000)
+
+it('separates high guard adjustments and a return from loading from an actual hook', () => {
+  for (const hz of [13, 24, 30, 60])
+    for (const hand of ['right', 'left'] as const) {
+      const sign = hand === 'right' ? 1 : -1
+      const { attempts } = replay(hz, 3800, (t) => {
+        const w = ramp(t, 175),
+          load = ramp(t - 680, 170)
+        const v = guard(-sign)
+        v.y += 0.19 * w
+        v.x -= sign * 0.215 * load
+        return { turn: sign * (0.43 * load + 0.22 * w), flare: load * 2, [hand]: v }
+      })
+      expect(attempts, [hand, hz].join('/')).toBe(0)
+    }
+})
+it('reads body strikes lowered from a high guard and rising punches starting from a dip', () => {
+  const errors: string[] = []
+  for (const hz of [13, 30, 60])
+    for (const hand of ['right', 'left'] as const) {
+      for (const kind of ['straight', 'hook', 'uppercut'] as const) {
+        const sign = hand === 'right' ? 1 : -1
+        const { strikes, attempts, score } = replay(hz, 2400, (t) => {
+          const w = ramp(t - 150, 210)
+          const load = Math.max(0, Math.min(1, t / 145, (610 - t) / 140))
+          const v = guard(-sign)
+          v.y -= load * (kind === 'uppercut' ? 0.29 : 0.345)
+          if (kind === 'uppercut') v.y += w * 0.315
+          if (kind === 'hook') v.x += sign * 0.21 * w
+          v.z += w * (kind === 'straight' ? 0.29 : 0.094)
+          return { turn: sign * w * 0.25, [hand]: v }
+        })
+        const expected = kind === 'straight' && hand === 'left' ? 'jab' : kind
+        if (
+          attempts !== 1 ||
+          strikes[0]?.kind !== expected ||
+          score[0].points !== (kind === 'uppercut' ? 2 : 1)
+        )
+          errors.push([hz, hand, kind, strikes[0]?.kind, attempts, score[0].points].join('/'))
+      }
+    }
+  expect(errors).toEqual([])
+})
+it('recognizes alternating hands at irregular capture intervals without extra punches on recovery', () => {
+  for (const hz of [13, 24, 30, 60]) {
+    for (const offset of [0, 20, 45]) {
+      const { strikes, attempts } = replay(
+        hz,
+        3000,
+        (t) => {
+          const a = ramp(t - offset, 205),
+            b = ramp(t - offset - 242, 210),
+            c = ramp(t - offset - 625, 220)
+          return {
+            turn: 0.24 * b - 0.25 * a - 0.17 * c,
+            left: t - offset < 545 ? punch('left', 'straight', a) : punch('left', 'uppercut', c),
+            right: punch('right', 'hook', b),
+          }
+        },
+        1,
+        0.33,
+        72,
+        [0.78, 1.26, 0.98, 0.89, 1.09],
+      )
+      expect(
+        strikes.map((r) => [r.hand, r.kind]),
+        [hz, offset].join('/'),
+      ).toEqual([
+        ['left', 'jab'],
+        ['right', 'hook'],
+        ['left', 'uppercut'],
+      ])
+      expect(attempts).toBe(3)
+    }
+  }
+})
+
+it('keeps a confirmed arc across a skipped inference without treating one jump as a punch', () => {
+  for (const hz of [13, 16, 24]) {
+    const intervals = Array(80).fill(1)
+    // Skip a sample just as the forearm starts to turn inward.
+    intervals[Math.ceil(1.2 * hz) + 1] = 2.04
+    if (hz === 16) intervals[19] = 2.9 // a busy render frame while still in guard
+    for (const hand of ['right', 'left'] as const) {
+      for (const jump of [false, true]) {
+        const { strikes, attempts } = replay(
+          hz,
+          2400,
+          (t) => {
+            const w = jump ? Number(t >= 140) : ramp(t, 290)
+            return { [hand]: punch(hand, 'hook', w), flare: 2 * w }
+          },
+          1,
+          0.35,
+          72,
+          intervals,
+        )
+        expect(attempts, [hz, hand, jump].join('/')).toBe(jump ? 0 : 1)
+        if (!jump) expect(strikes[0]).toMatchObject({ kind: 'hook', hand })
+      }
+    }
   }
 })
