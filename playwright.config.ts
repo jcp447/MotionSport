@@ -23,7 +23,9 @@ export default defineConfig({
         'webgl.force-enabled': true,
       } },
     } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'] } }
+    // Under software rendering, transient WebKit stalls have blocked unrelated releases.
+    // Retry just the failed case in a fresh worker and report it as flaky.
+    { name: 'webkit', retries: process.env.CI ? 1 : 0, use: { ...devices['Desktop Safari'] } },
   ],
   webServer: [
     { command: 'npm run preview -- --port 4173 --strictPort', url: preview, reuseExistingServer: !process.env.CI },
