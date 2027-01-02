@@ -1,6 +1,7 @@
 import { Euler, Vector3 } from 'three'
 import type { BodyFusion, BodyPose } from '../motion/body'
 import type { Punch } from './boxingRig'
+import { ProjectedSweep } from './boxingSweep'
 import { clamp } from './sportTools'
 
 type Hand = BodyPose['hand']
@@ -14,6 +15,8 @@ type Reason =
   | 'turn'
   | 'return'
   | 'unclear'
+  | 'wideArc'
+  | 'lift'
   | 'elbowArc'
   | 'bent'
   | 'depth'
@@ -34,7 +37,7 @@ export interface PunchReading {
   kind?: Punch
   low?: boolean
   source?: 'camera' | 'phone' | 'button'
-  trace?: { samples: number; across: number; forward: number; rise: number; bend: number; angle?: number }
+  trace?: { samples: number; across: number; rise: number; forward?: number; bend?: number; angle?: number }
   ms: number
   accepted: boolean
 }
@@ -110,6 +113,7 @@ function measure(b: BodyPose, hand: Hand, at: number, track?: Track): Sample | u
 export class GloveIntent {
   // Keep the outside load even when the short straight-punch candidate resets.
   // Samples are individual captures, not copies of the displayed glove.
+  private readonly projected = new ProjectedSweep()
   private guardX?: number
   private path: Sample[] = []
   private trace?: PunchReading['trace']
@@ -140,6 +144,10 @@ export class GloveIntent {
     return !!this.last && this.time - this.last.at < 200
   }
   reset() {
+    this.projected.reset()
+    this.clearDepth()
+  }
+  private clearDepth() {
     this.path.length = 0
     this.trace = undefined
     this.guardX = undefined
@@ -172,6 +180,7 @@ export class GloveIntent {
     ms: number,
     accepted: boolean,
   ) {
+    this.projected.reset()
     this.until = this.time + 1250
     this.decision = {
       player: 0,
@@ -284,7 +293,7 @@ export class GloveIntent {
       (!loaded || dx > 0.18) &&
       sign * this.velocity.x > 0.15
     this.trace = { samples: path.length, across: dx, forward: dz, rise: dy, bend, angle: s.opening }
-    return { hook, ms, peak, dx, swingPlane, depthPoor, backToGuard }
+    return { hook, ms, peak, dx, dz, swingPlane, depthPoor, backToGuard }
   }
   observe(
     hand: Hand,
@@ -302,7 +311,7 @@ export class GloveIntent {
       this.identity = track
     }
     if (!b || track?.lost || track?.locked) {
-      if (this.last || this.phase !== 'lost') this.reset()
+      this.reset()
       return
     }
     // Test age on arrival. The render loop can see a valid sample get old
@@ -312,9 +321,21 @@ export class GloveIntent {
       this.reset()
       return
     }
+    // Fuse before committing. A single record() consumes both histories.
+    const projected =
+      track && b.weight >= 0.6 ? this.projected.observe(track, hand === 'right', busy) : undefined
     const s = measure(b, hand, at, track)
+    if (projected?.intent) {
+      this.trace = {
+        samples: projected.samples,
+        across: projected.inward,
+        rise: projected.rise,
+        angle: s?.opening,
+      }
+      return projected.intent
+    }
     if (!s) {
-      this.reset()
+      this.clearDepth()
       return
     }
     const prev = this.last
@@ -327,7 +348,7 @@ export class GloveIntent {
     const gapLimit = this.cadence ? clamp(this.cadence * 2.35, fromGuard ? 220 : 100, 285) : 285
     const w = s.wrist
     if (!prev || !this.origin || gap > gapLimit || w.distanceTo(prev.wrist) > 0.52) {
-      this.reset()
+      this.clearDepth()
       this.last = s
       this.anchor(s, 'recovery', 'reset')
       return
@@ -373,6 +394,10 @@ export class GloveIntent {
       clamp(this.cadence - 40, 0, 80) * 0.00014
     const floor = 0.095 + Math.min(0.045, this.noise * 1.45) + uncertainty
     const arcPath = this.arcEvidence(s, hand === 'right' ? 1 : -1, floor)
+    if (projected?.pending) {
+      this.reason = 'preparing'
+      return
+    }
     if (arcPath.hook) {
       const mean = (arcPath.dx * 1000) / arcPath.ms
       return {
@@ -452,11 +477,34 @@ export class GloveIntent {
       inward > vertical * 1.15 &&
       inward > forward * (curling ? 0.58 : 0.83)
     const up = rise > floor * 1.14 && rise > side * 1.17 && rise > forward * 0.86 && forward > 0.039
+    // A wrist sliding across a resting elbow (or swapping landmarks at
+    // an overlap) is not sufficient evidence when depth is flat. A short
+    // hook may still pivot around a raised elbow without travelling forward.
+    if (track && arc && forward < 0.02) {
+      const [near, far] = hand === 'right' ? [14, 13] : [13, 14]
+      const p = track.points
+      const overlaps = (a: number, b: number) => Math.hypot(p[a].x - p[b].x, p[a].y - p[b].y) < 0.025
+      const swapped = overlaps(near, far + 2) && overlaps(near + 2, far)
+      const raised =
+        s.elbow &&
+        prev.elbow &&
+        s.elbow.y > -0.16 &&
+        prev.elbow.y > -0.18 &&
+        s.elbow.x * (hand === 'right' ? 1 : -1) < 0.12
+      // A late turn can reset the short candidate after the initial drive.
+      // Check the whole arc before declaring depth flat at low frame rates.
+      const droveForward = arcPath.dz > 0.055 && elbow > 0.045
+      const pivot = raised && (elbow >= 0.04 || Math.abs(opening) >= 0.08)
+      if (swapped || (!arcPath.swingPlane && !droveForward && !pivot)) {
+        this.reason = 'unclear'
+        return
+      }
+    }
     if (arc && arcPath.backToGuard) {
       this.reason = 'return'
       return
     }
-    if (!arc && !up && arcPath.swingPlane) {
+    if (!arc && !up && (arcPath.swingPlane || projected?.lifting)) {
       this.reason = 'bent'
       return
     }

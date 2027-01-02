@@ -473,3 +473,75 @@ it('keeps a confirmed arc across a skipped inference without treating one jump a
     }
   }
 })
+
+it('separates high, wide sweeps from vertical drives with foreshortened depth', () => {
+  const wrong: string[] = []
+  let classified = 0,
+    missed = 0,
+    extras = 0,
+    wrongHand = 0
+  for (const hz of [13, 24, 30])
+    for (const hand of ['right', 'left'] as const)
+      for (const kind of ['hook', 'uppercut'] as const)
+        for (const duration of [260, 390])
+          for (const delay of [0, 38]) {
+            for (const shallow of [true, false]) {
+              const sign = hand === 'right' ? 1 : -1
+              const { strikes, attempts } = replay(hz, 2450, (t) => {
+                const u = ramp(t - delay, duration)
+                const arc = Math.sin(Math.PI * u)
+                const w =
+                  kind === 'hook'
+                    ? new Vector3(
+                        sign * (-0.13 - 0.48 * arc + 0.29 * u ** 3),
+                        -0.17 + 0.39 * u,
+                        0.19 + 0.08 * u,
+                      )
+                    : new Vector3(sign * (-0.07 + 0.075 * u), -0.14 + 0.55 * u, 0.22 + 0.06 * u)
+                return {
+                  [hand]: w,
+                  turn: sign * 0.24 * u,
+                  flare: kind === 'hook' ? arc : 0.1,
+                  shallow: shallow ? hand : undefined,
+                }
+              })
+              if (!attempts) missed++
+              if (attempts > 1) extras++
+              if (attempts && hand !== strikes[0].hand) wrongHand++
+              if (attempts === 1 && strikes[0].kind === kind && strikes[0].hand === hand) classified++
+              else
+                wrong.push([hz, hand, kind, duration, delay, shallow, strikes.map((s) => s.kind)].join('/'))
+            }
+          }
+  console.log('Wide and rising trials', { classified, missed, extras, wrongHand }, wrong)
+  expect(wrong).toEqual([])
+}, 30000)
+
+it('does not attack on a double guard raise, pivot, or dropping a wide preparation', () => {
+  for (const hz of [13, 24, 30])
+    for (const hand of ['left', 'right'] as const) {
+      for (const action of ['guard', 'pivot', 'cancel']) {
+        const { attempts } = replay(hz, 2600, (t) => {
+          const u = ramp(t, 355)
+          const sign = hand === 'left' ? 1 : -1
+          if (action === 'guard')
+            return {
+              left: new Vector3(0.13, -0.19 + 0.45 * u, 0.21),
+              right: new Vector3(-0.13, -0.19 + 0.45 * ramp(t - 47, 355), 0.21),
+            }
+          if (action === 'pivot')
+            return {
+              turn: sign * u * 0.92,
+              lean: 0.2 * u,
+              tilt: sign * u * 0.18,
+              [hand]: new Vector3(0.37 * sign, 0.14, 0.26),
+            }
+          return {
+            [hand]: new Vector3(sign * (0.12 + 0.39 * Math.sin(Math.PI * u)), -0.18, 0.16),
+            flare: u * 0.5,
+          }
+        })
+        expect(attempts, [hz, hand, action].join('/')).toBe(0)
+      }
+    }
+})
